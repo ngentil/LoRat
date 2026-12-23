@@ -8,10 +8,10 @@ One step at a time. Each has a pass mark. If a step fails, stop and rethink befo
 
 As of 24 December 2026. These come out of [the challenges thus far](CHALLENGES.md), and fit around the steps below.
 
-- [ ] **Slow mode keeps up on a board.** Pass: `stats` shows core 0 under 100% and no samples lost over 10 minutes of listening. So far: 6 minutes at 92%, with 0.01% lost.
+- [ ] **Slow mode keeps up on a board.** Pass: `stats` shows core 0 under 100% and no samples lost over 10 minutes of listening. So far: 6 minutes at 92%, with 0.01% lost, on firmware 0.1.25. Lighter firmware since then: expect about 48%.
 - [ ] **Find the strongest tone setting,** then run step 2a with it as well as the maker's own setting.
 - [ ] **Steps 3 and 4 in slow mode.** Pass: as written below.
-- [ ] **Normal speed keeps up.** Move some of the receiver to core 1, or make it lighter. Pass: the timing model in `firmware/pc/test_feed.c` loses nothing at normal speed, then a board does the same. The model loses about 63% now.
+- [ ] **Normal speed keeps up.** The timing model in `firmware/pc/test_feed.c` now loses nothing. Pass: a board loses nothing either, over 10 minutes, and reads messages at normal speed.
 
 Then steps 5 and 6.
 
@@ -23,7 +23,7 @@ LoRat has its own firmware and its own app: see [`firmware`](../firmware/README.
 - [x] **2. Simulate it.** Pass: false triggers rare enough to trust. First pass done. Still to add: echoes, and two TX boards at once.
 - [ ] **2a. How strong is the tone?** [Test 1](experiments/01-tone-power.md), before building anything else. Pass: no more than 20 dB weaker than the same board's Wi-Fi.
 - [ ] **3. One tone from an S3.** Pass: it stays inside 2400 to 2483.5 MHz, and its power is known. Needs a receiver that reaches 2.4 GHz.
-- [ ] **4. Fixed pattern, S3 to S3.** Pass: the second board finds the pips by itself, with no PC. [By our estimate](S3-SPEED.md) an S3 can just keep up.
+- [ ] **4. Fixed pattern, S3 to S3.** Pass: the second board finds the pips by itself, with no PC. [By our estimate](S3-SPEED.md) an S3 can keep up.
 - [ ] **5. The real HMAC pattern.** Pass: the RX acts on the right key; wrong keys, old recordings and flooding never work.
 - [ ] **6. Range test.** Pass: 3 times as far as ESP-NOW outside and twice as far indoors, same spot and day, with 99 in 100 commands landing within five tries for both. Set 23 December 2026, before any test.
 

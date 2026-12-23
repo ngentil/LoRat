@@ -6,7 +6,7 @@ What has gone wrong while building LoRat, why, and what was done about it. **LoR
 
 No two boards have been shown to hear each other yet. Each entry says how far its fix has been checked:
 
-- **PC:** tests, simulated boards or an emulator only.
+- **Simulated:** tests on a computer, simulated boards or an emulator only.
 - **Board:** a real board's log shows it working.
 - **Board, indirectly:** later commits use timings from a real board that it couldn't have given without getting past this point.
 - **Open:** not solved, or not measured.
@@ -15,18 +15,20 @@ No two boards have been shown to hear each other yet. Each entry says how far it
 |---|---|---|
 | 1 | [Is the tone strong enough?](#1-is-the-tone-strong-enough) | Open |
 | 2 | [Listening was too much work for the chip](#2-listening-was-too-much-work-for-the-chip) | Fits on paper |
-| 3 | [Core 0 can't keep up at normal speed](#3-core-0-cant-keep-up-at-normal-speed) | Open |
-| 4 | [Boards could never have heard each other](#4-boards-could-never-have-heard-each-other) | PC |
+| 3 | [Core 0 can't keep up at normal speed](#3-core-0-cant-keep-up-at-normal-speed) | Simulated |
+| 4 | [Boards could never have heard each other](#4-boards-could-never-have-heard-each-other) | Simulated |
 | 5 | [The receiver was nearly deaf](#5-the-receiver-was-nearly-deaf) | Not measured |
-| 6 | [New sessions threw themselves away](#6-new-sessions-threw-themselves-away) | PC |
+| 6 | [New sessions threw themselves away](#6-new-sessions-threw-themselves-away) | Simulated |
 | 7 | [Boards wouldn't start](#7-boards-wouldnt-start) | Board, indirectly |
 | 8 | [Every try at listening stopped early](#8-every-try-at-listening-stopped-early) | Board |
 | 9 | [Slow mode lost a tenth of its samples](#9-slow-mode-lost-a-tenth-of-its-samples) | Board, 6 minutes |
-| 10 | [Old recordings after a power cut](#10-old-recordings-after-a-power-cut) | PC |
-| 11 | [The loudness test missed the tone](#11-the-loudness-test-missed-the-tone) | PC |
+| 10 | [Old recordings after a power cut](#10-old-recordings-after-a-power-cut) | Simulated |
+| 11 | [The loudness test missed the tone](#11-the-loudness-test-missed-the-tone) | Simulated |
 | 12 | [App and build faults](#12-app-and-build-faults) | Fixed |
-| 13 | [Reading a message stopped the radio](#13-reading-a-message-stopped-the-radio) | PC |
-| 14 | [Paired boards didn't agree on the time](#14-paired-boards-didnt-agree-on-the-time) | PC |
+| 13 | [Reading a message stopped the radio](#13-reading-a-message-stopped-the-radio) | Simulated |
+| 14 | [Paired boards didn't agree on the time](#14-paired-boards-didnt-agree-on-the-time) | Simulated |
+| 15 | [Core 0 was slower than core 1 at the same job](#15-core-0-was-slower-than-core-1-at-the-same-job) | Simulated |
+| 16 | [Deaf for 8% of the time, and warm](#16-deaf-for-8-of-the-time-and-warm) | Simulated |
 
 ## The radio
 
@@ -101,11 +103,44 @@ Commits: [`457aa9a`](https://github.com/ngentil/LoRat/commit/457aa9a), [`cc3be2a
 
 ### 3. Core 0 can't keep up at normal speed
 
-**Problem.** The totals above are for both cores together, but the receiver runs on core 0 alone. [The estimate for one core](SHA-SPEED.md#the-two-cores-arent-equally-busy) was 99% for listening and 116% for the first byte. Real timings are worse. With a board's numbers put into the timing model in `firmware/pc/test_feed.c`, **normal speed loses about 63% of its samples.**
+**Problem.** The totals above are for both cores together, but the receiver runs on core 0 alone. [The estimate for one core](SHA-SPEED.md#the-two-cores-arent-equally-busy) was 99% for listening and 116% for the first byte. Real timings were worse. With a board's numbers put into the timing model in `firmware/pc/test_feed.c`, normal speed lost about 63% of its samples.
 
-**Still open.** Slow mode gets around it, as it needs a spectrum only one quarter in four. Normal speed needs work moved to core 1, or a cheaper receiver.
+**Fix.** We expected to move work to core 1. Most of it turned out not to be needed.
 
-Commits: [`c202cb7`](https://github.com/ngentil/LoRat/commit/c202cb7), [`6441976`](https://github.com/ngentil/LoRat/commit/6441976)
+- **The filter,** which both cores spend most of their time in, takes 52% of the instructions it did (`sdr/dsp_fast.c`). Each block of samples is multiplied by the four quarters of the taps once, and what it owes the next three outputs waits in registers. Before, every block was stored twice and read four times. The answers are the same, bit for bit.
+- **The receiver** takes about a third fewer instructions to listen. Mixing, resampling and measuring levels now use the vector unit, and the FFT's first stage is folded into the step before it. It gave the same answers as the old one on 400 simulated messages.
+- **Core 1 adds up the patterns** while a message is read: see [13](#13-reading-a-message-stopped-the-radio).
+
+At the times we now expect, the model loses nothing at normal speed, and would cope with everything being 25% slower than that.
+
+**Still open.** Those times are the first board's, scaled by instruction counts from an emulator. A board has to confirm them. So does reading at normal speed: we've only estimated how long core 1 takes to add up a pip.
+
+Commits: [`c202cb7`](https://github.com/ngentil/LoRat/commit/c202cb7), [`6441976`](https://github.com/ngentil/LoRat/commit/6441976), [`a1729d5`](https://github.com/ngentil/LoRat/commit/a1729d5)
+
+### 15. Core 0 was slower than core 1 at the same job
+
+**Problem.** Both cores run the same filter on the same number of samples. A board measured 1,327 µs on core 0 and 1,131 µs on core 1.
+
+**Cause, we think.** The chip's fast memory comes in blocks, and each does one thing at a time. The filter's data for core 0 was in the same 64 KB block as core 0's code, so it kept waiting for itself. Core 1's data was in another block. esp32-sdr-trx keeps them apart. We lost that when we made room for the receiver.
+
+**Fix.** `lorat.ld` puts seldom-used data in the shared block, and everything used for every sample in the next one. Not measured yet.
+
+Commit: [`a1729d5`](https://github.com/ngentil/LoRat/commit/a1729d5)
+
+### 16. Deaf for 8% of the time, and warm
+
+**Problem.** A board stopped listening for about 4.7 ms in every 55, and sat at 60 to 61 °C. LoRat stops sending at 75 °C.
+
+- About 2 ms of samples were thrown away at the end of every run.
+- 112 first-byte patterns were worked out in every break, about 2 ms more.
+- Both cores went round in circles at full speed while they waited.
+- After a new key, a whole table of 10,240 patterns was worked out for a time slot that doesn't exist.
+
+**Fix.** The last samples are heard. Patterns are worked out 8 at a go in core 0's spare time. The useless table is gone. A waiting core sleeps for up to 30 µs at a time, and its own timer wakes it (`sdr/rest.h`). At start-up the board tests a sleep, then listens with the cores resting. If that goes worse than without, it doesn't rest.
+
+**Still open.** How much cooler it runs, and how much less deaf it is, need a board.
+
+Commits: [`667ab24`](https://github.com/ngentil/LoRat/commit/667ab24), [`a1729d5`](https://github.com/ngentil/LoRat/commit/a1729d5)
 
 ### 8. Every try at listening stopped early
 
@@ -132,7 +167,7 @@ Commits: [`33c1ef1`](https://github.com/ngentil/LoRat/commit/33c1ef1), [`53b3a13
 
 **A smaller miss on the way.** The first version of the test claimed this held up to 85 µs a step. It failed in CI. The checked limit is 80 µs.
 
-**On a board (firmware 0.1.25):** 7,213 samples lost in 6 minutes of listening, about 0.01%. Core 0 was at 92% and the chip at 61 °C. That was with no partner, so it was listening, not reading.
+**On a board (firmware 0.1.25):** 7,213 samples lost in 6 minutes of listening, about 0.01%. Core 0 was at 92% and the chip at 61 °C. That was with no partner, so it was listening, not reading. The load should be about 48% now: see [3](#3-core-0-cant-keep-up-at-normal-speed).
 
 Commits: [`6441976`](https://github.com/ngentil/LoRat/commit/6441976), [`03af1e4`](https://github.com/ngentil/LoRat/commit/03af1e4)
 
@@ -220,3 +255,4 @@ Commit: [`667ab24`](https://github.com/ngentil/LoRat/commit/667ab24)
 - **Borrowed code brings its own assumptions.** The gain, the cache and the output tuning were all fine where they came from.
 - **Make the board say what went wrong** before guessing at a fix.
 - **Two cores at 90% isn't one core at 90%.**
+- **Make the work smaller before moving it.** Halving the filter did more than moving work to the other core would have.

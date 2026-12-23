@@ -21,6 +21,6 @@ Pick a test, do it on your own boards, and fill in its `template.csv` from the `
 |---|---|---|
 | - | [Simulation](../../results/results.json): can it work on paper? | Done, on a computer only |
 | 1 | [How strong a tone can a plain ESP32-S3 send?](01-tone-power.md) | Written up, not run |
-| 2 | Can an S3 pick out the tones by itself, in real time? | Not written yet. [An estimate](../S3-SPEED.md) says it just fits |
+| 2 | Can an S3 pick out the tones by itself, in real time? | Not written yet. [An estimate](../S3-SPEED.md) says it fits |
 | 3 | Does only the right key, command and time set it off? | Not written yet |
 | 4 | Does it reach further than ESP-NOW and LoRa from the same spot? | Not written yet |

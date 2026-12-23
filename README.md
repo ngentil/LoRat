@@ -31,7 +31,7 @@ Change the time, the command or the key, and the whole pattern changes. An old r
 
 ## What the simulation says
 
-These are computer results, not radio tests. The radio side is simulated in our own Python code. The receiver code has also been run on Espressif's own ESP32-S3 emulator, where [it just keeps up](docs/S3-SPEED.md).
+These are computer results, not radio tests. The radio side is simulated in our own Python code. The receiver code has also been run on Espressif's own ESP32-S3 emulator, where [it keeps up](docs/S3-SPEED.md).
 
 ![How often a weak command is heard, and how close attacks get to fooling the RX](docs/img/results.png)
 
@@ -50,7 +50,7 @@ The next piece is a full protocol with no header: sender, message number, "got i
 LoRat is still being worked out. These are the main things that have gone wrong up to now:
 
 - **Tone strength.** The chip's test tone may be too weak to beat ESP-NOW. There are more power settings to try, but none has been measured yet.
-- **Keeping up.** Listening first needed 144% of the chip. It's much lighter now, but one core still can't keep up at normal speed.
+- **Keeping up.** Listening first needed 144% of the chip, and at normal speed it lost more than half of what it heard. The work has been cut to about 55%, so by our sums it keeps up. Not confirmed on a board.
 - **Hearing each other.** Boards forgot what they'd heard at every short break, so they could never have heard a whole message. Fixed on simulated boards.
 - **Starting up.** Real boards crashed or froze where the emulator didn't. The flash cache and extra memory are now set up properly, and a board says where it stopped.
 - **Listening cut short.** A sum went below zero, so every try at listening stopped early. Fixed.
@@ -64,10 +64,10 @@ No two boards have been shown to hear each other yet. **[Read the full log](docs
 
 What we're testing next, in order. A failed step means stopping to rethink, so this can change.
 
-1. **Slow mode on a board.** Nearly there: 6 minutes of listening with about 0.01% lost. Next is 10 minutes.
+1. **Slow mode on a board.** Nearly there: 6 minutes of listening with about 0.01% lost. Next is 10 minutes on the new, lighter firmware.
 2. **Tone strength.** [Measure how strong a tone a plain ESP32-S3 can send](docs/experiments/01-tone-power.md) next to its own Wi-Fi. If it's too weak, the plan changes.
 3. **Two boards hearing each other.** One sends, and the other finds the pattern by itself. Slow mode first.
-4. **Normal speed.** Share the work between both cores, so nothing is missed.
+4. **Normal speed.** By our sums it now keeps up. See if a board agrees.
 5. **Security on air.** The right key works. Wrong keys, old recordings and flooding never do.
 6. **Range.** Side by side with ESP-NOW, same spot and same day. The target is three times as far outside and twice as far indoors.
 

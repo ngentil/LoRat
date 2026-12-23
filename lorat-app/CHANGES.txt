@@ -3,7 +3,7 @@
 # The firmware has been run on a real board, but two boards haven't heard each other yet. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
-Much less work for the chip. Catching and filtering the radio's samples takes about half as much, and listening for a message about a third less. The answers are exactly the same. Slow mode should put core 0 at about 45%, down from 92%
+Much less work for the chip. Catching and filtering the radio's samples takes about half as much, and listening for a message about a third less. The answers are exactly the same. Slow mode should put core 0 at about 48%, down from 92%
 Normal speed should now keep up with the samples, by our sums. It lost about half of them before
 Core 0 was slower than core 1 at the same job because its data shared a block of memory with its own code. They're apart now
 The patterns for the next time slots are worked out in spare moments, not in the breaks, so the breaks are shorter

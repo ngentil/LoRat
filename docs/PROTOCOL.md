@@ -158,7 +158,7 @@ It goes a step at a time, so it never checks everything at once.
 | The first byte | 10,240 | 256 bytes, more or last, any of the next 4 message numbers, any of 5 tries |
 | Each byte after that | 512 | 256 bytes, more or last. The number and try are settled by then |
 
-**It fits on a plain S3, on paper.** We [ran the code on an emulated one](S3-SPEED.md). The busiest moment is about 94% of the chip, counting the work of catching the radio samples. The first-byte patterns are worked out ahead of time, and need about
+**It fits on a plain S3, on paper.** We [ran the code on an emulated one](S3-SPEED.md). The busiest moment is about 66% of the chip, counting the work of catching the radio samples. The first-byte patterns are worked out ahead of time, and need about
 2 MB of extra memory (PSRAM). Not measured on a real board.
 
 ## What the simulation says
@@ -215,7 +215,7 @@ About 1.3 seconds in all, once both are listening. **This is the part most in ne
 ## To decide or measure
 
 1. **Slot length.** 10 seconds proposed. Shorter limits recordings, longer forgives clocks. Two ordinary crystals can drift 10 seconds apart in about three days, so boards use the built-in time command at least once a day.
-2. **Can an S3 keep up?** Yes by [our estimate](S3-SPEED.md), at about 94% at the busiest. Not measured on a board.
+2. **Can an S3 keep up?** Yes by [our estimate](S3-SPEED.md), at about 66% at the busiest. Not measured on a board.
 3. **First meeting.** Finding a new board's crystal error means a much wider search. Do it once, when pairing, and remember it.
 4. **How fast the radio turns round** from sending to listening.
 5. **Two TXs at once.** Not simulated.
