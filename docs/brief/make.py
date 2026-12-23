@@ -21,7 +21,7 @@ pg=[0]
 def page(title,sub):
     if pg[0]: c.showPage()
     pg[0]+=1
-    c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 3'); c.drawRightString(W-M,26,f'{pg[0]} of 15')
+    c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 4'); c.drawRightString(W-M,26,f'{pg[0]} of 16')
     y=para(title,M,H-40,CW,25,font='Helvetica-Bold',lead=30); return para(sub,M,y-6,CW,13.5,MUT)
 def grid(x,y,w,h,pips,col=GO,ph=4,rings=None,noise=(),axes=True):
     """y = bottom. pips: list of spot or None."""
@@ -53,8 +53,8 @@ c.setFillColor(GO); c.rect(0,H-190,W,190,fill=1,stroke=0)
 WH=C('#ffffff'); c.setFillColor(C('#2f8a70'))
 for i,q in enumerate(A): c.roundRect(i*W/64+1,H-190+(q+.5)/128*190-2,W/64-2,4,1,fill=1,stroke=0)
 c.setFillColor(GO); c.rect(M-10,H-152,330,104,fill=1,stroke=0)
-c.setFillColor(WH); c.setFont('Helvetica-Bold',44); c.drawString(M,H-92,'LoRat'); c.setFont('Helvetica',15); c.drawString(M,H-116,'Low Rate Authenticated Tones'); c.setFont('Helvetica-Bold',13); c.drawString(M,H-140,'Design brief, draft 3. December 2026')
-c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 3'); c.drawRightString(W-M,26,'1 of 15')
+c.setFillColor(WH); c.setFont('Helvetica-Bold',44); c.drawString(M,H-92,'LoRat'); c.setFont('Helvetica',15); c.drawString(M,H-116,'Low Rate Authenticated Tones'); c.setFont('Helvetica-Bold',13); c.drawString(M,H-140,'Design brief, draft 4. December 2026')
+c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 4'); c.drawRightString(W-M,26,'1 of 16')
 y=H-206
 for t,b in [('What we\'re making','A new radio format for one job: sending short, secure commands like "open gate", and knowing they landed.'),
 ('Why','ESP-NOW is quick but doesn\'t go far through a house. LoRa goes far, but it was built to carry any data, with security and answers added on top. Neither was made just for commands.'),
@@ -68,7 +68,7 @@ y=para('<b>Limits we\'ve set</b>',M,y-8,CW,15)
 y=para('Start with a plain ESP32-S3 at each end, on the 2.4 GHz band. Look into the LR2021 chip at 915 MHz alongside it. Stay inside the licence-free bands. Not for updates or big data.',M,y-2,CW,12.5)
 y=para('<b>Where it\'s up to</b>',M,y-8,CW,15)
 y=para('An idea with sums and a first simulation behind it. Nothing has been sent on air. Next job: measure how strong a tone the plain S3 can send.',M,y-2,CW,12.5)
-y=para('<b>Inside:</b> how it works, pages 2 to 5. The protocol, 6 to 8. Against LoRa, 9 to 12. The numbers, rules and build order, 13 and 14. The LR2021, 15.',M,y-10,CW,11.5,MUT); print('brief',y)
+y=para('<b>Inside:</b> how it works, pages 2 to 5. The protocol, 6 to 9. Against LoRa, 10 to 13. The numbers, rules and build order, 14 and 15. The LR2021, 16.',M,y-10,CW,11.5,MUT); print('brief',y)
 # 1
 y=page('What "open gate" looks like on air','Each green dash is one short tone, called a pip. The sender (TX) plays 64 of them, one after another, each on its own frequency.')
 grid(M+8,y-350,CW-8,330,A); y=y-384
@@ -179,11 +179,11 @@ y=para('<b>The price.</b> The RX can only recognise patterns it already knows to
 y=page('A whole conversation','Everything is made of blocks. A block is one pattern: 64 tones, 140 thousandths of a second on the ESP32-S3.')
 def lane(y,name,blocks,col,fill,n=9.2):
     txt(M,y+11,name,12.5,INK,True); u=(CW-34)/n
-    for at,t in blocks: c.setFillColor(fill); c.roundRect(M+34+at*u+1.5,y,u-3,32,4,fill=1,stroke=0); txt(M+34+at*u+u/2,y+11.5,t,11.5,col,True,'c')
-y-=14; txt(M,y-12,'Sending a command',14,b=True); y-=58; lane(y,'TX',[(0,'call'),(1,'open')],GO,GOL); lane(y-40,'RX',[(2.1,'done')],BLU,BLUL); txt(W-M,y-29,'0.43 seconds, there and back',11.5,MUT,al='r')
-y-=66; txt(M,y-12,'Sending typed words',14,b=True); y-=58; lane(y,'TX',[(0,'call'),(1,'text')]+[(2+i,t) for i,t in enumerate(['h','e','l','l','o, end'])],GO,GOL); lane(y-40,'RX',[(7.1,'done')],BLU,BLUL); txt(M+34,y-29,'1.13 seconds, there and back',11.5,MUT)
+    for at,t in blocks: c.setFillColor(fill); c.roundRect(M+34+at*u+1.5,y,u-3,32,4,fill=1,stroke=0); txt(M+34+at*u+u/2,y+11.5,t,9.5 if len(t)>8 else 11.5,col,True,'c')
+y-=14; txt(M,y-12,'Sending a command',14,b=True); y-=58; lane(y,'TX',[(0,'listen up'),(1,'open')],GO,GOL); lane(y-40,'RX',[(2.1,'done')],BLU,BLUL); txt(W-M,y-29,'0.43 seconds, there and back',11.5,MUT,al='r')
+y-=66; txt(M,y-12,'Sending typed words',14,b=True); y-=58; lane(y,'TX',[(0,'listen up'),(1,'text')]+[(2+i,t) for i,t in enumerate(['h','e','l','l','o, end'])],GO,GOL); lane(y-40,'RX',[(7.1,'done')],BLU,BLUL); txt(M+34,y-29,'1.13 seconds, there and back',11.5,MUT)
 y-=58
-for t in ['<b>The call says "listen up".</b> It can\'t open anything. It lets the RX listen for only a few patterns, then tells it exactly when and where to look for the rest.',
+for t in ['<b>Every message starts with "listen up".</b> It can\'t open anything. It lets the RX listen for only a few patterns, then tells it exactly when and where to look for the rest.',
  '<b>The answer is a pattern too.</b> It\'s made from the message it answers, so nobody without the key can fake a "done". The other answers are refused, busy and unknown.',
  '<b>No answer?</b> The TX tries again, up to five times. Each try looks different on air, and the RX still only acts once.',
  '<b>It never says "failed".</b> The answer might be the part that got lost, so it says "No answer. It may have worked".',
@@ -210,9 +210,29 @@ for i,(t,a_,b_,body) in enumerate([
 y=para('<b>Waking up.</b> Until the RX has the time back, it refuses everything. Getting it back takes about 1.3 seconds once both boards are listening. If the TX was asleep, the first press takes a few seconds longer.',M,y-4,CW,12.5)
 y=para('<b>Still open</b>',M,y-11,CW,14)
 for t in ['<b>A recording the RX never heard.</b> If someone blocks the RX while they tape the command, they can play it back until its time slot runs out, unless a newer command got through first. Short slots limit it. It isn\'t solved.',
- '<b>Speed.</b> Nobody has measured whether an S3 can listen for calls in real time.',
+ '<b>Speed.</b> Nobody has measured whether an S3 can keep up with the listening in real time.',
  '<b>A second opinion.</b> The security needs checking by someone outside the project before it opens anything real.']: y=para('&bull;&nbsp; '+t,M+6,y-4,CW-6,12)
 print('replay',y)
+
+y=page('Built-in tools','Like ping and a network scan, but every question and answer needs the key. These come with every board, on top of your own commands.')
+y-=14
+for i,(t,ti,body) in enumerate([
+ ('Ping','0.43 s','"Are you there?" "Yes." It shows how many tries it took.'),
+ ('Signal','0.57 s','The RX sends back how strong it heard you, in dBm and above the noise. The TX measures the answer too.'),
+ ('Status','0.43 s','Battery, health, restarts, and if the output is on or off. Use it after "No answer. It may have worked".'),
+ ('Time','0.57 s','The board that asks gets its clock corrected. The answer has to land at the exact moment it\'s expected, so a held-back recording can\'t put the clock wrong.'),
+ ('Roll call','0.43 s a board','Asks each paired board in turn, and lists who answered and who\'s missing.'),
+ ('Dummy','off to start with','A fake message, so nobody can tell when you really press. The other board knows it\'s a dummy, answers and does nothing. Send one every 5 seconds to every 24 hours, on average. It starts at 5 minutes.')]):
+    p=Paragraph(body,ParagraphStyle('b',fontName='Helvetica',fontSize=12,leading=17,textColor=INK)); h_=max(46,p.wrap(CW-160,900)[1]+18)
+    c.setFillColor(GOL); c.roundRect(M,y-h_,132,h_,6,fill=1,stroke=0); txt(M+12,y-h_/2+3,t,14,GO,True); txt(M+12,y-h_/2-13,ti,11,INK); p.drawOn(c,M+148,y-h_/2-p.height/2); y-=h_+9
+y=para('<b>A roll call</b>',M,y-8,CW,14)-10
+bw=(CW-36)/4
+for i,(n_,s_,ok) in enumerate([('Shed','-61 dBm',1),('Pump','-88 dBm',1),('Tank','no answer',0),('Lights','-73 dBm',1)]):
+    x=M+i*(bw+12); c.setFillColor(GOL if ok else BADL); c.roundRect(x,y-46,bw,46,6,fill=1,stroke=0); txt(x+bw/2,y-19,n_,13,GO if ok else BAD,True,'c'); txt(x+bw/2,y-36,s_,11,INK,al='c')
+y=para('An example with made-up numbers. Who answered is baked into the answer, so it can\'t be faked.',M,y-52,CW,10.5,MUT)
+y=para('<b>It only finds boards you\'ve paired.</b> It can\'t discover strangers. The other side of that: strangers can\'t use it to map your network.',M,y-10,CW,12.5)
+y=para('<b>Fine steps aren\'t the same as exact.</b> Signal is sent in 1 dB steps, but nobody has checked how far out an S3 is. It\'s good for comparing one spot with another.',M,y-8,CW,12.5)
+y=para('<b>Not like IPv4:</b> no network addresses, no ports, and nothing is passed along from board to board. Boards talk straight to the ones they\'re paired with.',M,y-8,CW,12.5); print('tools',y)
 
 y=page('LoRa and LoRat, side by side','Both are made to be heard when the signal is weak. They get there in very different ways.')
 gw=(CW-22)/2; gh=190; y-=16
@@ -307,7 +327,7 @@ def head(t,y): return para(f'<b>{t}</b>',M,y-16,CW,15)-6
 y=page('The numbers so far','Agreed = decided. Starting = a first number to tune. Open = not worked out yet.')
 y=head('The job',y+4)
 y=table(y,[('What it does','Beat LoRa at one job: short, secure commands that you know have landed. Not for updates or bulk data.','Agreed'),
-('Hardware','A plain ESP32-S3 at each end. No extra radio chip. A second board, on page 15, is being looked into as well.','Agreed'),
+('Hardware','A plain ESP32-S3 at each end. No extra radio chip. A second board, on page 16, is being looked into as well.','Agreed'),
 ('Where it fits','If it beats ESP-NOW, it becomes another link to pick in Ratcomms setup.','Agreed'),
 ('Speed','About 0.3 seconds from press to action, and 0.43 to the answer.','Starting'),
 ('Range','Beat ESP-NOW long range in the same spot. Measure that first, with a walk test outside.','Open')])

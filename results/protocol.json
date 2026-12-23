@@ -3,49 +3,49 @@
  "call_checks_per_second": 101493,
  "pass_marks": {
   "call": 11307,
-  "command": 13062,
+  "command": 13113,
   "answer": 12036,
   "letter": 12746
  },
  "by_db": {
   "2.0": {
    "call": 0.9473,
-   "command": 0.515,
+   "command": 0.4953,
    "answer": 0.826,
    "letter": 0.6198,
-   "command and answer, one try": 0.403,
-   "command and answer, up to 5 tries": 0.9241,
-   "hello and answer, one try": 0.0368,
-   "hello and answer, up to 5 tries": 0.1711
+   "command and answer, one try": 0.3875,
+   "command and answer, up to 5 tries": 0.9138,
+   "hello and answer, one try": 0.0354,
+   "hello and answer, up to 5 tries": 0.165
   },
   "2.5": {
    "call": 0.988,
-   "command": 0.73,
+   "command": 0.716,
    "answer": 0.9365,
    "letter": 0.8143,
-   "command and answer, one try": 0.6754,
-   "command and answer, up to 5 tries": 0.9964,
-   "hello and answer, one try": 0.2418,
-   "hello and answer, up to 5 tries": 0.7494
+   "command and answer, one try": 0.6625,
+   "command and answer, up to 5 tries": 0.9956,
+   "hello and answer, one try": 0.2371,
+   "hello and answer, up to 5 tries": 0.7416
   },
   "3.0": {
    "call": 0.9982,
-   "command": 0.8975,
+   "command": 0.8895,
    "answer": 0.9855,
    "letter": 0.9367,
-   "command and answer, one try": 0.8829,
+   "command and answer, one try": 0.8751,
    "command and answer, up to 5 tries": 1.0,
-   "hello and answer, one try": 0.6369,
-   "hello and answer, up to 5 tries": 0.9937
+   "hello and answer, one try": 0.6312,
+   "hello and answer, up to 5 tries": 0.9932
   },
   "3.5": {
    "call": 1.0,
-   "command": 0.9735,
+   "command": 0.9698,
    "answer": 0.9988,
    "letter": 0.9862,
-   "command and answer, one try": 0.9723,
+   "command and answer, one try": 0.9685,
    "command and answer, up to 5 tries": 1.0,
-   "hello and answer, one try": 0.9073,
+   "hello and answer, one try": 0.9038,
    "hello and answer, up to 5 tries": 1.0
   },
   "4.0": {
@@ -111,6 +111,11 @@
  },
  "seconds": {
   "command and answer": 0.43,
-  "hello and answer": 1.13
+  "hello and answer": 1.13,
+  "ping": 0.43,
+  "status": 0.43,
+  "signal": 0.57,
+  "time": 0.57,
+  "roll call, each board": 0.43
  }
 }

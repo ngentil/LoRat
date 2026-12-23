@@ -17,7 +17,7 @@ Securing the signal itself like this is called **transmission security**.
 
 Change the time, the command or the key, and the whole pattern changes. An old recording doesn't fit any more.
 
-**[Read the design brief (PDF, 15 pages)](docs/LoRat-design-brief.pdf)** for how it works, with pictures, and how it compares with LoRa.
+**[Read the design brief (PDF, 16 pages)](docs/LoRat-design-brief.pdf)** for how it works, with pictures, and how it compares with LoRa.
 
 ## What the simulation says
 
@@ -35,7 +35,7 @@ It leaves out walls, echoes, antennas, real crystals and how much power the chip
 
 ## Sending and answering
 
-The next piece is a full protocol with no header: sender, message number, "got it" and resends are all baked into the pattern, for commands and for typed text. [Read the draft](docs/PROTOCOL.md).
+The next piece is a full protocol with no header: sender, message number, "got it" and resends are all baked into the pattern, for commands and for typed text. Ping, signal strength, status, time, roll call and dummy messages are built in. [Read the draft](docs/PROTOCOL.md).
 
 ## The science
 

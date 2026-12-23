@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Simulates the draft protocol in docs/PROTOCOL.md: call, command, answer and typed text.
+"""Simulates the draft protocol in docs/PROTOCOL.md: listen up (named "call" in here), command, answer and typed text.
 
     python -m sim.protocol            # about five minutes; writes results/protocol.json
 
@@ -19,7 +19,7 @@ PIP_S = 65536 / 30e6          # the S3's pip, in seconds
 SPOT_HZ = 1 / PIP_S
 GAP_S = 0.010                 # turning a board round from sending to listening: a guess until it's measured
 PLACES = 9                    # 3 start times x 3 shifts, checked once a call has shown where to look
-COMMANDS, NUMBERS, TRIES, ANSWERS = 11, 4, 5, 4   # ten commands plus "text"
+COMMANDS, NUMBERS, TRIES, ANSWERS = 16, 4, 5, 4   # ten of your own, plus text, ping, signal, status, time and dummy
 LETTERS = 256 * 2             # any byte, last or not
 SLOTS = 3
 DRIFT_HZ = 2000               # how far a crystal wanders once the other board's error is known
@@ -70,7 +70,9 @@ def main():
                           "hello and answer, one try": round(hello, 4), "hello and answer, up to 5 tries": round(1 - (1 - hello) ** 5, 4)}
     r["letters_at_5_db"] = dict(zip(("right", "wrong", "not sure"), map(int, letters_read(5.0, dets["letter"], 500))))
     r["letters_at_2_db"] = dict(zip(("right", "wrong", "not sure"), map(int, letters_read(2.0, dets["letter"], 500))))
-    r["seconds"] = {"command and answer": round(3 * block_s + GAP_S, 2), "hello and answer": round(8 * block_s + GAP_S, 2)}
+    r["seconds"] = {"command and answer": round(3 * block_s + GAP_S, 2), "hello and answer": round(8 * block_s + GAP_S, 2),
+                    "ping": round(3 * block_s + GAP_S, 2), "status": round(3 * block_s + GAP_S, 2),
+                    "signal": round(4 * block_s + GAP_S, 2), "time": round(4 * block_s + GAP_S, 2), "roll call, each board": round(3 * block_s + GAP_S, 2)}
     (OUT / "protocol.json").write_text(json.dumps(r, indent=1) + "\n")
     print(json.dumps(r, indent=1))
 
