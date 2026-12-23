@@ -493,6 +493,8 @@ int64_t esp_timer_get_time(void) { return (int64_t)(timer_ticks() / 16); }
 extern void txcal_debuge_mode(void);
 extern void txcal_work_mode(void);
 extern void start_tx_tone_step(int a, int i, int g, int b, int q, int h);
+extern int txtone_linear_pwr(void);
+extern uint8_t phy_param[];
 
 #define LORAT_STEP_MHZ 457763  /* one PLL low-byte step, in thousandths of a hertz: 30 MHz / 65536 */
 
@@ -500,7 +502,41 @@ static struct {
     uint32_t fc_hz, word;      /* spot 64's frequency and its PLL word (low byte 128) */
     int ready;
     uint32_t prep_cycles, restore_cycles, prep_max, restore_max;
+    int boost;                 /* the test tone only: always 0 for messages */
+    int32_t *sensor;
 } lt;
+
+/* txcal_debuge_mode() takes the analog transmit gain for the tone from a table of 18 steps in phy_param, strongest first.
+ * It uses the entry whose number is at 0x20C: 8, which is amplifier code 0x77 (119). The entries before it are what Wi-Fi
+ * uses when it's louder: 4 is code 0x7F, and 3 to 0 add baseband gain. Read from libphy.a (tx_gain_set). */
+#define PHY_TONE_ENTRY 0x20C
+#define PHY_GAIN_CODES 14
+static const uint8_t known_codes[9] = {0x7F, 0x7F, 0x7F, 0x7F, 0x7F, 0x6F, 0x5F, 0x6B, 0x77};
+
+static bool gain_table_known(void)
+{
+    for (unsigned k = 0; k < 9; k++)
+        if (phy_param[PHY_GAIN_CODES + k] != known_codes[k])
+            return false;
+    return phy_param[PHY_TONE_ENTRY] == 8;
+}
+
+/* The transmit power detector. The library waits for its converter with no time limit, so try one conversion first: a hang
+ * here would leave the tone on. */
+static int32_t read_power_sensor(void)
+{
+    REG(0x6000E050u) &= ~2u;
+    REG(0x6000E050u) |= 2u;
+    delay_us(2);
+    uint32_t t = cpu_cycles();
+    while (((REG(0x6000E050u) >> 24) & 7u) != 7u)
+        if (cpu_cycles() - t > 240000u)
+            return -1;
+    int32_t sum = 0;
+    for (unsigned k = 0; k < 64; k++)
+        sum += txtone_linear_pwr();
+    return sum;
+}
 
 int lorat_plan(uint32_t want_hz, uint32_t *fc_hz)
 {
@@ -544,7 +580,11 @@ int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, uint32_t start_cyc
     uint32_t t = cpu_cycles();
     bool ok = release_receiver() && tune_pll(lt.fc_hz);
     if (ok) {
+        uint8_t entry = phy_param[PHY_TONE_ENTRY];
+        if (lt.boost)
+            phy_param[PHY_TONE_ENTRY] = (uint8_t)(5 - lt.boost);
         txcal_debuge_mode();  /* the PHY's own transmit test mode; it may move the PLL, so tune again */
+        phy_param[PHY_TONE_ENTRY] = entry;
         ok = tune_pll(lt.fc_hz);
     }
     lt.prep_cycles = cpu_cycles() - t;
@@ -570,6 +610,8 @@ int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, uint32_t start_cyc
             }
         uint32_t end = start_cycle + (uint32_t)nsym * 64u * LORAT_PIP_CYCLES;
         while ((int32_t)(cpu_cycles() - end) < 0) {}
+        if (lt.sensor)
+            *lt.sensor = read_power_sensor();
         start_tx_tone_step(0, 0, 0, 0, 0, 0);
         analog_write(I2C_SDM, 5, 128);
         *ended_cycle = end;
@@ -586,8 +628,13 @@ int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, uint32_t start_cyc
 }
 
 /* A plain tone on one spot for ms milliseconds (at most LORAT_TONE_MS), for the loudness test and bench checks. */
-int lorat_tone(int spot, int dbm, uint32_t ms)
+int lorat_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor)
 {
+    *sensor = -1;
+    if (boost < 0 || boost > LORAT_BOOST_MAX)
+        return -1;
+    if (boost && !gain_table_known())
+        return -3;
     if (ms > LORAT_TONE_MS)
         ms = LORAT_TONE_MS;
     static uint8_t one[1][64];
@@ -597,7 +644,12 @@ int lorat_tone(int spot, int dbm, uint32_t ms)
     if (left < 1)
         left = 1;
     uint32_t end;
-    return lorat_send(one, left, dbm, cpu_cycles() + 2400000u, &end);   /* whole symbols of one spot */
+    lt.boost = boost;
+    lt.sensor = sensor;
+    int r = lorat_send(one, left, dbm, cpu_cycles() + 2400000u, &end);   /* whole symbols of one spot */
+    lt.boost = 0;
+    lt.sensor = 0;
+    return r;
 }
 
 void lorat_turnround(uint32_t *prep_us, uint32_t *restore_us, uint32_t *prep_max_us, uint32_t *restore_max_us)

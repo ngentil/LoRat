@@ -11,6 +11,7 @@
 #define LORAT_MIN_DBM 0                 /* by the maker's scale: start here */
 #define LORAT_MAX_DBM 20                /* and never above */
 #define LORAT_TONE_MS 2000u             /* a test tone stops by itself */
+#define LORAT_BOOST_MAX 5               /* steps up the PHY's own transmit gain table from the tone's usual entry, test tone only */
 
 /* Works out spot 64's frequency near want_hz, so that its PLL low byte is 128 and spots 0 to 127 are 64 to 191. 0 if
  * any spot would be outside the band or within 1 MHz of 2440 MHz. */
@@ -19,6 +20,10 @@ uint32_t lorat_rx_lo(void);
 /* Sends nsym symbols of 64 pips, the first pip starting at start_cycle (CPU cycles). Stops the receiver and sets it up
  * again. Returns 0, 1 if it started late, or negative if the radio failed. */
 int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, uint32_t start_cycle, uint32_t *ended_cycle);
-int lorat_tone(int spot, int dbm, uint32_t ms);
+/* boost 0 is the maker's own setting for its tone. By the maker's table 1 to 5 add about 5.75, 7.75, 9.75, 11.75 and
+ * 13.75 dB. *sensor gets the chip's own transmit power detector, read at the end of the tone: a sum of 64 readings, only
+ * good for comparing one tone with another. -1 if it couldn't be read. Returns -3 if the library's table isn't the one
+ * this was worked out from: it then sends nothing. */
+int lorat_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor);
 void lorat_turnround(uint32_t *prep_us, uint32_t *restore_us, uint32_t *prep_max_us, uint32_t *restore_max_us);
 int lorat_temp_x10(void);

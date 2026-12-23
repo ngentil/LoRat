@@ -28,7 +28,7 @@ int hw_settings_save(const char *buf, int n); // 1 when saved
 int hw_radio_ok(void);
 int hw_psram_ok(void);
 int hw_set_channel(uint32_t want_hz, uint32_t *fc_hz);   // 1 if it's allowed and set
-int hw_tone(int spot, int dbm, uint32_t ms);
+int hw_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor);
 int hw_temp_x10(void);
 // numbers the board keeps about itself, for the app's stats page
 typedef struct {

@@ -2,6 +2,9 @@
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
 # Nothing here has been tried on a board yet. Only the owner marks something as tested.
 
+The loudness test can turn the chip's amplifier up past Espressif's own setting for its test tone, one step at a time. Messages don't use it. Spare boards only
+The loudness test shows the chip's own power reading for each tone, so you can see if a step made it stronger
+
 First LoRat app. A copy of the Ratcomms app with LoRat as its only link, so it installs beside Ratcomms (app id app.lorat)
 Talks to the board over the USB cable only: no Bluetooth, ESP-NOW, LoRa, cable link, gateway or vehicles
 Installs the LoRat firmware on an ESP32-S3 N16R8, after a red page you hold for three seconds, because it wipes the board. Going back is done with the Ratcomms app

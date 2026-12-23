@@ -824,9 +824,17 @@ static void handleLine(const char *line, int n) {
       if (ms > 2000) ms = 2000;
       if (!radioUp) return replyError("The radio didn't start");
       if (tooHot) return replyError("The chip is too hot to send. Let it cool down");
-      int r = hw_tone(spot, cfg.dbm, (uint32_t)ms);
+      // the bench test's extra: turn the amplifier up past the maker's setting for its tone. Never used for messages
+      static int lastBoost = 0;
+      int boost = (int)json_int(&d, json_get(&d, 0, "boost"), 0);
+      if (boost < 0 || boost > 5) return replyError("boost 0 to 5");
+      if (boost > lastBoost + 1) return replyError("Go up one boost step at a time");
+      int32_t sensor = -1;
+      int r = hw_tone(spot, cfg.dbm, (uint32_t)ms, boost, &sensor);
+      if (r == -3) return replyError("This build's radio library has a different gain table, so boost is off");
       if (r < 0) return replyError("The radio couldn't send");
-      startOk(&w); jw_uint(&w, "ms", (unsigned long)ms); jw_int(&w, "dbm", cfg.dbm); jw_uint(&w, "khz", fcHz / 1000); jw_end_obj(&w); return send(&w);
+      lastBoost = boost;
+      startOk(&w); jw_uint(&w, "ms", (unsigned long)ms); jw_int(&w, "dbm", cfg.dbm); jw_int(&w, "boost", boost); jw_int(&w, "sensor", sensor); jw_uint(&w, "khz", fcHz / 1000); jw_end_obj(&w); return send(&w);
     }
     if (!strcmp(what, "temp")) { lastTemp = hw_temp_x10(); startOk(&w); jw_int(&w, "temp_x10", lastTemp); jw_bool(&w, "too_hot", tooHot); jw_end_obj(&w); return send(&w); }
     if (!strcmp(what, "measure")) {

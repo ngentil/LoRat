@@ -36,6 +36,17 @@ The microwatts come from one project's rough estimate, not from a limit of the c
 its own way instead of calling `rftest_set_chan()`. Its research branch found the analog gain (PBUS 5,1 and 5,3) sitting at 119, and the chip's own power sensor reading about five times higher at 127.
 That doesn't explain the whole gap. The rest is either its set-up or its estimate, and only a measurement will tell.
 
+**Read again, 23 December 2026.** We went through what that test really does, call by call. None of this has been tried on a board.
+
+- **Setting the channel isn't the missing piece.** The library's own start-up, which LoRat and esp32-sdr-trx both run in full, already sets channel 11 and loads the transmit gains. So LoRat's tone should come out about as strong as Espressif's.
+- **The amplifier isn't turned right up, even in Espressif's test.** The library has a table of 18 gain steps, strongest first. The tone uses the ninth: amplifier code 119, no extra gain before it. By that table the top step is 13.75 dB stronger. Turning the amplifier alone to 127 is 5.75 dB of that, and esp32-sdr-trx saw its power sensor read about five times higher when it did.
+- **esp32-sdr-trx stopped at 64, and LoRat goes to 40:** about 6.5 dB more.
+- **The chip can check itself.** It has a power detector on the transmit side, and the library uses this same tone to calibrate Wi-Fi's power with it. It gives a number to compare, not milliwatts.
+- **esp32-sdr-trx measured at 2350 MHz,** below the Wi-Fi band the chip is tuned for. That may have cost it some power too.
+
+By those sums the most this could add to the 2.5 microwatts is about 20 dB, or 250 microwatts. Reaching 1 milliwatt still needs the first estimate to be low, which it could be.
+LoRat's loudness test can now step through the stronger gains and show the detector's reading. Messages still use the normal setting until a board shows it helps.
+
 **So measure power first, before building anything else:** [test 1](experiments/01-tone-power.md) says how. Things to try, in this order:
 
 1. **Espressif's own tone test**, unchanged, against ESP-NOW or `esp_tx` packets from the same board. It shows what the chip gives when its maker sets it up. That set-up is the one to copy.
