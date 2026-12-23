@@ -4,7 +4,7 @@
 
 Firmware for the **ESP32-S3 N16R8** that uses LoRat as its only link. It's a copy of the Ratcomms board firmware's job (inputs, outputs, rules, partners) on top of esp32-sdr-trx's radio code, built with ESP-IDF 5.5 and no Arduino.
 
-**Not tried on a board yet.** It has been checked on a PC, on two pretend boards and in Espressif's QEMU, which has no radio and no PSRAM.
+**It has been run on a real board, but two boards haven't heard each other yet.** Most checks so far are on a PC, on two pretend boards and in Espressif's QEMU, which has no radio and no PSRAM. What went wrong on the way is in [the challenges thus far](../docs/CHALLENGES.md).
 
 ## How it's built
 

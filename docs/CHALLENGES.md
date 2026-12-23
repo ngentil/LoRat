@@ -2,7 +2,7 @@
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
 
-What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It was put together from the commits up to 24 December 2026, and each entry links to them.
+What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 24 December 2026, and each entry links to them.
 
 No two boards have been shown to hear each other yet. Each entry says how far its fix has been checked:
 

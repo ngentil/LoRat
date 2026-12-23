@@ -4,6 +4,11 @@ Simulation and reference code for a new radio format. Read `README.md`, then `do
 
 - **Be honest about status.** Say simulated, measured or on air, whichever it really is. Tick a step in the plan only when its pass mark is met; steps with hardware are ticked by the owner.
 - **Tests are written up in `docs/experiments`**, following the rules there: the guess is pushed before the test, never edited after, every run published, failures too.
+- **Keep the challenges log going.** After every board test, and every fix or improvement that comes from one, update these in the same push, without being asked:
+  - `docs/CHALLENGES.md`: the full technical detail. What happened, the cause, the fix, how far it's been checked, and the commit. Update the entry if there is one, or add the next number and a row in the table. Change the "up to" date. Keep solved ones and fixes that didn't work.
+  - `README.md`, "Challenges thus far": the short version, one plain line each. Keep it to about eight, the ones that matter most now.
+  - `README.md`, "Roadmap", the status lines, and "Next up" in `docs/PLAN.md`, if the test changed what's next or what's true.
+  - Use only what the owner reports or a board's log shows. Never write as if LoRat is finished.
 - **The pattern is fixed by `tests/vectors.json`.** Changing it breaks every other version, so agree it first.
 - **The detector must stay blind to the pattern** until it ranks. Anything done to the signal before that can't depend on which spots are expected, or the false trigger odds no longer hold.
 - After changing `lorat` or `sim`: run the tests, `python -m sim.simulate`, `python -m sim.figures`, then update the numbers in the README and the brief.

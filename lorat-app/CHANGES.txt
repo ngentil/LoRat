@@ -1,6 +1,6 @@
 # What changed in the LoRat app, in plain English, newest first.
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
-# Nothing here has been tried on a board yet. Only the owner marks something as tested.
+# The firmware has been run on a real board, but two boards haven't heard each other yet. Only the owner marks something as tested.
 
 Slow mode should no longer miss about a tenth of what it hears. The receiver kept room for its slowest step before every step, and wasted the time. Worked out from a board's own numbers, not tried on a board yet
 

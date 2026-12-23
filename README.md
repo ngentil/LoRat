@@ -8,7 +8,7 @@ There's no packet. The command, a shared key and the time go through HMAC-SHA256
 
 It trades speed for range and security, at about 7 bytes a second. The target is two to three times the range of ESP-NOW.
 
-> **Status: simulation only.** It hasn't been tested on real radios yet, and it might not work on them. Don't use it to control anything real.
+> **Status: early board testing.** The firmware has been run on a real ESP32-S3, but two boards haven't heard each other yet. The results below are all from simulation. Don't use it to control anything real.
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. **LoRat isn't LoRa.** It isn't made, approved or supported by Semtech or the LoRa Alliance, and it has no connection with either. It doesn't use LoRa's modulation or chips, and it can't talk to LoRa devices.
 >
@@ -76,7 +76,7 @@ The pass marks are in [the plan](docs/PLAN.md). Results will go up [here](docs/e
 1. **A plain ESP32-S3** at each end, 2.4 GHz, no extra radio chip.
 2. **The Semtech LR2021** at 915 MHz, being looked into alongside it.
 
-There's now firmware for the **ESP32-S3 N16R8** and an Android app, **LoRat**: a copy of Ratcomms that uses LoRat as its only link. **Neither has been tried on a board yet.** They've only been checked on a PC, on pretend boards and in an emulator. See [firmware/README.md](firmware/README.md) for what's in it, what isn't, and what can only be checked on a board.
+There's now firmware for the **ESP32-S3 N16R8** and an Android app, **LoRat**: a copy of Ratcomms that uses LoRat as its only link. **The firmware has been run on a real board, but two boards haven't heard each other yet.** Most checks so far are on a PC, on pretend boards and in an emulator. See [firmware/README.md](firmware/README.md) for what's in it, what isn't, and what can only be checked on a board.
 
 - Installing LoRat wipes the board. Going back is done with the Ratcomms app.
 - Transmitting is off at power-up, starts at low power, and stays between 2402 and 2449 MHz.
