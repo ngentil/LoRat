@@ -97,12 +97,14 @@ int proto_symbols(const proto_t *p, int peer, const char *kind, uint32_t slot, i
 
 // ---- the clock ----------------------------------------------------------------------------------------------------
 uint32_t proto_slot(const proto_t *p, uint32_t now_ms) { return p->has_clock ? (now_ms - p->clock_at) / PROTO_SLOT_MS + 1 : 0; }
+#define LOST_BYTE_MS 140u             // a byte on the air: 64 pips of 2.1845 ms
+#define SLOT_EDGE_MS 1500u            // this near the end of a slot, two boards may honestly disagree which one it is
 static uint32_t into_slot(const proto_t *p, uint32_t now_ms) { return (now_ms - p->clock_at) % PROTO_SLOT_MS; }
 void proto_set_time(proto_t *p, uint32_t now_ms, uint64_t epoch_ms) {
   // Slots count from the start of the epoch, so every board set by a phone agrees. Kept to 32 bits of ms: wraps after 49 days,
   // well beyond the daily time check the protocol asks for.
   p->clock_at = now_ms - (uint32_t)(epoch_ms % (PROTO_SLOT_MS * 400000ull));
-  p->has_clock = 1;
+  p->has_clock = 1; p->clock_rough = 0;
 }
 
 // ---- setting up -----------------------------------------------------------------------------------------------------
@@ -231,8 +233,14 @@ static void answered(proto_t *p, const uint8_t *ans, int len, uint32_t now_ms) {
     if (len == 5 && ans[0] == ANS_DONE) {
       uint32_t s = (uint32_t)ans[1] << 24 | ans[2] << 16 | ans[3] << 8 | ans[4];
       if (s) {
-        // Their slot, from when they answered: we land somewhere inside it. The time tool sorts out the rest.
-        if (!p->has_clock || proto_slot(p, now_ms) != s) { p->clock_at = now_ms - (s - 1) * PROTO_SLOT_MS - PROTO_SLOT_MS / 2; p->has_clock = 1; }
+        // Their slot, from when they answered: we take the middle of it. The time tool sorts out the rest, but only up to half a
+        // slot, so the time the answer took to arrive has to be counted. In slow mode it's 3 seconds: without it, one pairing in
+        // three ended up a whole slot behind.
+        uint32_t took = p->gap_ms + (uint32_t)len * LOST_BYTE_MS * p->stretch;
+        if (!p->has_clock || proto_slot(p, now_ms - took) != s) {
+          p->clock_at = now_ms - took - (s - 1) * PROTO_SLOT_MS - PROTO_SLOT_MS / 2;
+          p->has_clock = p->clock_rough = 1;
+        }
         session_key(q->pair, p->rnd, q->sess);
         q->has_sess = 1; q->sess_ms = now_ms | 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0;
         q->lost_answered++;
@@ -251,7 +259,9 @@ static void answered(proto_t *p, const uint8_t *ans, int len, uint32_t now_ms) {
     int32_t theirs = ans[1] << 8 | ans[2], d = theirs - (int32_t)p->ms_into_slot_sent;
     if (d > (int32_t)PROTO_SLOT_MS / 2) d -= PROTO_SLOT_MS;
     if (d < -(int32_t)PROTO_SLOT_MS / 2) d += PROTO_SLOT_MS;
-    if (!p->tx) p->clock_at -= d;                       // the board that asks gets corrected; a TX keeps the group's time
+    // The board that asks gets corrected. A TX keeps the group's time, unless it has just had to ask for it
+    if (!p->tx || p->clock_rough) p->clock_at -= d;
+    p->clock_rough = 0;
   }
   if (len >= 3 && p->msg[0] == B_SIGNAL && ans[0] == ANS_DONE) { q->dbm_tx = (int16_t)ans[1] - 150; q->snr2_tx = ans[2]; }
   finish(p, R_ANSWERED, ans, len, now_ms);
@@ -302,8 +312,13 @@ void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, 
   if (!p->has_clock || !q->has_sess) return;            // no clock or no session yet: act on nothing
   if (slot == q->got_slot && number == q->got_num) {    // the same message again: the same answer, not acted on twice
     p->repeats++;
-    memcpy(ans, q->got_ans, q->got_ans_len); n = q->got_ans_len;
+    if (msg[0] == B_TIME) n = builtin(p, peer, msg, len, heard_ms, snr2, dbm, ans);   // the time it was heard this time: it does nothing, so doing it twice is fine
+    else { memcpy(ans, q->got_ans, q->got_ans_len); n = q->got_ans_len; }
   } else if (slot > q->got_slot || (slot == q->got_slot && number > q->got_num)) {
+    // An RX that's a slot behind its TX: a first try is sent in the slot it says, so our clock is wrong. It only ever goes forwards:
+    // someone playing messages back late must not be able to hold it back.
+    uint32_t mine = proto_slot(p, heard_ms), in = into_slot(p, heard_ms);
+    if (!p->tx && attempt == 0 && slot == mine + 1 && in > SLOT_EDGE_MS && in < PROTO_SLOT_MS - SLOT_EDGE_MS) p->clock_at -= PROTO_SLOT_MS;
     n = builtin(p, peer, msg, len, heard_ms, snr2, dbm, ans);
     if (!n) n = p->act ? p->act(p, peer, msg, len, ans) : 0;
     if (n <= 0) { ans[0] = ANS_UNKNOWN; n = 1; p->unknown_bytes++; }

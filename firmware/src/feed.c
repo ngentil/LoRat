@@ -13,6 +13,7 @@
 #define STEP_RAW 137u                   // samples in a step: a quarter pip
 #define BITE 32u                        // and in a small one: the least the resampler works on
 #define FIRST_COST 72000u               // cycles to allow for a step before one has been timed (300 us)
+#define ROW_PAIRS 1600u                // core 1 starts a piece of adding up only with 100 us left: one takes about 20
 #define SPARE_COST 2000u                // and always this much more
 // Never allow more than this, or a single slow quarter would leave no gap long enough and the receiver would never run again.
 // It must fit in the half bank capture.c offers while core 1's bank fills.
@@ -83,6 +84,37 @@ uint32_t feed_receiver_pct(void) {
   return feed.busy_samples0 ? (uint32_t)((uint64_t)feed.busy_cycles0 * 100 / ((uint64_t)feed.busy_samples0 * CYCLES_PER_RAW)) : 0;
 }
 
+static inline __attribute__((always_inline)) void learn(int step, uint32_t dt) {
+  uint32_t allow = feed.allow[step]; allow -= allow / 64;      // the longest lately: one slow step is forgotten after a while
+  feed.allow[step] = dt > allow ? dt : allow;
+}
+// Gives the receiver its next samples, if there's time. 0: there wasn't.
+static int take_step(air_t *a, uint32_t avail, uint32_t left, uint32_t t0) {
+  uint32_t n = avail > STEP_RAW ? STEP_RAW : avail, at = feed.tail & (FEED_RING - 1);
+  if (at + n > FEED_RING) n = FEED_RING - at;
+  // What fits: a whole step, or else a bite of 32 samples if it doesn't bring on the slow part. It leaves less to do next time.
+  int step = next_step(&a->ch, n);
+  if (left < step_time(step)) {
+    if (n <= BITE || next_step(&a->ch, BITE) != STEP_LIGHT || left < step_time(STEP_LIGHT) / 2) { feed.skipped_polls++; return 0; }
+    n = BITE; step = STEP_LIGHT;
+  }
+  int before = a->ch.rx.tick;
+  air_samples(a, (const int16_t (*)[2])&ring_[at], (int)n);
+  memory_barrier();
+  feed.tail += n; feed.took += n;
+  uint32_t dt = cpu_cycles() - t0;
+  if (feed.busy_cycles0 > 1u << 31) { feed.busy_cycles0 /= 2; feed.busy_samples0 /= 2; }   // before they wrap, 18 s in
+  feed.busy_cycles0 += dt; feed.busy_samples0 += n;
+  if (n == STEP_RAW || step != STEP_LIGHT) learn(step, dt);    // a bite says nothing about a whole step
+  if (a->ch.rx.tick != before) {
+    if (feed.quarter_cycles_sum > 1u << 31) { feed.quarter_cycles_sum /= 2; feed.quarters /= 2; }
+    feed.quarters++;
+    feed.quarter_cycles_sum += dt;
+    if (dt > feed.quarter_cycles_max) feed.quarter_cycles_max = dt;
+  }
+  return 1;
+}
+
 // Core 0, between its capture duties. Takes up to one quarter pip (137 samples) at a time, and only when that fits.
 void stream_poll(unsigned pairs_left) {
   uint32_t t0 = cpu_cycles();
@@ -99,37 +131,26 @@ void stream_poll(unsigned pairs_left) {
   memory_barrier();
   uint32_t avail = feed.head - feed.tail;
   if (!a) return;
-  if (!avail) {
-    if (lost == feed.lost_taken || pairs_left * CYCLES_PER_PAIR < FIRST_COST) return;
+  uint32_t left = pairs_left * CYCLES_PER_PAIR;
+  if (avail) { if (take_step(a, avail, left, t0)) return; }
+  else if (lost != feed.lost_taken && left >= FIRST_COST) {
     chain_gap(&a->ch, lost - feed.lost_taken);   // samples the ring dropped came next: a gap on the timeline
     memory_barrier();
     feed.lost_taken = lost;
     return;
   }
-  uint32_t n = avail > STEP_RAW ? STEP_RAW : avail, at = feed.tail & (FEED_RING - 1);
-  if (at + n > FEED_RING) n = FEED_RING - at;
-  // What fits: a whole step, or else a bite of 32 samples if it doesn't bring on the slow part. It leaves less to do next time.
-  uint32_t left = pairs_left * CYCLES_PER_PAIR;
-  int step = next_step(&a->ch, n);
-  if (left < step_time(step)) {
-    if (n <= BITE || next_step(&a->ch, BITE) != STEP_LIGHT || left < step_time(STEP_LIGHT) / 2) { feed.skipped_polls++; return; }
-    n = BITE; step = STEP_LIGHT;
-  }
-  int before = a->ch.rx.tick;
-  air_samples(a, (const int16_t (*)[2])&ring_[at], (int)n);
-  memory_barrier();
-  feed.tail += n;
-  uint32_t dt = cpu_cycles() - t0;
-  if (feed.busy_cycles0 > 1u << 31) { feed.busy_cycles0 /= 2; feed.busy_samples0 /= 2; }   // before they wrap, 18 s in
-  feed.busy_cycles0 += dt; feed.busy_samples0 += n;
-  if (n == STEP_RAW || step != STEP_LIGHT) {                   // a bite says nothing about a whole step
-    uint32_t allow = feed.allow[step]; allow -= allow / 64;    // the longest lately: one slow step is forgotten after a while
-    feed.allow[step] = dt > allow ? dt : allow;
-  }
-  if (a->ch.rx.tick != before) {
-    if (feed.quarter_cycles_sum > 1u << 31) { feed.quarter_cycles_sum /= 2; feed.quarters /= 2; }
-    feed.quarters++;
-    feed.quarter_cycles_sum += dt;
-    if (dt > feed.quarter_cycles_max) feed.quarter_cycles_max = dt;
-  }
+  // Up to date with the samples, or no time for the next ones: get on with what's being read
+  if (!a->ch.rx.reading) return;
+  if (left < step_time(STEP_WORK)) { feed.skipped_polls++; return; }
+  if (rx_work(&a->ch.rx)) learn(STEP_WORK, cpu_cycles() - t0);
+}
+void feed_drain(void) {
+  air_t *a = feed_air;
+  if (!a || need_gap) return;
+  while (feed.head != feed.tail) take_step(a, feed.head - feed.tail, 0xFFFFFFFFu, cpu_cycles());
+}
+// Core 1's own code, in its own memory. The adding up only reads and writes, so it's safe beside the catching.
+void CORE1_CODE feed_spare_core1(unsigned pairs_left) {
+  air_t *a = feed_air;
+  if (a && pairs_left >= ROW_PAIRS) rx_row_piece(&a->ch.rx.job);
 }

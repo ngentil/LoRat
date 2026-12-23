@@ -47,6 +47,7 @@ typedef struct board {
   int acted[65536];                     // how many times each message number was acted on
   int wrong;
   int alive;
+  double spare0, spare1;                // microseconds each core has for the work of reading
 } board_t;
 static board_t B[2];
 static int slow_mode;                   // every pip four times as long
@@ -127,6 +128,22 @@ static void boot(int who, const char *name, const char *other, int tx) {
   b->a.ch.raw = b->a.ch.tick_raw = b->a.ch.phase = now;   // the board's timeline is the same clock as everyone's
   b->alive = 1; b->deaf = b->idle = 0; b->run_from = now;
 }
+// The work of reading, in the time a real board has left in slow mode: about a tenth of core 0 and four tenths of core 1, by the load
+// it measured. At normal speed a real board can't keep up yet, so there it's done at once and only the protocol is tested.
+static double core0_part = .10, core1_part = .40;
+static void work(board_t *b) {
+  rx_t *r = &b->a.ch.rx;
+  if (!slow_mode) { while (rx_work(r) || r->job.want != r->job.done) rx_row_piece(&r->job); return; }
+  if (!r->reading) { b->spare0 = b->spare1 = 0; return; }
+  b->spare0 += CHUNK * 4 * core0_part; b->spare1 += CHUNK * 4 * core1_part;
+  while (b->spare1 > 0 && r->job.want != r->job.done) { rx_row_piece(&r->job); b->spare1 -= 25; }
+  while (b->spare0 > 0 && rx_work(r)) {
+    b->spare0 -= 50;
+    while (b->spare1 > 0 && r->job.want != r->job.done) { rx_row_piece(&r->job); b->spare1 -= 25; }
+  }
+  if (b->spare0 > 100) b->spare0 = 100;                    // time that isn't used is gone
+  if (b->spare1 > 100) b->spare1 = 100;
+}
 // The board's main loop, in the same order as src/main.c. What the radio does during a break or a send isn't heard, and the
 // receiver only finds out when the next run starts.
 static void step(int who) {
@@ -148,8 +165,9 @@ static void step(int who) {
   }
   air_t *a = &b->a;
   air_samples(a, (const int16_t (*)[2])iq, CHUNK);
-  int busy = a->ch.rx.reading || a->expecting;
-  if (!air_break_ok(a, now - b->run_from) && !(a->tx_due && now + PREP_RAW + 1250 >= a->tx_at)) return;
+  work(b);
+  int busy = a->ch.rx.reading || a->expecting || air_news(a);
+  if (!air_news(a) && !air_break_ok(a, now - b->run_from) && !(a->tx_due && now + PREP_RAW + 1250 >= a->tx_at)) return;
   // a break
   int budget = 0;
   if (!busy && !a->tx_due) budget = air_no_table(a) ? FIRST_PATTERNS : BREAK_PATTERNS;
@@ -187,6 +205,15 @@ static void start(double xtal) {
 }
 
 // ---- tests ----------------------------------------------------------------------------------------------------------
+// Do the two boards agree what time it is, once they've found each other?
+static int clocks(void) {
+  start(-1700);
+  if (!(B[0].p.peer[0].has_sess && B[1].p.has_clock)) { printf("sessions never started\n"); return 1; }
+  run_for(30);
+  int32_t d = (int32_t)(B[0].p.clock_at - B[1].p.clock_at) % (int32_t)(PROTO_SLOT_MS * 100000u);
+  printf("clocks %d ms apart\n", d);
+  return d > 1000 || d < -1000;
+}
 static int sessions_up(void) { return B[0].p.peer[0].has_sess && B[1].p.peer[0].has_sess && B[1].p.has_clock; }
 
 static int messages(int n, double db) {
@@ -350,6 +377,7 @@ int main(int argc, char **argv) {
   slow_mode = getenv("TB_SLOW") != 0;
   if (argc > 4) rng ^= strtoull(argv[4], 0, 10) * 0x9E3779B97F4A7C15ull;
   if (!strcmp(argv[1], "messages")) return messages(argc > 2 ? atoi(argv[2]) : 20, argc > 3 ? atof(argv[3]) : 5);
+  if (!strcmp(argv[1], "clocks")) return clocks();
   if (!strcmp(argv[1], "attacks")) return attacks();
   if (!strcmp(argv[1], "powercut")) return powercut();
   if (!strcmp(argv[1], "one")) {         // debugging: only the RX sends ("lost"); does the TX hear it?

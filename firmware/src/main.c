@@ -29,7 +29,7 @@ static bool radio_ok, psram_ok, sha_hw;
 static uint32_t run_fails, runs, late_sends;
 static uint32_t fail_by[HW_FAILS];           // failed runs by reason (ESP_FAIL_*)
 static struct { uint32_t why, lane, detail, units; } last_fail;
-static uint64_t run_started_raw;
+static uint64_t run_started_raw, took_since;
 
 // ---- hw.h -------------------------------------------------------------------------------------------------------------
 uint32_t hw_ms(void) { return (uint32_t)(timer_ticks() / 16000u); }
@@ -66,6 +66,8 @@ void hw_stats(hw_stats_t *s) {
   s->quarter_us_max = feed.quarter_cycles_max / 240;
   s->quarter_us_avg = feed.quarters ? feed.quarter_cycles_sum / feed.quarters / 240 : 0;
   s->lost_samples = feed.lost;
+  uint64_t since = hw_raw() - took_since;
+  s->heard_pct = since ? (uint32_t)(feed.took * 100 / since) : 0;   // the rest: breaks, sending, and samples lost
   s->slips = stream_slips;
   s->runs = runs; s->run_fails = run_fails;
   lorat_turnround(&s->prep_us, &s->restore_us, &s->prep_max_us, &s->restore_max_us);
@@ -93,6 +95,7 @@ RAM void feed_check(void) {
   uint64_t ran = now - run_started_raw;
   int busy = a && (a->ch.rx.reading || a->expecting);
   if (!busy && ran >= SERIAL_RAW && (serial_rx_pending() || (REG(0x6000001Cu) & 0x3FF))) feed_want_stop = 1;   // from the app, on USB or UART0
+  if (a && air_news(a)) feed_want_stop = 1;             // a message has been read: it's dealt with between runs
   if (a ? air_break_ok(a, ran) : ran >= RUN_RAW) feed_want_stop = 1;
   if (a && a->tx_due && (int64_t)(now + prep_guess_raw + RAW_HZ / 200 - a->tx_at) >= 0) feed_want_stop = 1;
 }
@@ -116,6 +119,7 @@ static void send_due(air_t *a) {
 // One run of the radio, and a note of why it stopped if it failed.
 static unsigned listen_run(void) {
   unsigned why = capture_run(0);
+  if (!why && feed_air && !feed_air->tx_due) feed_drain();
   if (why) {
     fail_by[why < HW_FAILS ? why : 0]++;
     last_fail.why = why; last_fail.lane = capture_stat(ESP_STAT_FAIL_LANE); last_fail.detail = capture_stat(ESP_STAT_DETAIL);
@@ -234,6 +238,7 @@ void app_main(void) {
   if (lorat_air() && radio_ok) { start_step(1); listen_test(lorat_air()); start_step(2); }
 #endif
   uint32_t listening_since = hw_ms();
+  feed.took = 0; took_since = hw_raw();
   bool started = false;
   for (;;) {
     if (!started && hw_ms() - listening_since > 5000) { started = true; start_done(); }
@@ -259,7 +264,7 @@ void app_main(void) {
     if (!a) continue;
     uint64_t now = hw_raw();
     int budget = 0;
-    if (!a->ch.rx.reading && !a->expecting && !a->tx_due) budget = air_no_table(a) ? FIRST_PATTERNS : BREAK_PATTERNS;
+    if (!a->ch.rx.reading && !a->expecting && !a->tx_due && !air_news(a)) budget = air_no_table(a) ? FIRST_PATTERNS : BREAK_PATTERNS;
     if (air_poll(a, now, budget) || a->tx_due) send_due(a);
     // the time the radio wasn't listening is added at the start of the next run (feed_begin)
   }

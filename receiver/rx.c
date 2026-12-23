@@ -6,6 +6,8 @@
 #include <string.h>
 #include "tables.h"
 
+enum { WORK_ADD, WORK_TABLE, WORK_PICK, WORK_CLEAR };       // what rx_work does next
+
 // ---- HMAC-SHA256 -------------------------------------------------------------------------------------------------
 static const uint32_t K[64] = {
   0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
@@ -190,6 +192,8 @@ void rank_spots(rx_t *r, int shift) { rank_(r->loud[shift & 1] + LANES / 2 + (sh
 void rank_all(rx_t *r, int half) { rank_(r->loud[half], BINS, r->worth[half]); }
 
 static void stop_reading(rx_t *r);
+static void clear_now(rx_t *r);
+static void missed(rx_t *r, int to);
 // A listen-up that began 64 pips ago has had them all: does it pass?
 static void finish_listen(rx_t *r, int step, int s, int k) {
   uint16_t *a = r->acc[step][s][k][0];
@@ -218,12 +222,8 @@ void rx_skip(rx_t *r, int n) {
   if (r->slow)                                            // those pips add nothing
     for (int i = 1; i <= n && i <= 4; i++) memset(r->mem.looks + ((r->tick + i) & 3) * 2 * BINS, 0, 2 * BINS * sizeof *r->mem.looks);
   if (r->reading) {
-    if (r->tick + n > r->btick) {
-      int from = r->tick > r->btick ? r->tick - r->btick : 0;
-      r->pip += ((r->tick + n - r->btick) >> 2) - (from >> 2);
-      if (r->pip >= PIPS) { r->weak++; stop_reading(r); }
-    }
     r->tick += n;
+    if (r->phase != WORK_CLEAR && r->tick > r->btick) missed(r, (r->tick - r->btick) >> 2);
     return;
   }
   if (n >= 4 * PIPS) { memset(r->acc, 0, sizeof r->acc); r->best = r->wait = 0; r->tick += n; return; }
@@ -237,7 +237,7 @@ void rx_skip(rx_t *r, int n) {
 void rx_set_slow(rx_t *r, int slow) {
   r->slow = slow && r->mem.looks; r->sub = 0;
   if (r->mem.looks) memset(r->mem.looks, 0, LOOKSIZE * sizeof *r->mem.looks);
-  stop_reading(r);
+  clear_now(r);
 }
 // ---- bytes --------------------------------------------------------------------------------------------------------
 void add_bytes(uint16_t *sum, const uint8_t *row, const uint16_t *points, int n) {
@@ -254,18 +254,25 @@ static char *upto(rx_t *r, char *p, int number, int attempt, int pos) {
   return p;
 }
 // Patterns for bytes from..to (each byte twice: more, last) into a table: row p, column at + b, rows `stride` apart.
-static void group(rx_t *r, uint32_t slot, int number, int attempt, int pos, uint8_t *table, int stride, int at, int from, int to) {
-  char m[340], e[40];
+static void prefix(rx_t *r, uint32_t slot, int number, int attempt, int pos, sha_t *pre) {
+  char m[340];
+  *pre = (slot ? &r->key : &r->lkey)->in;                   // slot 0 is "lost": the pair's own key
+  sha_add(pre, m, upto(r, m, number, attempt, pos) - m);
+}
+static void columns(rx_t *r, const sha_t *pre, uint32_t slot, uint8_t *table, int stride, int at, int from, int to) {
+  char e[40];
   uint8_t s[PIPS];
-  const hmac_t *k = slot ? &r->key : &r->lkey;              // slot 0 is "lost": the pair's own key
-  sha_t pre = k->in;
-  sha_add(&pre, m, upto(r, m, number, attempt, pos) - m);
   for (int b = from; b < to; b++) {
     char *p = put(hex(e, b >> 1), b & 1 ? "/last|" : "/more|");
     p = num(p, slot); *p++ = '|';
-    pattern(k, &pre, e, p - e, s);
+    pattern(slot ? &r->key : &r->lkey, pre, e, p - e, s);
     for (int i = 0; i < PIPS; i++) table[i * stride + at + b] = s[i];
   }
+}
+static void group(rx_t *r, uint32_t slot, int number, int attempt, int pos, uint8_t *table, int stride, int at, int from, int to) {
+  sha_t pre;
+  prefix(r, slot, number, attempt, pos, &pre);
+  columns(r, &pre, slot, table, stride, at, from, to);
 }
 void rx_first(rx_t *r, int t, uint32_t slot, int from, int to) {
   if (from == 0) r->tabslot[t] = 0;                        // not ready until the last group is in
@@ -285,10 +292,6 @@ void rx_lost(rx_t *r) {
   for (int a = 0; a < 5; a++) group(r, 0, 0, a, 0, r->mem.lost, LOSTN, a * NEXT, 0, NEXT);
   r->lost_ready = 1;
 }
-void rx_next(rx_t *r) { group(r, r->rslot, r->number, r->attempt, r->pos, r->mem.next, NEXT, 0, 0, NEXT); }
-
-static int pick(const uint16_t *s, int n) { int b = 0; for (int i = 1; i < n; i++) if (s[i] > s[b]) b = i; return b; }
-
 static void calls(rx_t *r) {
   char m[60];
   for (int s = 0; s < SLOTS; s++) {
@@ -319,10 +322,96 @@ void rx_init(rx_t *r, const rx_mem_t *mem, const uint8_t *key, size_t n, const c
   hmac_key(&r->lkey, key, n);
   rx_rekey(r, key, n);
 }
-static void stop_reading(rx_t *r) {
-  r->reading = r->known = 0; r->best = r->wait = 0;
+// ---- reading ------------------------------------------------------------------------------------------------------
+// While reading, nothing listens, so acc holds the last 64 pips' points: the adding up may fall behind the sound and catch up.
+static uint16_t *history(rx_t *r, int pip) { return (uint16_t *)r->acc + (pip & (PIPS - 1)) * SPOTS; }
+_Static_assert(sizeof ((rx_t *)0)->acc >= PIPS * SPOTS * sizeof(uint16_t), "64 pips of points fit in acc");
+static const uint8_t *table_for(const rx_t *r) {
+  if (r->pos || r->known) return r->mem.next;
+  if (r->bslot == LOST) return r->mem.lost;
+  for (int i = 0; i < SLOTS; i++) if (r->tabslot[i] == r->rslot) return r->mem.tab[i];
+  return 0;
+}
+static void row_cancel(rx_t *r) {
+  r->job.want = r->job.done; RX_BARRIER();
+  while (r->job.busy) {}                                   // a piece takes the other core some microseconds
+}
+static void finished(rx_t *r) {
+  r->reading = r->known = 0; r->best = r->wait = 0; r->pip = 0;
   strcpy(r->kind, "data"); r->ctx[0] = 0;
+  r->done = r->finish; r->finish = 0;
+}
+static void clear_now(rx_t *r) {
+  row_cancel(r);
   memset(r->acc, 0, sizeof r->acc);
+  finished(r);
+}
+static void stop_reading(rx_t *r) {
+  if (!r->defer) { clear_now(r); return; }
+  row_cancel(r);
+  r->reading = 1; r->phase = WORK_CLEAR; r->work_i = 0;    // rx_work clears it a piece at a time
+}
+static void start_reading(rx_t *r, int phase) {
+  row_cancel(r);
+  r->pos = r->npip = r->row = r->base = r->pip = r->work_i = r->finish = 0; r->fresh = 1;
+  r->phase = phase; r->reading = 1;
+}
+// Pips that weren't heard, up to this one: they add nothing, so the byte is only harder to read.
+static void missed(rx_t *r, int to) {
+  if (to - r->row > PIPS) { r->weak++; stop_reading(r); return; }   // a whole byte or more has gone, or the adding up is too far behind
+  while (r->npip < to) r->got[r->npip++ & (PIPS - 1)] = 0;
+  r->pip = r->npip & (PIPS - 1);
+}
+static void byte_read(rx_t *r) {
+  const int lost = r->bslot == LOST, later = r->pos || r->known, b = r->best_b;
+  r->last_score = r->mem.sum[b];
+  if (r->fresh || r->last_score < (later ? MARK_NEXT : MARK_FIRST)) { r->weak++; stop_reading(r); return; }
+  if (!later) {
+    if (lost) { r->number = 0; r->attempt = b / NEXT; }
+    else { r->number = b / (5 * NEXT); r->attempt = b / NEXT % 5; }
+  }
+  r->msg[r->pos++] = (b & 511) >> 1;
+  if (b & 1) { r->finish = r->pos; r->answer = r->known; stop_reading(r); }
+  else if (r->pos == MAXLEN) stop_reading(r);
+  else { r->base += PIPS; r->fresh = 1; r->phase = WORK_TABLE; r->work_i = 0; }
+}
+int rx_work(rx_t *r) {
+  if (!r->reading) return 0;
+  const int lost = r->bslot == LOST, later = r->pos || r->known;
+  const int n = later ? NEXT : lost ? LOSTN : FIRST;
+  if (r->phase == WORK_CLEAR) {
+    const int part = sizeof r->acc / 16;
+    memset((uint8_t *)r->acc + r->work_i * part, 0, part);
+    if (++r->work_i == 16) finished(r);
+    return 1;
+  }
+  if (r->phase == WORK_TABLE) {                            // the next byte's patterns, two at a time
+    if (!r->work_i) prefix(r, r->rslot, r->number, r->attempt, r->pos, &r->pre);
+    columns(r, &r->pre, r->rslot, r->mem.next, NEXT, 0, r->work_i, r->work_i + 2);
+    if ((r->work_i += 2) == NEXT) r->phase = WORK_ADD;
+    return 1;
+  }
+  if (r->phase == WORK_PICK) {
+    const uint16_t *s = r->mem.sum;
+    int b = r->best_b, i = r->work_i, e = i + 512;
+    for (; i < e; i++) if (s[i] > s[b]) b = i;
+    r->best_b = b; r->work_i = i;
+    if (i == n) byte_read(r);
+    return 1;
+  }
+  if (r->job.want != r->job.done) return 0;                // the last row is still being added up
+  while (r->row < r->base + PIPS && r->row < r->npip && !r->got[r->row & (PIPS - 1)]) r->row++;
+  if (r->row == r->base + PIPS) { r->phase = WORK_PICK; r->work_i = r->best_b = 0; return 1; }
+  if (r->row >= r->npip) return 0;                         // caught up with the sound
+  const uint8_t *table = table_for(r);
+  if (!table) { r->notable++; stop_reading(r); return 1; } // the table was replaced while reading
+  r->job.sum = r->mem.sum; r->job.spots = table + (r->row - r->base) * n; r->job.points = history(r, r->row);
+  r->job.at = 0; r->job.n = n; r->job.fresh = r->fresh;
+  RX_BARRIER();
+  r->job.want++;
+  r->row++; r->fresh = 0;
+  if (!r->defer) while (r->job.want != r->job.done) rx_row_piece(&r->job);
+  return 1;
 }
 void rx_expect(rx_t *r, int tick, int shift, uint32_t slot, int number, int attempt, const uint8_t *msg, int len) {
   char *p = r->ctx;
@@ -330,10 +419,9 @@ void rx_expect(rx_t *r, int tick, int shift, uint32_t slot, int number, int atte
   *p++ = '.'; *p = 0;
   strcpy(r->kind, "answer");
   r->known = 1; r->number = number; r->attempt = attempt; r->rslot = slot; r->bslot = 1;
-  r->pos = r->pip = r->done = 0; r->btick = tick; r->bshift = shift;
-  memset(r->mem.sum, 0, FIRST * sizeof *r->mem.sum);
-  rx_next(r);
-  r->reading = 1;
+  r->done = 0; r->btick = tick; r->bshift = shift;
+  start_reading(r, WORK_TABLE);
+  while (r->phase == WORK_TABLE) rx_work(r);               // now, before the answer starts
 }
 
 void rx_quarter(rx_t *r, const int16_t (*x)[2]) {
@@ -355,35 +443,20 @@ void rx_quarter(rx_t *r, const int16_t (*x)[2]) {
       if (t < 0) { r->notable++; stop_reading(r); return; }
       if (t == LOST) r->heard_lost++; else r->heard_listen++;
       r->rslot = t == LOST ? 0 : r->slot + r->bslot - 1;
-      r->reading = 1; r->pos = 0;
-      r->pip = (r->tick - r->btick) >> 2;                 // 0, unless the radio was on a break
-      memset(r->mem.sum, 0, FIRST * sizeof *r->mem.sum);
+      start_reading(r, WORK_ADD);
+      missed(r, (r->tick - r->btick) >> 2);               // none, unless the radio was on a break
     }
     return;
   }
   if (r->tick <= r->btick) { if (!r->slow) spectrum(r); return; }       // an answer not due yet: keep "usual" up to date
   if ((r->tick - r->btick) & 3) return;
   if (!r->slow) spectrum(r);
-  rank_spots(r, r->bshift);
-  const int lost = r->bslot == LOST, later = r->pos || r->known;
-  int n = later ? NEXT : lost ? LOSTN : FIRST, stride = n;
-  const uint8_t *table = later ? r->mem.next : lost ? r->mem.lost : 0;
-  if (!table) for (int i = 0; i < SLOTS; i++) if (r->tabslot[i] == r->rslot) table = r->mem.tab[i];
-  if (!table) { r->notable++; stop_reading(r); return; }   // the table was replaced while reading
-  add_bytes(r->mem.sum, table + r->pip * stride, r->points, n);
-  if (++r->pip < PIPS) return;
-  int b = pick(r->mem.sum, n);
-  r->last_score = r->mem.sum[b];
-  if (r->mem.sum[b] < (later ? MARK_NEXT : MARK_FIRST)) { r->weak++; stop_reading(r); }
-  else {
-    if (!later) {
-      if (lost) { r->number = 0; r->attempt = b / NEXT; }
-      else { r->number = b / (5 * NEXT); r->attempt = b / NEXT % 5; }
-    }
-    r->msg[r->pos++] = (b & 511) >> 1;
-    if (b & 1) { r->done = r->pos; r->answer = r->known; stop_reading(r); }
-    else if (r->pos == MAXLEN) stop_reading(r);
-    else rx_next(r);
-  }
-  r->pip = 0; memset(r->mem.sum, 0, FIRST * sizeof *r->mem.sum);
+  if (r->phase == WORK_CLEAR) return;
+  const int pip = ((r->tick - r->btick) >> 2) - 1;         // the pip that just ended
+  missed(r, pip);
+  if (r->phase == WORK_CLEAR || !r->reading) return;
+  if (pip - r->row >= PIPS) { r->weak++; stop_reading(r); return; }
+  rank_(r->loud[r->bshift & 1] + LANES / 2 + (r->bshift >> 1), SPOTS, history(r, pip));
+  r->got[pip & (PIPS - 1)] = 1; r->npip = pip + 1; r->pip = r->npip & (PIPS - 1);
+  if (!r->defer) while (rx_work(r)) {}
 }

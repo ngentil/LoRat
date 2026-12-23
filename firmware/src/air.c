@@ -108,6 +108,7 @@ void air_init(air_t *a, proto_t *p, const rx_mem_t *mem) {
   memset(a, 0, sizeof *a);
   a->p = p;
   rx_init(&a->ch.rx, mem, (const uint8_t *)"0123456789abcdef0123456789abcdef", 32, "none>none", 1);
+  a->ch.rx.defer = 1;                    // whoever feeds the samples calls rx_work when there's time
   air_rekey(a, p->npeer ? 0 : -1);
 }
 void air_set_slow(air_t *a, int slow) {
@@ -185,7 +186,13 @@ static void quarter(void *ctx) {
   if (level > a->loudest) a->loudest = level;
   a->loud_quarters++;
   // Slow mode has a spectrum to work out one quarter in four, so there's time between samples to get on with the tables
-  if (a->slow && r->sub && (!r->reading || r->pos || r->known) && !r->done && !a->tx_due && !a->lost_todo) table_work(a, a->last_slot, 1);
+  if (a->slow && r->sub && !r->reading && !r->done && !a->tx_due && !a->lost_todo) table_work(a, a->last_slot, 1);
+}
+// A message or an answer has been read, or an answer didn't come. Dealing with it (keys, the reply's patterns, the outputs) takes
+// longer than the radio can wait, so the board ends the radio's run first (main.c), and air_poll does it.
+int air_news(const air_t *a) { return a->ch.rx.done || (a->expecting && !a->ch.rx.reading); }
+static void heard(air_t *a) {
+  rx_t *r = &a->ch.rx;
   if (r->done) {
     int n = r->done;
     r->done = 0;
@@ -231,6 +238,7 @@ static void quarter(void *ctx) {
 void air_samples(air_t *a, const int16_t (*iq)[2], int n) { chain_samples(&a->ch, iq, n, quarter, a); }
 
 int air_poll(air_t *a, uint64_t now_raw, int budget) {
+  if (air_news(a)) heard(a);
   proto_t *p = a->p;
   uint32_t now = raw_ms(now_raw), slot = proto_slot(p, now);
   if (slot && slot != a->last_slot) { a->last_slot = slot; rx_set_slot(&a->ch.rx, slot); }

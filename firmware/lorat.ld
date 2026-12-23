@@ -39,6 +39,7 @@ SECTIONS {
         *selftest.o(.literal .literal.* .text .text.*) *main.o(.literal .literal.* .text .text.*)
         *start.o(.literal .literal.* .text .text.*) *(.slow_code .slow_code.*)
         *proto.o(.literal .literal.* .text .text.*) *radio.o(.literal .literal.* .text .text.*) *libphy.a:*(.literal .literal.* .text .text.*)
+        *rx.o(.text.setup .text.rx_init .text.rx_first .text.rx_lost .text.rx_lost_key .text.rx_rekey .text.hmac_key .text.rx_expect .text.rx_set_slow .text.calls .text.rx_set_slot)
         *air.o(.text.names .text.air_init .text.air_set_slow .text.air_rekey .text.air_sent)
         *phy_init_data.o(.literal .literal.* .text .text.*) *rtc_*.o(.literal .literal.* .text .text.*)
         *log_timestamp.o(.literal .literal.* .text .text.*)

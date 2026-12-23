@@ -32,6 +32,7 @@ test: all ratcomms_tests
 	./console_test
 	./twoboards messages 10 6
 	TB_SLOW=1 ./twoboards messages 2 3
+	for s in 1 2 3 4 5 6 7 8; do TB_SLOW=1 ./twoboards clocks 0 0 $$s || exit 1; done
 	./twoboards powercut
 	./twoboards attacks
 clean:

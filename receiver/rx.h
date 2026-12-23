@@ -35,6 +35,13 @@ void pattern(const hmac_t *k, const sha_t *prefix, const char *rest, size_t n, u
 #define LOOKSIZE (4 * 2 * BINS)
 typedef struct { uint8_t *tab[SLOTS], *next, *lost; uint16_t *sum, *looks; } rx_mem_t;
 
+// One pip's points to add to every pattern's score: up to 10,240 of them. With defer set, the board's other core does it a piece at a time.
+typedef struct {
+  volatile uint32_t want, done, busy; // rows asked for, rows finished, and a piece is being worked on this moment
+  uint32_t at, n, fresh;              // fresh: the scores start from nothing
+  uint16_t *sum; const uint8_t *spots; const uint16_t *points;
+} rx_row_t;
+
 typedef struct {
   hmac_t key;                         // the key messages, answers and listen-ups are made with now (a session key, often)
   hmac_t lkey;                        // the pair's own key: "lost", the bytes after it, and their answers (slot 0)
@@ -49,7 +56,7 @@ typedef struct {
   int sub;                            // slow mode: quarters of a normal pip taken towards the next tick
   int16_t usual[2][BINS];             // how loud each bin usually is, x16. [0]: on the spots, [1]: half way between
   uint8_t loud[2][BINS];              // how loud it is now, against that
-  uint16_t points[SPOTS];             // score for each spot this pip
+  uint16_t points[SPOTS];             // score for each spot (the bench only: reading keeps 64 pips of them in acc)
   // listening
   uint8_t call[CALLS][PIPS];
   uint16_t worth[2][BINS + 16] ALIGNED;   // score for every bin
@@ -57,6 +64,12 @@ typedef struct {
   int best, bslot, bshift, btick, wait;
   // reading bytes
   int reading, pip, pos, number, attempt, done, known;
+  // The work of reading, in small pieces (rx_work). With defer set the caller does them when it has time: a radio can't wait 10 ms
+  int defer, phase, work_i, best_b, finish;
+  int npip, row, base, fresh;         // pips heard since btick, the next one to add up, the first of this byte, none added yet
+  uint8_t got[PIPS];                  // which of the last 64 pips were heard
+  rx_row_t job;
+  sha_t pre;                          // the start of the next byte's patterns, already mixed in
   int answer;                         // what was read (done bytes in msg) was an answer, not a message
   uint32_t rslot;                     // the time slot of what's being read (0 after "lost")
   char kind[8];                       // "data", or "answer" while reading an answer
@@ -69,6 +82,28 @@ typedef struct {
   int last_score;                     // the score of the last byte read, for signal reports
 } rx_t;
 
+#ifdef __XTENSA__
+#define RX_BARRIER() __asm__ volatile("memw" ::: "memory")
+#else
+#define RX_BARRIER() __asm__ volatile("" ::: "memory")
+#endif
+#define ROW_PIECE 128
+static inline __attribute__((always_inline)) void rx_row_piece(rx_row_t *w) {
+  if (w->want == w->done) return;
+  w->busy = 1; RX_BARRIER();
+  if (w->want != w->done) {           // still wanted (row_cancel)
+    uint32_t i = w->at, e = i + ROW_PIECE, fresh = w->fresh;
+    uint16_t *sum = w->sum; const uint8_t *spots = w->spots; const uint16_t *points = w->points;
+    if (e > w->n) e = w->n;
+    if (fresh) for (; i < e; i++) sum[i] = points[spots[i]];
+    else for (; i < e; i++) sum[i] += points[spots[i]];
+    w->at = e;
+    RX_BARRIER();
+    if (e == w->n) w->done = w->want;
+  }
+  RX_BARRIER(); w->busy = 0;
+}
+
 void rx_init(rx_t *r, const rx_mem_t *mem, const uint8_t *key, size_t n, const char *names, uint32_t slot);
 void rx_rekey(rx_t *r, const uint8_t *key, size_t n);           // a new key: listen-ups again, first-byte tables marked empty
 void rx_lost_key(rx_t *r, const uint8_t *key, size_t n);        // the pair's key, for "lost" (rx_init sets both to the same)
@@ -78,7 +113,7 @@ void rx_some(rx_t *r, int t, uint32_t slot, int from, int to);  // the same, but
 void rx_set_slow(rx_t *r, int slow);                            // slow mode on or off: needs mem.looks. Starts listening again
 void rx_skip(rx_t *r, int n);                                   // n ticks weren't heard: keep the count, and what's been heard so far
 void rx_lost(rx_t *r);                                          // the table for the first byte after "lost", once a key
-void rx_next(rx_t *r);
+int rx_work(rx_t *r);                                           // one small piece of the work of reading. 0: nothing to do now
 // Read an answer at a known time: tick is where its first symbol starts, in quarter pips, and shift is the shift found when
 // the message came in. msg is the message it answers. The answer's patterns are worked out here, so call it a little early.
 void rx_expect(rx_t *r, int tick, int shift, uint32_t slot, int number, int attempt, const uint8_t *msg, int len);

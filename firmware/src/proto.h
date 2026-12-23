@@ -71,6 +71,7 @@ typedef struct proto {
   int npeer;
   // the clock
   int has_clock;
+  int clock_rough;                    // it came from a "lost" answer: right to within half a slot, until the time check
   uint32_t clock_at;                  // local ms at which our idea of time was zero
   // the message going out
   int busy, cur, attempt, lost_msg, lost_wait_set;

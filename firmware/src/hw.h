@@ -36,7 +36,7 @@ int hw_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor);
 int hw_temp_x10(void);
 // numbers the board keeps about itself, for the app's stats page
 typedef struct {
-  uint32_t core0_busy_pct, core1_busy_pct, quarter_us_max, quarter_us_avg, lost_samples, slips, runs, run_fails;
+  uint32_t core0_busy_pct, core1_busy_pct, quarter_us_max, quarter_us_avg, lost_samples, heard_pct, slips, runs, run_fails;
   uint32_t prep_us, restore_us, prep_max_us, restore_max_us, late_sends, sha_hw, psram_kb;
   uint32_t fail_by[10], fail_lane, fail_detail, fail_units;   // why the radio's runs failed (ESP_FAIL_*, control.h), and the last one
 } hw_stats_t;

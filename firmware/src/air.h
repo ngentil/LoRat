@@ -73,6 +73,7 @@ int air_poll(air_t *a, uint64_t now_raw, int budget);  // budget: how many first
 #define RUN_RAW (RAW_HZ / 20)
 #define READ_RUN_RAW (RAW_HZ / 4)
 int air_break_ok(const air_t *a, uint64_t ran_raw);
+int air_news(const air_t *a);           // something has been read, or an answer didn't come: end the run, so air_poll can deal with it
 #define BREAK_PATTERNS 112              // first-byte patterns worked out in a break
 #define FIRST_PATTERNS 512              // and while there's no table at all
 // 1: patterns are needed soon for this time slot, so nothing can be read: worth a longer break to make it.

@@ -44,6 +44,8 @@ void air_samples(air_t *a, const int16_t (*iq)[2], int n) {
   }
   fake_cycles += c0;
 }
+static uint32_t pieces, piece_cost = 50 * 240;
+int rx_work(rx_t *r) { (void)r; pieces++; fake_cycles += piece_cost; return 1; }      // there's always more to do
 void chain_gap(chain_t *c, uint64_t raw) { (void)c; gaps += (uint32_t)raw; }
 
 static int bad;
@@ -55,8 +57,9 @@ static void unit(void) { if (seq & 1) stream_unit_core1(seq, 0, 0, 0, 0, 0, 0); 
 // bank is full. Gives the share of samples lost, in thousandths, and counts the times it switched too late.
 static int too_late;
 static uint32_t catching = 1328, run_cycles = 26;              // us of catching, and pairs of banks in a run (50 ms)
+static int reading;
 static uint32_t schedule(int slow, int cycles) {
-  memset(&air, 0, sizeof air); memset(&feed, 0, sizeof feed);
+  memset(&air, 0, sizeof air); air.ch.rx.reading = reading; pieces = 0; memset(&feed, 0, sizeof feed);
   air.ch.raw = 1u << 30; air.ch.rx.slow = slow;
   model = 1; pushed = seen = gaps = seq = 0; too_late = 0;
   stream_begin(); feed_begin(0);
@@ -125,6 +128,13 @@ int main(void) {
     for (uint32_t us = 60; us <= 80; us += 5) { light = us * 240; if (schedule(1, 2000) || too_late) lossy++; }
   catching = 1328; light = 66 * 240;
   check(!lossy, "and with every step slower than that");
+  reading = 1;
+  l = schedule(1, 20000);
+  printf("while reading: %u.%u%% lost, %d too late, %u us in every 1,920 for the work of reading\n", l / 10, l % 10, too_late, pieces * 50 / 20000);
+  check(l == 0 && !too_late && pieces * 50 / 20000 > 60, "the work of reading only takes time that's spare, and gets some");
+  reading = 0;
+  stream_begin(); feed_begin(0); seq = 0; unit(); unit(); stream_poll(0); feed_drain();
+  check(feed.head == feed.tail && feed.head == 2 * unit_n, "what's left in the ring after a run is heard too");
   l = schedule(0, 20000);
   printf("normal speed: %u.%u%% lost, %d too late (known: core 0 can't do it alone)\n", l / 10, l % 10, too_late);
   check(!too_late, "normal speed never switches late");

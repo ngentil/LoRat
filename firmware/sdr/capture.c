@@ -338,6 +338,8 @@ ALWAYS_INLINE void lane_loop(const unsigned lane, void (*const transmit)(tx_desc
                 unsigned left = stream_pairs_left((write_index - ring.start[b]) & RING_MASK, LINK_THRESHOLD_PAIRS);
                 if (left)
                     stream_poll(left);
+            } else { /* LoRat: core 1's spare time goes to reading */
+                feed_spare_core1(stream_pairs_left((write_index - ring.start[b]) & RING_MASK, LINK_THRESHOLD_PAIRS));
             }
 #endif
         } while (((write_index - ring.start[b]) & RING_MASK) < LINK_THRESHOLD_PAIRS);
