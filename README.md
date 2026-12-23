@@ -53,7 +53,13 @@ See [the experiments](docs/experiments/README.md). First up: [how strong a tone 
 1. **A plain ESP32-S3** at each end, 2.4 GHz, no extra radio chip.
 2. **The Semtech LR2021** at 915 MHz, being looked into alongside it.
 
-There's no firmware here yet, only a [receiver in C](receiver/rx.c) that works on simulated sound. By [our estimate](docs/S3-SPEED.md) a plain S3 can just keep up with it. The steps, and what counts as a pass, are in [the plan](docs/PLAN.md).
+There's now firmware for the **ESP32-S3 N16R8** and an Android app, **LoRat**: a copy of Ratcomms that uses LoRat as its only link. **Neither has been tried on a board yet.** They've only been checked on a PC, on pretend boards and in an emulator. See [firmware/README.md](firmware/README.md) for what's in it, what isn't, and what can only be checked on a board.
+
+- Installing LoRat wipes the board. Going back is done with the Ratcomms app.
+- Transmitting is off at power-up, starts at low power, and stays between 2402 and 2449 MHz.
+- An RX doesn't switch any output until "Let LoRat switch outputs" is turned on for it.
+
+The steps, and what counts as a pass, are in [the plan](docs/PLAN.md).
 
 ## Run it
 
@@ -70,7 +76,8 @@ python -m sim.figures       # redraw the pictures
 | `lorat` | Reference code: the pattern, and how the gate decides |
 | `sim` | The simulation and its charts |
 | `receiver` | A receiver in C, and how much work it is for an S3 |
-| `firmware`, `lorat-app` | Coming: [a clone of Ratcomms that runs on LoRat](docs/FIRMWARE-BUILD.md), firmware and Android app |
+| `firmware` | Board firmware for the ESP32-S3 N16R8 (ESP-IDF 5.5, no Arduino). `make -C firmware/pc test` runs its PC tests |
+| `lorat-app` | The LoRat Android app (`app.lorat`), which installs beside Ratcomms. `sh lorat-app/pctest/run.sh` runs its PC tests |
 | `tests` | Tests, and `vectors.json`: patterns any other version must match exactly |
 | `docs` | Design brief, plan, experiments and credits |
 

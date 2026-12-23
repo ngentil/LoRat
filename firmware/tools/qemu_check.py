@@ -2,7 +2,7 @@
 """The firmware on an emulated ESP32-S3 (Espressif's QEMU), built without the radio: it boots from flash with ESP-IDF's
 bootloader, checks its patterns against the vectors with the chip's SHA unit, answers the console on UART0, refuses
 what it must, and keeps its settings in flash through a restart. QEMU has no radio and no octal PSRAM, so those parts
-can only be checked on a board.   python3 tools/qemu_test.py qemu-system-xtensa bootloader.bin build-qemu"""
+can only be checked on a board.   python3 tools/qemu_check.py qemu-system-xtensa bootloader.bin build-qemu"""
 import json, os, socket, subprocess, sys, tempfile, time
 
 qemu, bootloader, build = sys.argv[1:4]

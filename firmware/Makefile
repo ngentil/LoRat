@@ -52,7 +52,7 @@ COMMON_FLAGS := -g -mlongcalls -ffunction-sections -fdata-sections -mtext-sectio
 APP_CFLAGS := $(COMMON_FLAGS) -O2 -std=gnu11 -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns \
 	-Wall -Wextra $(EXTRA_CFLAGS) -DESPDR_NARROWBAND=1 -DLORAT_VERSION=\"$(VERSION)\" -DLORAT_RUN=$(RUN) $(APP_INCLUDES)
 APP_CXXFLAGS := $(COMMON_FLAGS) -Os -std=gnu++17 -ffreestanding -fno-exceptions -fno-rtti -fno-threadsafe-statics \
-	-fno-use-cxa-atexit -Wall -Wextra $(APP_INCLUDES)
+	-fno-use-cxa-atexit -Wall -Wextra $(EXTRA_CFLAGS) -DLORAT_VERSION=\"$(VERSION)\" $(APP_INCLUDES)
 SDK_CFLAGS := $(COMMON_FLAGS) -Os -std=gnu17 -freorder-blocks -fstrict-volatile-bitfields \
 	-fno-builtin-memcpy -fno-builtin-memset -fno-builtin-bzero \
 	-fno-jump-tables -fno-tree-switch-conversion -fno-stack-protector \
@@ -87,10 +87,10 @@ HEADERS := $(wildcard src/*.h) $(wildcard sdr/*.h) $(wildcard ratcomms/*.h) $(R)
 
 # The emulator's build: no radio and no PSRAM (QEMU has neither), so the rest can be checked there. make qemu-test
 QEMU ?= qemu-system-xtensa
-BOOTLOADER ?= $(BUILD)/bootloader.bin
+BOOTLOADER ?= flash/bootloader.bin
 qemu-test:
 	$(MAKE) BUILD=build-qemu EXTRA_CFLAGS=-DLORAT_NO_RADIO=1 build-qemu/lorat.bin build-qemu/partitions.bin
-	python3 tools/qemu_test.py $(QEMU) $(BOOTLOADER) build-qemu
+	python3 tools/qemu_check.py $(QEMU) $(BOOTLOADER) build-qemu
 
 .PHONY: all clean flash-image size qemu-test
 .DEFAULT_GOAL := all
@@ -136,6 +136,12 @@ $(BUILD)/lorat.elf: $(OBJECTS) $(BUILD)/rom-libc.ld lorat.ld
 
 $(BUILD)/lorat.bin: $(BUILD)/lorat.elf
 	$(ESPTOOL) --chip esp32s3 elf2image --flash-mode dio --flash-freq 80m --flash-size 16MB $< -o $@
+
+# One image for a 16 MB N16R8, flashed at 0x0: bootloader, partition table, then the app at 0x10000. The gaps are
+# 0xFF, so installing it clears the settings at 0x9000 too. The app carries this file.
+flash-image: $(BUILD)/lorat.bin $(BUILD)/partitions.bin
+	$(ESPTOOL) --chip esp32s3 merge-bin -o $(BUILD)/lorat-esp32s3-n16r8.bin --flash-mode dio --flash-freq 80m --flash-size 16MB \
+		0x0 $(BOOTLOADER) 0x8000 $(BUILD)/partitions.bin 0x10000 $(BUILD)/lorat.bin
 
 $(BUILD)/partitions.bin: partitions.csv | $(BUILD)
 	python3 $(IDF)/partition_table/gen_esp32part.py --flash-size 16MB $< $@

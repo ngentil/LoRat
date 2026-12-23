@@ -1,0 +1,13 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Everything else (SDK levels, signing, versions, shrinking) comes from the root build.gradle.
+android {
+    namespace 'app.lorat'
+    defaultConfig {
+        applicationId 'app.lorat'
+    }
+    // LoRat: a copy of the Ratcomms app (ngentil/RATCOMMS at d98e430), with LoRat as its only link. Not shared code.
+    sourceSets.main.java.srcDirs = ['src/main/java', 'src/product/java']
+}

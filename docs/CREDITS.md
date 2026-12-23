@@ -2,7 +2,17 @@
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
 
-No code from these projects is in this repo. They showed what the chips can do. Check their licences before borrowing any.
+They showed what the chips can do. Code from two of them is in this repo, with their notices kept:
+
+- **esp32-sdr-trx** (0BSD), from commit e1aebbf: the capture, the on-chip decimator, the radio bring-up, the steered tone and the
+  flash boot, in `firmware/sdr`, with its `LICENSE` and `NOTICE`. LoRat's changes are marked in the files. It came from eSpDR (0BSD).
+  Its prebuilt ESP-IDF v5.5 bootloader is in `firmware/flash` (ESP-IDF is Apache-2.0).
+- **Ratcomms** (AGPL-3.0, same owner as LoRat), from commit d98e430: the Android app in `lorat-app` and the router, rules, missing-partner
+  and clock code in `firmware/ratcomms`. Copied, not shared: the two can change apart.
+- **ESP-IDF** (Apache-2.0): headers, a few start-up sources, the octal PSRAM driver and the vendor PHY library are used at build time
+  from an ESP-IDF v5.5 installation and aren't in this repo.
+
+Check any other project's licence before borrowing from it.
 
 - [ESP-SDR](https://github.com/ESPARGOS/esp-sdr): raw receive on ESP32 chips
 - [eSpDR](https://github.com/h0m3us3r/eSpDR) and [esp32-sdr-trx](https://github.com/jochenhammes/esp32-sdr-trx) (0BSD): receive and steered-tone transmit on a plain ESP32-S3

@@ -13,6 +13,7 @@ void p_add_rows(uint16_t *, const uint8_t *, const uint16_t *, int);
 static rx_t rx ALIGNED;
 static uint8_t pats[PIPS];            // not the full table: too big for this memory. The row below stands in for it
 static uint8_t row[FIRST];
+static uint16_t sums[FIRST];         // the first-byte scores (in PSRAM on the board)
 static int16_t hist[2][32], got[32][2], in[64][2];
 static int16_t a[512][2] ALIGNED, b[512][2] ALIGNED, w[256][2] ALIGNED;
 static uint32_t check, seed = 1;
@@ -60,7 +61,8 @@ int main(void) {
 
   TIME("million", 1, spin(250000));      // checks the clock: should say about 1000000
   for (int i = 0; i < FIRST; i++) row[i] = dice() & 127;
-  rx_init(&rx, pats, (const uint8_t *)"example-key-not-a-real-one", 26, "tx>rx", 1000);
+  rx_mem_t mem = {{pats, pats, pats}, pats, pats, sums};   // every table points at the one row: only the timing matters here
+  rx_init(&rx, &mem, (const uint8_t *)"example-key-not-a-real-one", 26, "tx>rx", 1000);
   for (int i = 0; i < 64; i++) { in[i][0] = (int)(dice() & 1023) - 512; in[i][1] = (int)(dice() & 1023) - 512; }
   for (int q = 0; q < 8; q++) take(&rx, (const int16_t (*)[2])in);
   TIME("resample_15", 200, check += resample((const int16_t (*)[2])in, 32, got, hist));
@@ -73,8 +75,8 @@ int main(void) {
   TIME("rank_all", 200, rank_all(&rx, q & 1));
   TIME("rank_spots", 200, rank_spots(&rx, q % 32 - 16));
   TIME("add_listen", 64, add_listen(&rx, q & 3, q >> 2));
-  TIME("add_first", 20, add_bytes(rx.sum, row, rx.points, FIRST));
-  TIME("add_next", 200, add_bytes(rx.sum, row, rx.points, NEXT));
+  TIME("add_first", 20, add_bytes(sums, row, rx.points, FIRST));
+  TIME("add_next", 200, add_bytes(sums, row, rx.points, NEXT));
   uint8_t s[64];
   sha_t pre = rx.key.in;
   TIME("pattern", 50, pattern(&rx.key, &pre, "v1/tx>rx/data/0/0/0//00/last|1000|", 34, s); check += s[q]);
