@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Simulates LoRat as a radio signal: tones, noise, crystal error, bad timing, interference and attacks.
 
     pip install -r requirements.txt

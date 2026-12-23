@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Builds docs/LoRat-design-brief.pdf:  pip install reportlab && python docs/brief/make.py
 import hmac,hashlib,random
 from pathlib import Path

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Deciding whether a command was really sent.
 
 For each pip, rank the 128 spots from loudest to quietest and look at where the expected spot came. Loudest scores

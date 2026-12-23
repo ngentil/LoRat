@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The command is the pattern: a key, a command and a time slot decide which 64 of 128 frequency spots light up, in order."""
 import hashlib
 import hmac

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Draws the README pictures from the pattern code and results/results.json:  python -m sim.figures"""
 import json
 from pathlib import Path
