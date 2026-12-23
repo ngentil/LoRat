@@ -840,9 +840,10 @@ static void handleLine(const char *line, int n) {
     if (!strcmp(what, "measure")) {
       // the loudness test's listening side: how loud each spot is, and the noise between
       if (!radioUp) return replyError("The radio didn't start");
-      const rx_t *r = &A.ch.rx;
+      // the loudest steady sound since the last time this was asked, so it can be read after the tone has stopped
       startOk(&w);
-      jw_arr(&w, "peak"); for (int i = 0; i < 4; i++) jw_int(&w, 0, r->peak[i]); jw_end_arr(&w);
+      jw_int(&w, "loudest", A.loudest); jw_uint(&w, "over_ms", (unsigned long)((uint64_t)A.loud_quarters * 8192u / 15000u));
+      A.loudest = 0; A.loud_quarters = 0;
       jw_end_obj(&w); return send(&w);
     }
     return replyError("lorat: do is one of ping, signal, status, time, rollcall, send, range, long, tone, temp, measure, result");

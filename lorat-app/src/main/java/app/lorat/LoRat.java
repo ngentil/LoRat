@@ -501,7 +501,7 @@ final class LoRat extends LivePage {
         a.text(c, "1. Put two boards 2 m apart and don't move them.\n"
                 + "2. Plug in the board that listens. Tap Read the noise with nothing sending.\n"
                 + "3. Plug in the board that sends. Send a 2-second tone at 0, 2 and 4 dBm.\n"
-                + "4. Plug the listener back in and tap Read loudness straight after each tone, or have a second phone on it.\n"
+                + "4. The listener remembers the loudest steady sound since you last read it. So read it once to clear it, send one tone, then read it again. It needs its own power, or a second phone on it.\n"
                 + "5. Wi-Fi packets: LoRat can't send them. Use Espressif's cert_test for that step, as the test page says.\n"
                 + "6. Do it ten times, swapping which goes first. Then swap the boards' jobs.", 14, false);
         TextView out = mono(c);
@@ -543,7 +543,9 @@ final class LoRat extends LivePage {
             JSONObject r = s.run();
             String line = System.currentTimeMillis() + "," + what + ",\"" + String.valueOf(r).replace("\"", "'") + "\"";
             loud.add(line);
-            said = what + ": " + (r == null ? "no answer" : !err(r).isEmpty() ? err(r) : r.toString()) + "\n" + loud.size() + " readings kept";
+            int lv = r == null ? 0 : r.optInt("loudest", 0);
+            String db = lv > 0 ? String.format(java.util.Locale.US, "%.1f dB (only for comparing readings on this board)\n", 20 * Math.log10(lv)) : "";
+            said = db + what + ": " + (r == null ? "no answer" : !err(r).isEmpty() ? err(r) : r.toString()) + "\n" + loud.size() + " readings kept";
         });
     }
 

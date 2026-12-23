@@ -132,6 +132,11 @@ static int dbm_of(const rx_t *r) {
 static void quarter(void *ctx) {
   air_t *a = ctx;
   rx_t *r = &a->ch.rx;
+  // The loudness test: the loudest sound that lasted a whole pip since it was last read. A click fills one quarter, not four
+  int level = r->peak[0];
+  for (int i = 1; i < 4; i++) if (r->peak[i] < level) level = r->peak[i];
+  if (level > a->loudest) a->loudest = level;
+  a->loud_quarters++;
   if (r->done) {
     int n = r->done;
     r->done = 0;

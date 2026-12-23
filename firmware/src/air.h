@@ -52,6 +52,8 @@ typedef struct {
   uint64_t last_end;                    // raw time the last thing we sent ended
   uint32_t guess;                       // answers from a board whose crystal isn't known yet: which shift to try next
   uint32_t miss_run;                    // answers missed in a row
+  int loudest;                          // the loudest steady sound since the loudness test last asked
+  uint32_t loud_quarters;               // and how long that was, in quarter pips
 } air_t;
 
 void air_init(air_t *a, proto_t *p, const rx_mem_t *mem);
