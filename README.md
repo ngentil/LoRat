@@ -73,3 +73,9 @@ python -m sim.figures       # redraw the pictures
 ## Credits
 
 LoRat stands on other people's digging into these radios. See [credits](docs/CREDITS.md).
+
+## Trademarks
+
+LoRa is a trademark of Semtech Corporation. **LoRat isn't LoRa.** It isn't made, approved or supported by Semtech or the LoRa Alliance, and it has no connection with either. It doesn't use LoRa's modulation or chips, and it can't talk to LoRa devices.
+
+The name is short for **Lo**w **R**ate **A**uthenticated **T**ones. LoRa is only mentioned here to compare the two. No confusion or infringement is meant. If the name is a problem for a trademark owner, please [open an issue](https://github.com/ngentil/LoRat/issues), and we'll sort it out, including changing the name.
