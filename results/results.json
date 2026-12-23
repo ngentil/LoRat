@@ -1,0 +1,88 @@
+{
+ "needs": {
+  "2.4 GHz": {
+   "checks_per_second": 23160000.0,
+   "threshold": 14030,
+   "db_for_99": 4.5,
+   "cn0_dbhz": 34.5
+  },
+  "915 MHz": {
+   "checks_per_second": 8760000.0,
+   "threshold": 13908,
+   "db_for_99": 4.5,
+   "cn0_dbhz": 34.5
+  }
+ },
+ "curve": {
+  "2.4 GHz": {
+   "1.0": 0.024,
+   "1.5": 0.088,
+   "2.0": 0.2165,
+   "2.5": 0.4055,
+   "3.0": 0.672,
+   "3.5": 0.864,
+   "4.0": 0.9725,
+   "4.5": 0.9965,
+   "5.0": 0.9995,
+   "5.5": 1.0,
+   "6.0": 1.0
+  },
+  "915 MHz": {
+   "1.0": 0.0275,
+   "1.5": 0.1045,
+   "2.0": 0.2455,
+   "2.5": 0.446,
+   "3.0": 0.7075,
+   "3.5": 0.8855,
+   "4.0": 0.978,
+   "4.5": 0.997,
+   "5.0": 1.0,
+   "5.5": 1.0,
+   "6.0": 1.0
+  }
+ },
+ "interference": {
+  "10%": 5.5,
+  "20%": 5.5,
+  "30%": 6.5,
+  "40%": 7.0
+ },
+ "max_score": 31040,
+ "attacks": {
+  "nothing sent": {
+   "best_score": 8909,
+   "opens": false,
+   "opens_simple_gate": 0.0
+  },
+  "every spot blasted": {
+   "best_score": 8984,
+   "opens": false,
+   "opens_simple_gate": 1.0
+  },
+  "a third of the spots, reshuffled every pip": {
+   "best_score": 9064,
+   "opens": false,
+   "opens_simple_gate": 1.0
+  },
+  "4 random spots, reshuffled every pip": {
+   "best_score": 9059,
+   "opens": false,
+   "opens_simple_gate": 0.8635
+  },
+  "wrong key, strong signal": {
+   "best_score": 8516,
+   "opens": false,
+   "opens_simple_gate": 0.0
+  },
+  "right key, different command": {
+   "best_score": 9059,
+   "opens": false,
+   "opens_simple_gate": 0.0
+  },
+  "old recording, one slot late": {
+   "best_score": 9134,
+   "opens": false,
+   "opens_simple_gate": 0.5905
+  }
+ }
+}

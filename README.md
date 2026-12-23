@@ -1,0 +1,59 @@
+# LoRat
+
+**Low Rate Authenticated Tones.** A new radio format for one job: sending short, secure commands like "open gate", and knowing they landed.
+
+> **Status: simulation only.** Nothing has been sent over the air. Don't use this on a real gate, door or alarm.
+
+## The idea
+
+A normal radio puts a command inside a message. LoRat has no message. **The pattern of tones is the command.**
+
+A secret key, the command and the time go into HMAC-SHA256. What comes out picks 64 spots out of 128 frequencies, and the
+radio plays them one after another. The gate works out the same pattern and opens only if it hears it.
+
+![Three patterns: the same command in two time slots, and with the wrong key](docs/img/pattern.png)
+
+Change the time, the command or the key, and the whole pattern changes. An old recording doesn't fit any more.
+
+**[Read the design brief (PDF, 12 pages)](docs/LoRat-design-brief.pdf)** for how it works, with pictures, and how it compares with LoRa.
+
+## What the simulation says
+
+![How often a weak command is heard, and how close attacks get to opening the gate](docs/img/results.png)
+
+- **Weak signals:** 99 in 100 commands are heard at 4.5 dB per tone. On paper that's 9 dB better than fast LoRa (SF7), and
+  3.5 dB short of the slowest (SF12), in 64 ms instead of over a second. LoRa is carrying a whole message in that time; LoRat
+  only picks one of about ten known commands.
+- **False openings:** the pass mark is set for one in 100 years. That holds for noise, interference and flooding alike.
+- **Flooding:** a gate that only adds up loudness opens when someone blasts a third of the frequencies. This one ranks the
+  spots by loudness instead, and without the key that's always pure luck.
+- **Interference:** with a fifth of the frequencies buried under something much louder, it needs about 1 dB more signal.
+
+It leaves out walls, echoes, antennas, real crystals and how much power the chip really puts out. Full numbers: [`results/results.json`](results/results.json).
+
+## Hardware
+
+1. **A plain ESP32-S3** at each end, 2.4 GHz, no extra radio chip.
+2. **The Semtech LR2021** at 915 MHz, being looked into alongside it.
+
+There's no firmware here yet. The steps, and what counts as a pass, are in [the plan](docs/PLAN.md).
+
+## Run it
+
+```
+pip install -r requirements.txt
+python -m pytest            # the tests
+python -m sim.simulate      # the simulation, a few minutes
+python -m sim.figures       # redraw the pictures
+```
+
+| Folder | What's in it |
+|---|---|
+| `lorat` | Reference code: the pattern, and how the gate decides |
+| `sim` | The simulation and its charts |
+| `tests` | Tests, and `vectors.json`: patterns any other version must match exactly |
+| `docs` | Design brief, plan and credits |
+
+## Credits
+
+LoRat stands on other people's digging into these radios. See [credits](docs/CREDITS.md).
