@@ -154,8 +154,8 @@ It goes a step at a time, so it never checks everything at once.
 | The first byte | 10,240 | 256 bytes, more or last, any of the next 4 message numbers, any of 5 tries |
 | Each byte after that | 512 | 256 bytes, more or last. The number and try are settled by then |
 
-**The first byte is the hard one.** An earlier draft had a fixed list of 25 commands, and only 500 patterns there. Letting it be any byte costs 20 times the work. The patterns can be worked out ahead of time, about 0.7 MB for each time slot, so it
-needs a board with extra memory (PSRAM). Whether an S3 can check them quickly enough **hasn't been measured**.
+**Listening is the hard one, not the first byte.** We [ran the code on an emulated S3](S3-SPEED.md). The first byte fits, with the patterns worked out ahead of time in extra memory (PSRAM, about 2 MB). Listening all day doesn't fit yet: it
+comes to about 130 to 145% of a plain S3, counting the work of catching the radio samples. There are ways to bring it down.
 
 ## What the simulation says
 
@@ -209,7 +209,7 @@ About 1.3 seconds in all, once both are listening. **This is the part most in ne
 ## To decide or measure
 
 1. **Slot length.** 10 seconds proposed. Shorter limits recordings, longer forgives clocks. Two ordinary crystals can drift 10 seconds apart in about three days, so boards use the built-in time command at least once a day.
-2. **Can an S3 keep up?** Listening for listen-ups is about 100,000 checks a second, plus the frequency sums. The first byte is 10,240 patterns in 140 ms. Neither is measured. If it can't, the choices are fewer tries, a shorter list for the first byte, or a slower answer.
+2. **Can an S3 keep up?** Reading bytes, yes. Listening, not yet. [An estimate](S3-SPEED.md), not measured.
 3. **First meeting.** Finding a new board's crystal error means a much wider search. Do it once, when pairing, and remember it.
 4. **How fast the radio turns round** from sending to listening.
 5. **Two TXs at once.** Not simulated.

@@ -1,0 +1,92 @@
+{
+ "what": "whole messages through the C receiver, unknown start and crystal error up to 2 kHz",
+ "messages": {
+  "command (1 byte), 3 dB": {
+   "sent": 200,
+   "right": 144,
+   "wrong": 0,
+   "listen_up": 200
+  },
+  "command (1 byte), 3.5 dB": {
+   "sent": 200,
+   "right": 174,
+   "wrong": 0,
+   "listen_up": 200
+  },
+  "command (1 byte), 4 dB": {
+   "sent": 200,
+   "right": 191,
+   "wrong": 0,
+   "listen_up": 200
+  },
+  "command (1 byte), 4.5 dB": {
+   "sent": 200,
+   "right": 198,
+   "wrong": 0,
+   "listen_up": 200
+  },
+  "command (1 byte), 5 dB": {
+   "sent": 200,
+   "right": 200,
+   "wrong": 0,
+   "listen_up": 200
+  },
+  "command (1 byte), 6 dB": {
+   "sent": 200,
+   "right": 200,
+   "wrong": 0,
+   "listen_up": 200
+  },
+  "6 bytes, 3 dB": {
+   "sent": 200,
+   "right": 102,
+   "wrong": 0,
+   "listen_up": 200
+  },
+  "6 bytes, 3.5 dB": {
+   "sent": 200,
+   "right": 152,
+   "wrong": 0,
+   "listen_up": 200
+  },
+  "6 bytes, 4 dB": {
+   "sent": 200,
+   "right": 187,
+   "wrong": 0,
+   "listen_up": 200
+  },
+  "6 bytes, 4.5 dB": {
+   "sent": 200,
+   "right": 198,
+   "wrong": 0,
+   "listen_up": 200
+  },
+  "6 bytes, 5 dB": {
+   "sent": 200,
+   "right": 199,
+   "wrong": 0,
+   "listen_up": 200
+  },
+  "6 bytes, 6 dB": {
+   "sent": 200,
+   "right": 200,
+   "wrong": 0,
+   "listen_up": 200
+  }
+ },
+ "listen_ups_heard_of_400": {
+  "4 start times a pip, 1.5 dB": 320,
+  "4 start times a pip, 2 dB": 368,
+  "4 start times a pip, 2.5 dB": 393,
+  "4 start times a pip, 3 dB": 398,
+  "4 start times a pip, 3.5 dB": 400,
+  "4 start times a pip, 4 dB": 400,
+  "2 start times a pip, 1.5 dB": 163,
+  "2 start times a pip, 2 dB": 239,
+  "2 start times a pip, 2.5 dB": 298,
+  "2 start times a pip, 3 dB": 348,
+  "2 start times a pip, 3.5 dB": 388,
+  "2 start times a pip, 4 dB": 395
+ },
+ "false_listen_ups_in_50_minutes_of_noise": 0
+}

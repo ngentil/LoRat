@@ -10,9 +10,9 @@ Steps 3 to 5 are run from the Ratcomms app: see [the first radio test](FIRST-RAD
 - [x] **2. Simulate it.** Pass: false openings rare enough to trust. First pass done. Still to add: echoes, and two remotes at once.
 - [ ] **2a. How strong is the tone?** [Experiment 1](experiments/01-tone-power.md), before building anything else. Pass: no more than 20 dB weaker than the same board's Wi-Fi.
 - [ ] **3. One tone from an S3.** Pass: it stays inside 2400 to 2483.5 MHz, and its power is known. Needs a receiver that reaches 2.4 GHz.
-- [ ] **4. Fixed pattern, S3 to S3.** Pass: the second board finds the pips by itself, with no PC.
+- [ ] **4. Fixed pattern, S3 to S3.** Pass: the second board finds the pips by itself, with no PC. [By our estimate](S3-SPEED.md) the listening must get about a third lighter first.
 - [ ] **5. The real HMAC pattern.** Pass: right key opens; wrong keys, old recordings and flooding never do.
-- [ ] **6. Range test.** Pass: further than step 1, same spot.
+- [ ] **6. Range test.** Pass: 3 times as far as ESP-NOW outside and twice as far indoors, same spot and day, with 99 in 100 commands landing within five tries for both. Set 23 December 2026, before any test.
 
 ## LR2021, 915 to 928 MHz
 
@@ -30,7 +30,7 @@ The [draft protocol](PROTOCOL.md) proposes answers to most of these. They stay h
 - **Each slot used once per command.** Without this, a recording works until its slot runs out.
 - **The answer.** The gate's "done" is a pattern of its own, and needs its own key or command name.
 - **Lost clocks.** A safe way to get back in step after a power cut.
-- **Finding the crystal error quickly.** The S3 has to try up to 48 kHz either way, many times a second. Not known if it's fast enough.
+- **Finding the crystal error quickly.** Listening within 2 kHz is [already too much for a plain S3](S3-SPEED.md), and heat may move the crystals further than that.
 
 ## Rules
 

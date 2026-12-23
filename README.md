@@ -49,7 +49,7 @@ See [the experiments](docs/experiments/README.md). First up: [how strong a tone 
 1. **A plain ESP32-S3** at each end, 2.4 GHz, no extra radio chip.
 2. **The Semtech LR2021** at 915 MHz, being looked into alongside it.
 
-There's no firmware here yet. The steps, and what counts as a pass, are in [the plan](docs/PLAN.md).
+There's no firmware here yet, only a [receiver in C](receiver/rx.c) that works on simulated sound. By [our estimate](docs/S3-SPEED.md) a plain S3 can't quite keep up with it yet. The steps, and what counts as a pass, are in [the plan](docs/PLAN.md).
 
 ## Run it
 
@@ -65,6 +65,7 @@ python -m sim.figures       # redraw the pictures
 |---|---|
 | `lorat` | Reference code: the pattern, and how the gate decides |
 | `sim` | The simulation and its charts |
+| `receiver` | A receiver in C, and how much work it is for an S3 |
 | `tests` | Tests, and `vectors.json`: patterns any other version must match exactly |
 | `docs` | Design brief, plan, experiments and credits |
 

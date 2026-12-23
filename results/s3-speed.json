@@ -1,0 +1,40 @@
+{
+ "status": "estimate from an emulated ESP32-S3, not measured on a board",
+ "cycles_per_instruction": 1.5,
+ "instructions": {
+  "million": 1000000,
+  "resample_15": 1876,
+  "spectrum": 29487,
+  "spectrum_half": 31279,
+  "fft256": 23668,
+  "rank": 1676,
+  "listen_quarter": 69745,
+  "add_first": 66576,
+  "add_next": 3344,
+  "pattern": 19140,
+  "check": 6356
+ },
+ "share_of_both_cores": {
+  "catching samples": 0.59,
+  "working out patterns ahead": 0.061,
+  "listening, as written": 0.793,
+  "listening, with Espressif's FFT": 0.675,
+  "listening, with Espressif's FFT and half the start times": 0.361,
+  "first byte": 0.305,
+  "each byte after": 0.317
+ },
+ "totals": {
+  "listening, as written": 1.444,
+  "listening, with Espressif's FFT": 1.327,
+  "listening, with Espressif's FFT and half the start times": 1.012,
+  "first byte": 0.895,
+  "each byte after": 0.907
+ },
+ "totals without catching samples, as with a separate radio chip": {
+  "listening, as written": 0.854,
+  "listening, with Espressif's FFT": 0.737,
+  "listening, with Espressif's FFT and half the start times": 0.422,
+  "first byte": 0.305,
+  "each byte after": 0.317
+ }
+}
