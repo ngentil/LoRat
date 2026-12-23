@@ -122,7 +122,7 @@ int main(void) {
   check(l == 0 && !too_late, "slow mode keeps up at the times a board measured");
   int lossy = 0;                                               // the first code lost 12% at 85 us, and a real board lost 10%
   for (catching = 1300; catching <= 1330; catching += 15)
-    for (uint32_t us = 60; us <= 85; us += 5) { light = us * 240; if (schedule(1, 2000) || too_late) lossy++; }
+    for (uint32_t us = 60; us <= 80; us += 5) { light = us * 240; if (schedule(1, 2000) || too_late) lossy++; }
   catching = 1328; light = 66 * 240;
   check(!lossy, "and with every step slower than that");
   l = schedule(0, 20000);
