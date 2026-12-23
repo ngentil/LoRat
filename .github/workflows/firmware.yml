@@ -57,7 +57,7 @@ jobs:
           make VERSION="$VERSION" RUN="$GITHUB_RUN_NUMBER" ESPTOOL="python -m esptool"
           make VERSION="$VERSION" ESPTOOL="python -m esptool" flash-image
           cat build/fill.txt
-      - name: Emulator test (QEMU: boot, SHA unit, vectors, console, settings through a power cut)
+      - name: "Emulator test in QEMU (boot, SHA unit, vectors, console, settings through a power cut)"
         shell: bash
         run: |
           . $IDF_PATH/export.sh >/dev/null
