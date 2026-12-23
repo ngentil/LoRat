@@ -3,6 +3,7 @@ name: LoRat app
 # Builds the LoRat app (lorat-app/) with the newest lorat-fw release inside it and, on main, publishes one release
 # tagged lorat-app-v0.<run>. Signed with the same key as the other apps, from the KEYSTORE_BASE64 secret.
 # Without that secret it still builds a debug APK as a check, then fails with a plain message.
+# A release build shrinks the code (R8), so it is checked on every branch, not only main.
 on:
   push:
     paths:
