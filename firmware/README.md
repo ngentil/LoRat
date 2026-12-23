@@ -1,0 +1,72 @@
+# LoRat firmware
+
+> **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
+
+Firmware for the **ESP32-S3 N16R8** that uses LoRat as its only link. It's a copy of the Ratcomms board firmware's job (inputs, outputs, rules, partners) on top of esp32-sdr-trx's radio code, built with ESP-IDF 5.5 and no Arduino.
+
+**Not tried on a board yet.** It has been checked on a PC, on two pretend boards and in Espressif's QEMU, which has no radio and no PSRAM.
+
+## How it's built
+
+- Bare metal: no RTOS and no heap. ESP-IDF's own bootloader starts it from the `factory` partition at 0x10000.
+- Both cores capture the radio. Between captures core 0 feeds the samples to the receiver (`../receiver`, used as it is), answers the console and runs the board's job.
+- The patterns are made with the chip's SHA unit. At start-up it checks them against `tests/protocol-vectors.json` and says so on the console.
+- The first-byte patterns (640 KB a slot, three slots) and the receiver's scores live in the 8 MB of PSRAM.
+- Sending: the PHY's test tone, stepped to each spot (457.76 Hz apart) by the PLL's low byte, one pip every 2.1845 ms.
+- Settings are kept in two copies at 0x9000 and 0xA000, each with a counter and a checksum, so a power cut while saving loses at most the last change.
+- `info` says `"link":"lorat"`. Ratcomms commands that can't work over LoRat answer with a plain reason.
+
+## Safety
+
+- Transmitting is off at power-up until the board has a partner. It starts at 0 dBm, goes up 2 dB a step (by the chip maker's scale, not measured) and stops at 20 dBm.
+- It refuses anything outside 2402 to 2449 MHz, and within 1 MHz of 2440 MHz.
+- Test tones last 2 seconds at most. Range test runs stop after 10 minutes.
+- It checks the chip's temperature every 10 seconds and stops sending above 75 °C.
+- Outputs are off at boot. An RX doesn't switch any output over LoRat until "Let LoRat switch outputs" is on for it; until then it counts what it would have done.
+- GPIO 19, 20 and 26 to 37 are refused (USB, flash and PSRAM on the N16R8).
+- No keys or random bytes go to the console or the logs.
+
+## Build and check
+
+```
+make -C firmware/pc test        # PC: JSON, vectors, console on a pretend board, Ratcomms router and rules, two pretend boards
+. $IDF_PATH/export.sh           # ESP-IDF v5.5 (the espressif/idf:v5.5.5 container has it)
+make -C firmware                # build/lorat.bin and how full the chip is (build/fill.txt)
+make -C firmware flash-image    # build/lorat-esp32s3-n16r8.bin: flash at 0x0
+make -C firmware qemu-test      # boots it in QEMU and checks the console, settings and SHA unit
+```
+
+The two pretend boards (`pc/twoboards`) send 1,000 messages of every kind at 5 dB above the noise, with the crystals off both ways. CI runs it. The last run before release: all 11,000 answered, none read wrong, none acted on twice.
+
+## How full it is
+
+| Part | Used | Of | |
+|---|---|---|---|
+| Flash code | 72 KB | 1 MB | 6% |
+| Core 0 code (fast RAM) | 26 KB | 28 KB | 92% |
+| Data and the receiver | 97 KB | 100 KB | 96% |
+| SRAM2 | 31.8 KB | 32 KB | 99% |
+| Stacks, console, sample feed | 22.5 KB | 24 KB | 93% |
+| Capture banks | 256 KB | 256 KB | 100% (by design) |
+| PSRAM | 2.1 MB | 8 MB | 26% |
+
+The fast RAM is nearly full. Anything new should go in flash or PSRAM. `build/fill.txt` has the numbers for each build.
+
+## Not done
+
+- **Wide crystal search at pairing.** It finds a partner up to about ±3.6 kHz off, not the 48 kHz the design allows. Two boards further off than that won't pair.
+- **Answers are read at one fixed shift**, from the partner's last known crystal error. If the crystal drifts, answers are missed until five misses in a row make it guess again.
+- **Keeping the old session key until a message arrives with the new one.** It uses one key at a time.
+- **Wi-Fi packets for the loudness test.** Use Espressif's `cert_test` for that step.
+- **The gap between send and listen** stays at 60 ms. The real turnaround is measured and shown, but not used yet.
+- **The decimator's delay** isn't corrected for in the timing.
+- Not carried over LoRat: the relay finder, alarms, readings, sequences, card readers and swapping a dead board.
+- A warm restart (`reboot`) hangs in QEMU. A power cut works. Unchecked on a board.
+
+## Can only be checked on a board
+
+- PSRAM start-up (40 MHz, no timing tuning). If it fails, the board says "no PSRAM" and won't send.
+- Whether the radio starts, the tone's real power, the spots' real spacing and the turnaround time.
+- Whether the capture keeps up with the receiver on real sound, and how busy the chip is (`stats`).
+- The temperature reading and the light.
+- Installing with the app and going back with the Ratcomms app.

@@ -19,7 +19,10 @@ extern "C" {
 
 using namespace ratcomms;
 
-#define FW_VERSION "0.1.0"
+#ifndef LORAT_VERSION
+#define LORAT_VERSION "0.1.0-dev"
+#endif
+#define FW_VERSION LORAT_VERSION
 #define MAX_IN 16
 #define MAX_OUT 16
 #define DEBOUNCE_MS 30

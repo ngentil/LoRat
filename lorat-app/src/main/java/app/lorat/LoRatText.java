@@ -1,0 +1,135 @@
+package app.lorat;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.List;
+import java.util.Locale;
+
+/** LoRat's words and checks, with no Android in them, so the PC tests can run them (pctest/LoRatTextTest). */
+final class LoRatText {
+    private LoRatText() {}
+
+    static final String ONLY_N16R8 = "LoRat runs on the ESP32-S3 N16R8 only. It needs the board's 8 MB of memory, and it takes the whole radio, "
+            + "so the board talks to this phone over the USB cable.";
+    static final String GOING_BACK = "To go back, plug the board into the Ratcomms app and install Ratcomms on it there. Then set it up again.";
+    static final String NO_ANSWER = "No answer. It may have worked";
+    static final String WIPE_TITLE = "Installing LoRat wipes this board";
+    static final String WIPE = "Everything on the board goes: its firmware, its setup, its group, its keys and its saved settings. "
+            + "LoRat doesn't use ESP-NOW, LoRa, Bluetooth or the cable link, so this board won't talk to Ratcomms boards any more.\n\n" + GOING_BACK;
+    static final String SWITCH_TITLE = "Let LoRat switch outputs?";
+    static final String SWITCH = "LoRat hasn't been tested on a board yet. With this on, this RX switches its outputs when its TX says so over LoRat. "
+            + "A message can be late, or not arrive, and \"" + NO_ANSWER + "\" means the TX can't tell.\n\n"
+            + "Only turn it on for something that's safe if it switches late, early or not at all. Never a gate, door, lock, pump, heater or anything that can hurt someone.";
+
+    /** True if the board answering runs LoRat. */
+    static boolean running(JSONObject info) {
+        return info != null && ("lorat".equals(info.optString("link")) || info.optString("fw").startsWith("lorat "));
+    }
+
+    static String otherFirmware(String fw) {
+        if (fw == null || fw.isEmpty()) return "This board runs other firmware, not LoRat.";
+        if (fw.startsWith("ratcomms") || fw.matches("[0-9]+\\.[0-9]+.*")) return "This board runs Ratcomms " + fw.replaceFirst("^ratcomms ", "") + ", not LoRat.";
+        return "This board runs " + fw + ", not LoRat.";
+    }
+
+    /** The channel LoRat may use: 2402 to 2449 MHz, kept 1 MHz from 2440 MHz. Null if it's fine, else why not. */
+    static String freqWhy(long khz) {
+        if (khz < 2402000 || khz > 2449000) return "Pick 2402 to 2449 MHz";
+        if (khz > 2439000 && khz < 2441000) return "Keep 1 MHz away from 2440 MHz: the chip makes its own noise there";
+        return null;
+    }
+
+    static final int MIN_DBM = 0, MAX_DBM = 20, STEP_DBM = 2;
+
+    /** What to say before stepping the power up. */
+    static String powerUp(int from, int to) {
+        return "This goes from " + from + " to " + to + " dBm (by the chip maker's scale, not measured). More power can make the chip hot, "
+                + "and in some places it's more than you're allowed to send. The board stops sending if it gets too hot.";
+    }
+
+    static String snr(int x2) { return String.format(Locale.ROOT, "%.1f dB", x2 / 2.0); }
+
+    /** One line for a finished message: {"result","answered","tries","rtt_ms","answer",...} from {"cmd":"lorat","do":"result"}. */
+    static String result(JSONObject r) {
+        if (r == null) return "Nothing yet";
+        String what = r.optString("what");
+        if (!r.optBoolean("answered")) {
+            String w = r.optString("result");
+            return w.equals("not sent") ? "Not sent" : NO_ANSWER;
+        }
+        int tries = r.optInt("tries", 1);
+        String s = (tries <= 1 ? "Answered first try" : "Answered after " + tries + " tries") + ", " + r.optInt("rtt_ms") + " ms round trip";
+        String ans = r.optString("answer");
+        if (ans.equals("refused")) s += ". It said no";
+        else if (ans.equals("busy")) s += ". It was busy";
+        else if (ans.equals("unknown")) s += ". It didn't know that message";
+        switch (what) {
+            case "signal":
+                if (r.has("their_dbm")) s += ". It hears this board at " + r.optInt("their_dbm") + " dBm, " + snr(r.optInt("their_snr_x2")) + " above the noise";
+                break;
+            case "status":
+                if (r.has("health")) s += ". " + status(r);
+                break;
+            case "time":
+                if (r.has("ms_into_slot")) s += ". Its clock is " + r.optInt("ms_into_slot") + " ms into the slot";
+                break;
+            default: break;
+        }
+        return s;
+    }
+
+    private static String status(JSONObject r) {
+        String[] bat = {"no battery reading", "battery low", "battery OK", "battery full"};
+        String[] health = {"all fine", "a warning", "a fault", "a bad fault"};
+        return "Health: " + health[r.optInt("health") & 3] + ", " + bat[r.optInt("battery") & 3]
+                + ", " + (r.optBoolean("output_on") ? "an output is on" : "outputs off") + (r.optBoolean("restarted") ? ", restarted lately" : "");
+    }
+
+    /** One partner, from the board's "partners" list. */
+    static String partner(JSONObject p) {
+        int ago = p.optInt("heard_s_ago", -1);
+        String heard = ago < 0 ? "not heard yet" : ago < 60 ? "heard " + ago + " s ago" : ago < 3600 ? "heard " + ago / 60 + " min ago" : "heard " + ago / 3600 + " h ago";
+        String s = heard + (p.optBoolean("session") ? "" : ", no session yet");
+        if (ago >= 0) s += ". Here: " + p.optInt("dbm") + " dBm, " + snr(p.optInt("snr_x2")) + ". There: " + p.optInt("their_dbm") + " dBm, " + snr(p.optInt("their_snr_x2"));
+        int ok1 = p.optInt("first_try"), ok5 = p.optInt("after_5"), none = p.optInt("no_answer");
+        if (ok5 + none > 0) s += ". " + ok1 + " answered first try, " + ok5 + " after five tries, " + none + " no answer";
+        return s;
+    }
+
+    /** The range or long test's counters, as one line. */
+    static String run(JSONObject r) {
+        int sent = r.optInt("sent"), ok1 = r.optInt("first_try"), ok5 = r.optInt("after_5"), none = r.optInt("no_answer");
+        String s = sent + " sent: " + ok1 + " answered first try, " + ok5 + " within five tries, " + none + " no answer";
+        if (ok5 > 0) s += ". Round trip " + r.optInt("rtt_ms_avg") + " ms on average";
+        return s;
+    }
+
+    static int pct(int part, int whole) { return whole <= 0 ? 0 : Math.round(100f * part / whole); }
+
+    /** Range test rows (time, latitude, longitude, sent, first try, within five, no answer, SNR) as CSV. */
+    static String csv(List<double[]> rows) {
+        StringBuilder b = new StringBuilder("time_ms,lat,lon,sent,first_try,after_5,no_answer,snr_db\n");
+        for (double[] r : rows)
+            b.append(String.format(Locale.ROOT, "%.0f,%.6f,%.6f,%.0f,%.0f,%.0f,%.0f,%.1f\n", r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]));
+        return b.toString();
+    }
+
+    /** The two sides of "Compare with ESP-NOW": typed-in numbers, kept on the phone. */
+    static final String[] COMPARE_ROWS = {"Furthest it answered (m)", "Answered first try (%)", "Answered within five tries (%)", "Round trip (ms)", "Where and how"};
+
+    static String compareLine(JSONObject espnow, JSONObject lorat, int row) {
+        String k = "r" + row;
+        String e = espnow == null ? "" : espnow.optString(k), l = lorat == null ? "" : lorat.optString(k);
+        return COMPARE_ROWS[row] + ": ESP-NOW " + (e.isEmpty() ? "-" : e) + ", LoRat " + (l.isEmpty() ? "-" : l);
+    }
+
+    /** Partners' node names from a "partners" answer. */
+    static String[] partners(JSONObject linkInfo) {
+        JSONArray ps = linkInfo == null ? null : linkInfo.optJSONArray("partners");
+        int n = ps == null ? 0 : ps.length();
+        String[] r = new String[n];
+        for (int i = 0; i < n; i++) r[i] = ps.optJSONObject(i).optString("node");
+        return r;
+    }
+}

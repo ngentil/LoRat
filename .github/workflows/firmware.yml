@@ -1,0 +1,88 @@
+name: LoRat firmware
+
+# Builds the LoRat firmware for the ESP32-S3 N16R8 with ESP-IDF 5.5 (no Arduino), checks it on the PC and in Espressif's
+# QEMU, and on main publishes one release tagged lorat-fw-b<run>, with the merged image (flash it at 0x0), the app image
+# (at 0x10000) and how full the chip is. The app workflow (app.yml) bundles the newest of these releases.
+on:
+  push:
+    paths:
+      - 'firmware/**'
+      - 'receiver/**'
+      - 'tests/protocol-vectors.json'
+      - '.github/workflows/firmware.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  pc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Firmware PC tests (JSON, vectors, console on a pretend board, Ratcomms router and rules, two pretend boards)
+        run: make -C firmware/pc test
+      - name: Two pretend boards, 1,000 messages of every kind at 5 dB
+        run: |
+          cd firmware/pc
+          for s in 1 2 3 4; do ./twoboards messages 250 5 $s > tb_$s.json & done; wait
+          python3 - <<'PY'
+          import json
+          bad = 0
+          for s in (1, 2, 3, 4):
+              d = json.load(open(f"tb_{s}.json"))
+              wrong = sum(v["wrong_answer"] for v in d["kinds"].values())
+              print(s, "read wrong", d["read_wrong"], "acted twice", d["acted_twice"], "wrong answers", wrong)
+              bad += d["read_wrong"] + d["acted_twice"] + wrong
+          raise SystemExit(1 if bad else 0)
+          PY
+
+  build:
+    needs: pc
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF" = refs/heads/main ]; then V="0.1.${GITHUB_RUN_NUMBER}"; else V="0.1.0-${GITHUB_SHA::7}"; fi
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+      - name: Build
+        shell: bash
+        run: |
+          . $IDF_PATH/export.sh >/dev/null
+          cd firmware
+          make VERSION="$VERSION" RUN="$GITHUB_RUN_NUMBER" ESPTOOL="python -m esptool"
+          make VERSION="$VERSION" ESPTOOL="python -m esptool" flash-image
+          cat build/fill.txt
+      - name: "Emulator test in QEMU (boot, SHA unit, vectors, console, settings through a power cut)"
+        shell: bash
+        run: |
+          . $IDF_PATH/export.sh >/dev/null
+          python $IDF_PATH/tools/idf_tools.py install qemu-xtensa >/dev/null
+          . $IDF_PATH/export.sh >/dev/null
+          cd firmware && make ESPTOOL="python -m esptool" qemu-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lorat-firmware
+          path: |
+            firmware/build/lorat-esp32s3-n16r8.bin
+            firmware/build/lorat.bin
+            firmware/build/fill.txt
+          retention-days: 7
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apt-get update -qq >/dev/null && apt-get install -y -qq gh >/dev/null 2>&1 || true
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cd firmware/build
+          sha256sum lorat-esp32s3-n16r8.bin lorat.bin > SHA256SUMS
+          { echo "LoRat firmware $VERSION for the ESP32-S3 N16R8. Not tested on a board."; echo; echo "How full the chip is:"; echo '```'; cat fill.txt; echo '```'; } > notes.md
+          gh release create "lorat-fw-b$GITHUB_RUN_NUMBER" lorat-esp32s3-n16r8.bin lorat.bin fill.txt SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "LoRat firmware $VERSION" --notes-file notes.md --latest=false
+          gh workflow run app.yml --repo "$GITHUB_REPOSITORY" --ref main

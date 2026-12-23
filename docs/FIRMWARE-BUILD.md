@@ -78,7 +78,7 @@ The page says whether it passed, and it's the first thing the LoRat page asks fo
 Hop the tone through a pattern, and run `rx.c` on the live samples in the same image. This is the biggest unknown: esp32-sdr-trx found that vector code on the second core upset its sample catching, and never found out why. Count every slip and lost
 sample, show them, and try the vector work on the first core before anything cleverer.
 
-Use the chip's SHA-256 unit for the patterns, with the plain C kept as a fallback and both checked against each other. At its best it takes the busiest moment from about 94% of the chip to 66%. Aim to stay under 80%.
+Use the chip's SHA-256 unit for the patterns, with the plain C kept as a fallback and both checked against each other. Aim for no more than 69% of either core at its busiest: [why 69%, and how close it is](S3-SPEED.md).
 
 **The board times itself.** It logs how busy each core is, how long each part takes, lost samples, and listen-ups heard and missed. The app shows it and can share it, so the next version can be made faster from real numbers.
 

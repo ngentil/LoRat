@@ -1,0 +1,12 @@
+# What changed in the LoRat app, in plain English, newest first.
+# New update: add a block of lines at the top (one change per line, blank line between blocks).
+# Nothing here has been tried on a board yet. Only the owner marks something as tested.
+
+First LoRat app. A copy of the Ratcomms app with LoRat as its only link, so it installs beside Ratcomms (app id app.lorat)
+Talks to the board over the USB cable only: no Bluetooth, ESP-NOW, LoRa, cable link, gateway or vehicles
+Installs the LoRat firmware on an ESP32-S3 N16R8, after a red page you hold for three seconds, because it wipes the board. Going back is done with the Ratcomms app
+LoRat page: partners and signal both ways, ping, signal, status, time, roll call, send a message, dummy messages, channel and power
+Power starts low and goes up 2 dB at a time, with a warning. The channel stays between 2402 and 2449 MHz, away from 2440 MHz
+Let LoRat switch outputs is off for every RX until you turn it on there, on a red page you hold for three seconds
+Tools: link test, range test with GPS and a heat map, long test, Compare with ESP-NOW (results typed in), and the loudness test (experiment 1)
+A message that gets no answer says "No answer. It may have worked"

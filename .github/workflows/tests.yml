@@ -11,4 +11,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - run: python -m pytest -q
+      - name: Protocol, receiver and simulator
+        run: python -m pytest -q
+      - name: Firmware on the PC
+        run: make -C firmware/pc test
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: App logic on the PC
+        run: sh lorat-app/pctest/run.sh

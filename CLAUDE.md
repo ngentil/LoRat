@@ -11,3 +11,16 @@ Simulation and reference code for a new radio format. Read `README.md`, then `do
 - The brief is built by `docs/brief/make.py` (needs reportlab). Look at the pages after rebuilding.
 - This repo is public: no real keys, places, names or addresses. Plain words, short sentences.
 - Leave third-party code out unless its licence has been checked.
+
+## Firmware and app
+
+- `firmware/` and `lorat-app/` are copies of Ratcomms (ngentil/RATCOMMS), not shared code. Never change RATCOMMS from here.
+- ESP32-S3 N16R8 only, USB only. No other radio chip, no Bluetooth, ESP-NOW, LoRa, cable link, gateway or vehicles. Leave no dead buttons.
+- Keep the safety rules in `docs/FIRMWARE-BUILD.md`: transmitting off at power-up, start low, 2402 to 2449 MHz kept 1 MHz from 2440,
+  test tones 2 s at most, test runs 10 minutes at most, outputs untouched until "Let LoRat switch outputs" is on for that RX.
+- `firmware/sdr` is esp32-sdr-trx (0BSD): keep its `LICENSE` and `NOTICE`, and mark LoRat's changes.
+- Checks: `python -m pytest`, `make -C firmware/pc test`, `sh lorat-app/pctest/run.sh`, and `make -C firmware qemu-test` (needs
+  ESP-IDF 5.5 and Espressif's QEMU). The app itself only compiles in CI (`.github/workflows/app.yml`).
+- Releases: `firmware.yml` publishes `lorat-fw-b<run>` from main, then `app.yml` bundles it and publishes `lorat-app-v0.<run>`.
+- Nothing is marked as tested on a board: only the owner does that. Don't write results into the experiment pages.
+- Add each app change to `lorat-app/CHANGES.txt`, newest first.
