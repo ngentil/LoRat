@@ -54,7 +54,9 @@ LoRat is still being worked out. These are the main things that have gone wrong 
 - **Hearing each other.** Boards forgot what they'd heard at every short break, so they could never have heard a whole message. Fixed on simulated boards.
 - **Starting up.** Real boards crashed or froze where the emulator didn't. The flash cache and extra memory are now set up properly, and a board says where it stopped.
 - **Listening cut short.** A sum went below zero, so every try at listening stopped early. Fixed.
-- **Slow mode.** It missed a tenth of what it heard. Fixed on a PC, not yet confirmed on a board.
+- **Slow mode.** It missed a tenth of what it heard. A real board now misses about 0.01%.
+- **Reading a message.** The sums took longer than the radio could wait, so it would have stopped part way. Fixed on simulated boards.
+- **Agreeing on the time.** In slow mode, most pairs started with their clocks seconds apart. Fixed on simulated boards.
 
 No two boards have been shown to hear each other yet. **[Read the full log](docs/CHALLENGES.md)** for the causes, the fixes and the commits.
 
@@ -62,7 +64,7 @@ No two boards have been shown to hear each other yet. **[Read the full log](docs
 
 What we're testing next, in order. A failed step means stopping to rethink, so this can change.
 
-1. **Slow mode on a board.** Check the latest fix: no samples lost while listening.
+1. **Slow mode on a board.** Nearly there: 6 minutes of listening with about 0.01% lost. Next is 10 minutes.
 2. **Tone strength.** [Measure how strong a tone a plain ESP32-S3 can send](docs/experiments/01-tone-power.md) next to its own Wi-Fi. If it's too weak, the plan changes.
 3. **Two boards hearing each other.** One sends, and the other finds the pattern by itself. Slow mode first.
 4. **Normal speed.** Share the work between both cores, so nothing is missed.

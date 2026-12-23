@@ -7,6 +7,7 @@ What has gone wrong while building LoRat, why, and what was done about it. **LoR
 No two boards have been shown to hear each other yet. Each entry says how far its fix has been checked:
 
 - **PC:** tests, simulated boards or an emulator only.
+- **Board:** a real board's log shows it working.
 - **Board, indirectly:** later commits use timings from a real board that it couldn't have given without getting past this point.
 - **Open:** not solved, or not measured.
 
@@ -19,11 +20,13 @@ No two boards have been shown to hear each other yet. Each entry says how far it
 | 5 | [The receiver was nearly deaf](#5-the-receiver-was-nearly-deaf) | Not measured |
 | 6 | [New sessions threw themselves away](#6-new-sessions-threw-themselves-away) | PC |
 | 7 | [Boards wouldn't start](#7-boards-wouldnt-start) | Board, indirectly |
-| 8 | [Every try at listening stopped early](#8-every-try-at-listening-stopped-early) | Board, indirectly |
-| 9 | [Slow mode lost a tenth of its samples](#9-slow-mode-lost-a-tenth-of-its-samples) | PC |
+| 8 | [Every try at listening stopped early](#8-every-try-at-listening-stopped-early) | Board |
+| 9 | [Slow mode lost a tenth of its samples](#9-slow-mode-lost-a-tenth-of-its-samples) | Board, 6 minutes |
 | 10 | [Old recordings after a power cut](#10-old-recordings-after-a-power-cut) | PC |
 | 11 | [The loudness test missed the tone](#11-the-loudness-test-missed-the-tone) | PC |
 | 12 | [App and build faults](#12-app-and-build-faults) | Fixed |
+| 13 | [Reading a message stopped the radio](#13-reading-a-message-stopped-the-radio) | PC |
+| 14 | [Paired boards didn't agree on the time](#14-paired-boards-didnt-agree-on-the-time) | PC |
 
 ## The radio
 
@@ -117,6 +120,8 @@ Commits: [`c202cb7`](https://github.com/ngentil/LoRat/commit/c202cb7), [`6441976
 - Dropped samples are now a gap on the timeline. Before, the receiver read muddled ones.
 - Core 0's load is reported properly, and can go over 100%.
 
+**On a board (firmware 0.1.25):** 6,839 runs in a row, none failed.
+
 Commits: [`33c1ef1`](https://github.com/ngentil/LoRat/commit/33c1ef1), [`53b3a13`](https://github.com/ngentil/LoRat/commit/53b3a13)
 
 ### 9. Slow mode lost a tenth of its samples
@@ -127,7 +132,26 @@ Commits: [`33c1ef1`](https://github.com/ngentil/LoRat/commit/33c1ef1), [`53b3a13
 
 **A smaller miss on the way.** The first version of the test claimed this held up to 85 µs a step. It failed in CI. The checked limit is 80 µs.
 
+**On a board (firmware 0.1.25):** 7,213 samples lost in 6 minutes of listening, about 0.01%. Core 0 was at 92% and the chip at 61 °C. That was with no partner, so it was listening, not reading.
+
 Commits: [`6441976`](https://github.com/ngentil/LoRat/commit/6441976), [`03af1e4`](https://github.com/ngentil/LoRat/commit/03af1e4)
+
+### 13. Reading a message stopped the radio
+
+**Problem.** Found by reading the code, before two boards were tried. Core 0 gets about 0.6 ms at a time between samples. Adding up the 10,240 first-byte patterns takes about 1 ms for every pip, and working out the next byte's 512 patterns about 10 ms. Either would have ended the radio's run part way through a message. These times are estimates.
+
+**Why the tests missed it.** The simulated boards did that work in no time at all.
+
+**Fix.**
+
+- `rx_work()` does it in small pieces when there's time. The last 64 pips are kept, so the adding up can fall behind and catch up.
+- Core 1 adds up the patterns, in its spare time (`rx_row_piece()`).
+- What a message leads to, such as the reply and its keys, is dealt with between runs.
+- In slow mode the simulated boards now get only the time a real board has left: about a tenth of core 0 and four tenths of core 1.
+
+**How much it matters,** on simulated boards in slow mode at 3 dB: 26 of 66 messages got through first try with the stops put in, and 64 of 66 with the fix. With a strong signal the old way mostly coped.
+
+Commit: [`667ab24`](https://github.com/ngentil/LoRat/commit/667ab24)
 
 ## Starting up
 
@@ -163,6 +187,21 @@ Commit: [`d6bcfd9`](https://github.com/ngentil/LoRat/commit/d6bcfd9)
 
 Commit: [`0f3397d`](https://github.com/ngentil/LoRat/commit/0f3397d)
 
+### 14. Paired boards didn't agree on the time
+
+**Problem.** In slow mode 15 of 24 simulated pairings started with the RX's clock 2 to 10 seconds out. An RX that's a whole slot behind looks for patterns it hasn't worked out yet. There were two causes:
+
+- The answer to "lost" gives the TX's time slot, but it takes about 3 seconds to arrive in slow mode. That wasn't counted. The time check after it can only put right half a slot.
+- A retried time check got the first try's answer back, so its time was old.
+
+**Fix.** The time on the air is counted, and a time check always gets a fresh answer. An RX that finds itself a slot behind on a first try moves forward one slot. It never moves back, so late playback can't hold its clock back. Now 0 of 24 are more than a second out.
+
+**What didn't work.** We first blamed the crystal estimate. Listening to one side on each retry, and measuring the shift from the message just read, both made things worse: 95 and 96 of 110 first tries at normal speed, against 103 without. Both were taken out.
+
+**Still open.** A 17-byte message takes about 10 seconds to send in slow mode, so its later tries are outside the time slots the RX listens for. Some of them fail.
+
+Commit: [`667ab24`](https://github.com/ngentil/LoRat/commit/667ab24)
+
 ## App and builds
 
 ### 12. App and build faults
@@ -177,7 +216,7 @@ Commit: [`0f3397d`](https://github.com/ngentil/LoRat/commit/0f3397d)
 
 ## What we've taken from it
 
-- **Simulated boards must be as awkward as real ones.** Ours didn't take breaks, so they hid the worst fault here.
+- **Simulated boards must be as awkward as real ones.** Ours didn't take breaks, and did hard sums in no time, so they hid two of the worst faults here.
 - **Borrowed code brings its own assumptions.** The gain, the cache and the output tuning were all fine where they came from.
 - **Make the board say what went wrong** before guessing at a fix.
 - **Two cores at 90% isn't one core at 90%.**

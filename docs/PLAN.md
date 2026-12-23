@@ -8,7 +8,7 @@ One step at a time. Each has a pass mark. If a step fails, stop and rethink befo
 
 As of 24 December 2026. These come out of [the challenges thus far](CHALLENGES.md), and fit around the steps below.
 
-- [ ] **Slow mode keeps up on a board.** Pass: `stats` shows core 0 under 100% and no samples lost over 10 minutes of listening.
+- [ ] **Slow mode keeps up on a board.** Pass: `stats` shows core 0 under 100% and no samples lost over 10 minutes of listening. So far: 6 minutes at 92%, with 0.01% lost.
 - [ ] **Find the strongest tone setting,** then run step 2a with it as well as the maker's own setting.
 - [ ] **Steps 3 and 4 in slow mode.** Pass: as written below.
 - [ ] **Normal speed keeps up.** Move some of the receiver to core 1, or make it lighter. Pass: the timing model in `firmware/pc/test_feed.c` loses nothing at normal speed, then a board does the same. The model loses about 63% now.
