@@ -10,5 +10,8 @@
  */
 unsigned capture_run(unsigned seconds);
 
+/* LoRat: set to end the run at the next unit (cleared by capture_run). */
+extern volatile uint32_t capture_stop_wanted;
+
 /* Statistics of the last run, indexed by ESP_STAT_*. */
 uint32_t capture_stat(unsigned index);

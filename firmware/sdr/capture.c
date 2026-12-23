@@ -1,4 +1,7 @@
 /*
+ * Changed for LoRat (marked "LoRat"): the decimated samples go to the receiver instead of USB, the link pins are never
+ * driven, a run stops when the main loop asks rather than on any USB byte, and core 0 runs the receiver while it waits.
+ *
  * Continuous acquisition on both CPU cores.
  *
  * The ADC dump engine writes pairs into whichever of the four capture banks
@@ -25,7 +28,6 @@
 #include <stdbool.h>
 
 #include "control.h"
-#include "hal/dedic_gpio_cpu_ll.h"
 #include "link.h"
 #include "platform.h"
 #include "radio.h"
@@ -94,6 +96,7 @@ static struct {
 } ring;
 
 static volatile uint32_t core1_request;
+volatile uint32_t capture_stop_wanted;
 
 static struct {
     uint32_t status, detail, fail_lane, stopped_by_host;
@@ -283,6 +286,8 @@ ALWAYS_INLINE void lane_loop(const unsigned lane, void (*const transmit)(tx_desc
          * publish its start. At 80 Msps that has always happened by now; at
          * 16 Msps a bank fills five times more slowly than a unit transmits. */
         while (!ring.valid[b] && !ring.stopped) {
+            if (lane == 0)
+                stream_poll(LINK_THRESHOLD_PAIRS / 2); /* LoRat: the other lane's bank is filling */
         }
         if (ring.stopped)
             break;
@@ -305,9 +310,8 @@ ALWAYS_INLINE void lane_loop(const unsigned lane, void (*const transmit)(tx_desc
         fill_sentinels(next, end_probe, END_GUARD);
         ring.start_probe[next] = probe;
         ring.end_probe[next] = end_probe;
-        if (lane == 0 &&
-            (REG(USB_SERIAL_JTAG_EP1_CONF_REG) & USB_SERIAL_JTAG_SERIAL_OUT_EP_DATA_AVAIL))
-            ring.stop_requested = 1;
+        if (lane == 0 && capture_stop_wanted)
+            ring.stop_requested = 1; /* LoRat: the main loop asked (a console line, something to send, table work) */
         uint32_t prepare_cycles = cpu_cycles() - prepare_start;
 
         unsigned written = (REG(DUMP_WRITE_INDEX_REG) - ring.start[b]) & RING_MASK;
@@ -329,8 +333,8 @@ ALWAYS_INLINE void lane_loop(const unsigned lane, void (*const transmit)(tx_desc
                 break;
             }
 #ifdef ESPDR_NARROWBAND
-            if (lane == 0)
-                stream_pump();
+            if (lane == 0) /* LoRat: the receiver works in the time left before the bank fills */
+                stream_poll(LINK_THRESHOLD_PAIRS - ((write_index - ring.start[b]) & RING_MASK));
 #endif
         } while (((write_index - ring.start[b]) & RING_MASK) < LINK_THRESHOLD_PAIRS);
         if (ring.stopped)
@@ -433,7 +437,6 @@ ALWAYS_INLINE void lane_loop(const unsigned lane, void (*const transmit)(tx_desc
         if (service > stats->service_max)
             stats->service_max = service;
     }
-    dedic_gpio_cpu_ll_write_all(0);
 }
 
 #ifdef ESPDR_NARROWBAND
@@ -457,7 +460,6 @@ static void CORE1_CODE __attribute__((aligned(16))) lane_loop_core1(void)
 /* Core 1 idles here, in its own code bank, and joins each run. */
 void CORE1_CODE __attribute__((noreturn)) core1_main(void)
 {
-    dedic_gpio_cpu_ll_write_all(0);
     memory_barrier();
     core1_alive = 1;
     uint32_t seen = core1_request;
@@ -490,6 +492,7 @@ unsigned capture_run(unsigned seconds)
     for (unsigned i = 0; i < sizeof(ring) / 4; i++)
         state[i] = 0;
     ring.duration_ticks = (uint64_t)seconds * TICKS_PER_SECOND;
+    capture_stop_wanted = 0;
     unsigned pairs_per_tick = radio_pairs_per_tick();
     ring.dump_control = radio_dump_control();
     ring.max_bank_age = MAX_BANK_AGE_PAIRS / pairs_per_tick;
