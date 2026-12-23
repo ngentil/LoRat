@@ -1,0 +1,116 @@
+{
+ "block_ms": 139.8,
+ "call_checks_per_second": 101493,
+ "pass_marks": {
+  "call": 11307,
+  "command": 13062,
+  "answer": 12036,
+  "letter": 12746
+ },
+ "by_db": {
+  "2.0": {
+   "call": 0.9473,
+   "command": 0.515,
+   "answer": 0.826,
+   "letter": 0.6198,
+   "command and answer, one try": 0.403,
+   "command and answer, up to 5 tries": 0.9241,
+   "hello and answer, one try": 0.0368,
+   "hello and answer, up to 5 tries": 0.1711
+  },
+  "2.5": {
+   "call": 0.988,
+   "command": 0.73,
+   "answer": 0.9365,
+   "letter": 0.8143,
+   "command and answer, one try": 0.6754,
+   "command and answer, up to 5 tries": 0.9964,
+   "hello and answer, one try": 0.2418,
+   "hello and answer, up to 5 tries": 0.7494
+  },
+  "3.0": {
+   "call": 0.9982,
+   "command": 0.8975,
+   "answer": 0.9855,
+   "letter": 0.9367,
+   "command and answer, one try": 0.8829,
+   "command and answer, up to 5 tries": 1.0,
+   "hello and answer, one try": 0.6369,
+   "hello and answer, up to 5 tries": 0.9937
+  },
+  "3.5": {
+   "call": 1.0,
+   "command": 0.9735,
+   "answer": 0.9988,
+   "letter": 0.9862,
+   "command and answer, one try": 0.9723,
+   "command and answer, up to 5 tries": 1.0,
+   "hello and answer, one try": 0.9073,
+   "hello and answer, up to 5 tries": 1.0
+  },
+  "4.0": {
+   "call": 1.0,
+   "command": 0.9962,
+   "answer": 1.0,
+   "letter": 0.9978,
+   "command and answer, one try": 0.9962,
+   "command and answer, up to 5 tries": 1.0,
+   "hello and answer, one try": 0.9851,
+   "hello and answer, up to 5 tries": 1.0
+  },
+  "4.5": {
+   "call": 1.0,
+   "command": 0.9998,
+   "answer": 1.0,
+   "letter": 0.9998,
+   "command and answer, one try": 0.9998,
+   "command and answer, up to 5 tries": 1.0,
+   "hello and answer, one try": 0.9985,
+   "hello and answer, up to 5 tries": 1.0
+  },
+  "5.0": {
+   "call": 1.0,
+   "command": 1.0,
+   "answer": 1.0,
+   "letter": 1.0,
+   "command and answer, one try": 1.0,
+   "command and answer, up to 5 tries": 1.0,
+   "hello and answer, one try": 1.0,
+   "hello and answer, up to 5 tries": 1.0
+  },
+  "5.5": {
+   "call": 1.0,
+   "command": 1.0,
+   "answer": 1.0,
+   "letter": 1.0,
+   "command and answer, one try": 1.0,
+   "command and answer, up to 5 tries": 1.0,
+   "hello and answer, one try": 1.0,
+   "hello and answer, up to 5 tries": 1.0
+  },
+  "6.0": {
+   "call": 1.0,
+   "command": 1.0,
+   "answer": 1.0,
+   "letter": 1.0,
+   "command and answer, one try": 1.0,
+   "command and answer, up to 5 tries": 1.0,
+   "hello and answer, one try": 1.0,
+   "hello and answer, up to 5 tries": 1.0
+  }
+ },
+ "letters_at_5_db": {
+  "right": 500,
+  "wrong": 0,
+  "not sure": 0
+ },
+ "letters_at_2_db": {
+  "right": 278,
+  "wrong": 0,
+  "not sure": 222
+ },
+ "seconds": {
+  "command and answer": 0.43,
+  "hello and answer": 1.13
+ }
+}

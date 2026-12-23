@@ -24,6 +24,8 @@ Steps 3 to 5 are run from the Ratcomms app: see [the first radio test](FIRST-RAD
 
 ## Not worked out yet
 
+The [draft protocol](PROTOCOL.md) proposes answers to most of these. They stay here until they're agreed.
+
 - **Time slot length.** Longer than the worst clock difference between boards. The gate checks one slot either side.
 - **Each slot used once per command.** Without this, a recording works until its slot runs out.
 - **The answer.** The gate's "done" is a pattern of its own, and needs its own key or command name.

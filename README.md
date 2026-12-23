@@ -31,6 +31,10 @@ Change the time, the command or the key, and the whole pattern changes. An old r
 
 It leaves out walls, echoes, antennas, real crystals and how much power the chip really puts out. Full numbers: [`results/results.json`](results/results.json).
 
+## Sending and answering
+
+The next piece is a full protocol with no header: sender, message number, "got it" and resends are all baked into the pattern, for commands and for typed text. [Read the draft](docs/PROTOCOL.md).
+
 ## The science
 
 Every claim here should come from a test you can check or repeat. Each one is written up as aim, hypothesis, method, results and conclusion. The guess is published **before** the test is run, and failures stay up too.
@@ -51,6 +55,7 @@ There's no firmware here yet. The steps, and what counts as a pass, are in [the 
 pip install -r requirements.txt
 python -m pytest            # the tests
 python -m sim.simulate      # the simulation, a few minutes
+python -m sim.protocol      # the draft protocol, about five minutes
 python -m sim.figures       # redraw the pictures
 ```
 
