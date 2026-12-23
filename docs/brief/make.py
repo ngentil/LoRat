@@ -440,7 +440,7 @@ y=table(y,[('Pips','64 make a symbol. 1 ms each in the sums. The S3\'s steps mak
 y=head('The receiver',y)
 y=table(y,[('Listening window','250,000 samples a second. Shown working on ESP32s, but sent to a PC to be worked out.','Starting'),
 ('Crystal error','Up to about 48 kHz between two boards (10 parts per million each). The receiver must search for it.','Starting'),
-('On-board detection','Works in code, and fits a plain S3 by our estimate. Not on a board.','Open')])
+('On-board detection','Works in code, and just fits an S3 on paper.','Open')])
 print('p5',y)
 y=page('Rules, limits and build order','What has to be true before this goes anywhere near a real gate.')
 y=head('Security rules',y+4)
