@@ -1,6 +1,6 @@
 # What the S3's SHA unit saves
 
-**LoRat is its own thing: see the note at the top of the [README](../README.md).**
+> **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
 
 **Status: estimate, 23 December 2026.** Counted on an emulated S3. Not measured on a board.
 
