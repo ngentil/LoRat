@@ -39,7 +39,6 @@ jobs:
           PY
 
   build:
-    needs: pc
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.5
     steps:
@@ -74,15 +73,35 @@ jobs:
             firmware/build/lorat.bin
             firmware/build/fill.txt
           retention-days: 7
-      - name: Release
-        if: github.ref == 'refs/heads/main'
+      - name: Version for the release
         shell: bash
+        run: echo "$VERSION" > firmware/build/VERSION
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lorat-release
+          path: |
+            firmware/build/lorat-esp32s3-n16r8.bin
+            firmware/build/lorat.bin
+            firmware/build/fill.txt
+            firmware/build/VERSION
+          retention-days: 1
+
+  # Only once both the PC checks and the build have passed, and only from main.
+  release:
+    needs: [pc, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lorat-release
+          path: out
+      - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          apt-get update -qq >/dev/null && apt-get install -y -qq gh >/dev/null 2>&1 || true
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          cd firmware/build
+          cd out
+          VERSION=$(cat VERSION)
           sha256sum lorat-esp32s3-n16r8.bin lorat.bin > SHA256SUMS
           { echo "LoRat firmware $VERSION for the ESP32-S3 N16R8. Not tested on a board."; echo; echo "How full the chip is:"; echo '```'; cat fill.txt; echo '```'; } > notes.md
           gh release create "lorat-fw-b$GITHUB_RUN_NUMBER" lorat-esp32s3-n16r8.bin lorat.bin fill.txt SHA256SUMS \
