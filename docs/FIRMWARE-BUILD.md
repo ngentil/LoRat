@@ -1,10 +1,10 @@
-# Building LoRat into Ratcomms
+# Building the LoRat firmware
 
-**The job:** a second firmware, **Ratcomms LoRat**, with everything in [the protocol](PROTOCOL.md), set up and used from the same Ratcomms app. Agreed 23 December 2026. Nothing here has run on a real board yet.
+**The job:** the **LoRat firmware**, with everything in [the protocol](PROTOCOL.md). It lives in this repo, in `firmware/`, and is set up and used from the Ratcomms app. Agreed 23 December 2026. Nothing here has run on a real board yet.
 
 ## Decided
 
-- **Two separate firmwares.** **Ratcomms** stays exactly as it is. **Ratcomms LoRat (experimental)** is its own thing, and LoRat is its only link. A board has one or the other.
+- **Two separate firmwares.** **Ratcomms** stays exactly as it is. **LoRat (experimental)** is its own thing, in its own repo, and LoRat is its only link. A board has one or the other.
 - **The same app** for both. It sees which firmware a board has and shows the right screens.
 - **ESP32-S3 N16R8 only.** It needs the 8 MB of extra memory. Other boards say why they can't.
 - **USB only.** LoRat takes the whole radio, so Bluetooth and Wi-Fi are off. Setup, updates and tools go over the cable.
@@ -25,16 +25,22 @@
 
 ## How it fits together
 
-**Ratcomms LoRat is a whole firmware of its own:** its own bootloader, partitions and settings, built by its own job in RATCOMMS (`lorat/`, in the `espressif/idf:v5.5.5` container), and released and carried by the app beside the normal one.
+**LoRat is a whole firmware of its own:** its own bootloader, partitions and settings.
 
-- **The normal firmware doesn't change at all.** Its source, images and version stay as they are. If the LoRat one fails to build, the normal release still goes out.
-- **Putting it on:** over USB, from the same place as now. On an N16R8, Install asks which: **Ratcomms** or **Ratcomms LoRat (experimental)**. It wipes the board and installs the full image, the same way Install already works.
+| Repo | What goes in it |
+|---|---|
+| **LoRat** (this one) | The firmware, in `firmware/`, using `receiver/` as it is. Built and tested by its own workflow in the `espressif/idf:v5.5.5` container, and released as `lorat-fw-b<run>` |
+| **RATCOMMS** | Only the app: installing it, setup and the tools. The app's build picks up the newest `lorat-fw-b*` release, the way it already does for its own firmware |
+
+
+- **The Ratcomms firmware doesn't change at all.** Its source, images and version stay as they are. If there's no LoRat release to pick up, the app still builds without it.
+- **Putting it on:** over USB, from the same place as now. On an N16R8, Install asks which: **Ratcomms** or **LoRat (experimental)**. It wipes the board and installs the full image, the same way Install already works.
 - **Going back:** the same, picking Ratcomms.
 - Say before installing that everything on the board is wiped, and that it's set up again afterwards from what the phone remembers. Refuse if this phone doesn't hold the board's group, so nobody loses a key by accident.
 - The two never mix. The app won't offer a LoRat board a normal update, or the other way round, and says plainly when a TX and its RX are on different firmwares.
 
 - It speaks the same JSON console over USB as the normal firmware, so the app's own screens work. `info` says `"link":"lorat"`. A command it can't do answers with a plain reason, not silence.
-- Inputs, debouncing and outputs should come from the normal firmware's own files where they have no Arduino in them (`router.*` is already tested on a PC). Don't write a second set of rules.
+- Inputs, debouncing and outputs should come from the normal firmware's own files where they have no Arduino in them (`router.*` is already tested on a PC). Don't write a second set of rules, and don't copy them: bring RATCOMMS in as a git submodule at a pinned commit.
 
 **Send and receive in one image.** esp32-sdr-trx keeps them apart. LoRat has to answer within about 10 ms, so it needs both. Measure the real turn-round time and use that.
 
@@ -55,7 +61,7 @@
 
 ## Build it in this order
 
-**One build, one release, with everything in it.** The order below is only the order to write it in. Work on a branch and merge once, when all of it is done and green: every push to `main` makes a release.
+**Everything goes out together:** one LoRat firmware release, then one Ratcomms app release that carries it. The order below is only the order to write it in. Work on a branch in each repo and merge once, when all of it is done and green.
 
 **1. Installing it, going back, and the loudness test.**
 Both ways over USB, and [experiment 1](experiments/01-tone-power.md) as a guided page: one board sends Espressif's own tone and then ordinary Wi-Fi packets, the other measures both, and the app fills in the table and saves it. Fixed gain on the receiver.
@@ -115,7 +121,7 @@ messages. The RX uses the same map of inputs to outputs as any other link.
 
 **Spare boards only.** One of the projects behind this warns that this kind of thing may change a radio for good.
 
-1. Install Ratcomms LoRat on one board, then go back to Ratcomms and set it up again from the phone.
+1. Install LoRat on one board, then go back to Ratcomms and set it up again from the phone.
 2. The loudness test. **If the tone is more than 30 dB weaker than Wi-Fi, stop here.**
 3. Listen for 10 minutes with nothing sending. Nothing heard, no lost samples.
 4. Two boards a metre apart, low power: ping, a hundred times.

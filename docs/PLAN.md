@@ -4,7 +4,7 @@ One step at a time. Each has a pass mark. If a step fails, stop and rethink befo
 
 ## Plain ESP32-S3, 2.4 GHz
 
-The build runs from the Ratcomms app: see [the whole standard inside Ratcomms](RATCOMMS-BUILD.md).
+The build runs from the Ratcomms app: see [the LoRat firmware](FIRMWARE-BUILD.md).
 
 - [ ] **1. Walk test ESP-NOW long range, outside.** Pass: a real distance to beat.
 - [x] **2. Simulate it.** Pass: false openings rare enough to trust. First pass done. Still to add: echoes, and two remotes at once.
