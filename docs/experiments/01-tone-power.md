@@ -57,6 +57,16 @@ the peaks would flatter the tone. If the receiver can't take in the whole packet
 |---|---|---|---|---|---|---|
 | | | | | | | |
 
+Raw numbers go in [`results/01-tone-power/`](../../results/01-tone-power/template.csv).
+
+### Other people's results
+
+*None yet.* [Send yours in](https://github.com/ngentil/LoRat/issues/new?template=experiment-result.yml).
+
+| Who | Boards | Receiver | Tone minus Wi-Fi | Same as ours? |
+|---|---|---|---|---|
+| | | | | |
+
 ## Conclusion
 
 *Not run yet.* Was the hypothesis right? What did we decide? What went wrong or was odd?

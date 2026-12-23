@@ -1,0 +1,37 @@
+name: I repeated an experiment
+description: Send in your own results, whether they match ours or not.
+title: "Result: experiment "
+body:
+  - type: markdown
+    attributes:
+      value: Results that disagree with ours are just as useful. Please leave out real keys, addresses and names.
+  - type: input
+    id: experiment
+    attributes:
+      label: Which experiment?
+      placeholder: "1, tone power"
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: What you used
+      description: Boards, receiver, software versions or commits, distance, channel, antennas.
+    validations:
+      required: true
+  - type: textarea
+    id: changes
+    attributes:
+      label: Anything you did differently from the method
+      placeholder: Nothing
+  - type: textarea
+    id: results
+    attributes:
+      label: Every run, with the raw numbers
+      description: Paste the table or attach the CSV file. Include the runs that went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: conclusion
+    attributes:
+      label: What you make of it

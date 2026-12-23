@@ -36,6 +36,8 @@ It leaves out walls, echoes, antennas, real crystals and how much power the chip
 Every claim here should come from a test you can check or repeat. Each one is written up as aim, hypothesis, method, results and conclusion. The guess is published **before** the test is run, and failures stay up too.
 See [the experiments](docs/experiments/README.md). First up: [how strong a tone can a plain ESP32-S3 send?](docs/experiments/01-tone-power.md)
 
+**Got some boards? Repeat a test and [send us your result](https://github.com/ngentil/LoRat/issues/new?template=experiment-result.yml), whether it matches ours or not.**
+
 ## Hardware
 
 1. **A plain ESP32-S3** at each end, 2.4 GHz, no extra radio chip.

@@ -13,6 +13,16 @@ LoRat's claims have to come from results anyone can check. Each test gets one pa
 
 Raw numbers go in `results/`, named after the experiment. No real keys, places or names.
 
+## Try it yourself
+
+Please do. One person's result is only a start: it counts for more when strangers get the same thing on their own boards.
+
+1. Pick an experiment below and follow its method.
+2. Fill in its `template.csv` from the `results/` folder.
+3. [Send it in](https://github.com/ngentil/LoRat/issues/new?template=experiment-result.yml), **whether it matches ours or not**.
+
+Results from other people get listed on the experiment's page, with credit, next to ours. If yours disagrees, we'll say so there and try to find out why.
+
 ## List
 
 | No. | Question | Status |
