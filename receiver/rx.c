@@ -76,107 +76,115 @@ static char *num(char *p, uint32_t v) { char b[10]; int n = 0; do b[n++] = '0' +
 static char *hex(char *p, uint8_t v) { static const char H[] = "0123456789abcdef"; *p++ = H[v >> 4]; *p++ = H[v & 15]; return p; }
 
 // ---- sound --------------------------------------------------------------------------------------------------------
-static float TW[128][2], HALF[SAMP][2], TAPS[15][16];
-static uint8_t REV[256];
+static int16_t TW[256][2] ALIGNED, TAPS[15][16] ALIGNED;
+static uint16_t AT[2][BINS];                         // where the FFT leaves each bin
 static int ready;
 static void setup(void) {
   const float pi = 3.14159265f;
-  for (int i = 0; i < 128; i++) { TW[i][0] = cosf(2 * pi * i / 256); TW[i][1] = -sinf(2 * pi * i / 256); }
-  for (int i = 0; i < SAMP; i++) { HALF[i][0] = cosf(pi * i / SAMP); HALF[i][1] = -sinf(pi * i / SAMP); }
-  for (int i = 0; i < 256; i++) { int r = 0; for (int b = 0; b < 8; b++) r |= (i >> b & 1) << (7 - b); REV[i] = r; }
+  for (int i = 0; i < 256; i++) {
+    int k = 0;
+    for (int b = 0; b < 8; b++) k |= (i >> b & 1) << (7 - b);
+    TW[k][0] = 32767 * cosf(2 * pi * i / 512); TW[k][1] = 32767 * sinf(2 * pi * i / 512);
+  }
+  for (int h = 0; h < 2; h++) for (int i = 0; i < BINS; i++) {
+    int f = (2 * (i - BINS / 2) + h) & 511, k = 0;
+    for (int b = 0; b < 9; b++) k |= (f >> b & 1) << (8 - b);
+    AT[h][i] = k;
+  }
   // 250 kHz to 117.1875 kHz (32 in, 15 out): a windowed low-pass at 58 kHz, 16 taps
   for (int f = 0; f < 15; f++) {
-    float sum = 0;
+    float t_[16], sum = 0;
     for (int t = 0; t < 16; t++) {
-      float x = t - 7.5f - (f * (32.f / 15) - (int)(f * 32 / 15)) + 0.5f, a = 2 * 0.232f * pi * x, w = 0.54f + 0.46f * cosf(2 * pi * x / 17);
-      TAPS[f][t] = (fabsf(x) < 1e-4f ? 1 : sinf(a) / a) * w; sum += TAPS[f][t];
+      float x = t - 7.f - (f * (32.f / 15) - (int)(f * 32 / 15)), a = 2 * 0.232f * pi * x, w = 0.54f + 0.46f * cosf(2 * pi * x / 17);
+      t_[t] = (fabsf(x) < 1e-4f ? 1 : sinf(a) / a) * w; sum += t_[t];
     }
-    for (int t = 0; t < 16; t++) TAPS[f][t] /= sum;
+    for (int t = 0; t < 16; t++) TAPS[f][t] = lrintf(32767 * t_[t] / sum);
   }
   ready = 1;
 }
-// 32 samples in, 15 out. hist holds the last 16.
-int resample(const int16_t (*in)[2], int n, float (*out)[2], int *phase, float (*hist)[2]) {
-  (void)phase;
+// 32 samples in, 15 out. hist: I and Q apart, 16 old samples each, and room to work.
+int resample(const int16_t (*in)[2], int n, int16_t (*out)[2], int16_t (*hist)[32]) {
+  static int16_t x[2][56] ALIGNED;
   int made = 0;
-  float x[48][2];
   for (; n >= 32; n -= 32, in += 32) {
-    memcpy(x, hist, 16 * 8);
-    for (int i = 0; i < 32; i++) { x[16 + i][0] = in[i][0]; x[16 + i][1] = in[i][1]; }
+    memcpy(x[0], hist[0], 32); memcpy(x[1], hist[1], 32);
+    for (int i = 0; i < 32; i++) { x[0][16 + i] = in[i][0]; x[1][16 + i] = in[i][1]; }
     for (int f = 0; f < 15; f++, made++) {
-      const float *t = TAPS[f], *p = x[f * 32 / 15 + 1];
-      float a = 0, b = 0;
-      for (int i = 0; i < 16; i++, p += 2) { a += t[i] * p[0]; b += t[i] * p[1]; }
-      out[made][0] = a; out[made][1] = b;
+      int k = f * 32 / 15 + 1;
+      out[made][0] = v_dot16(x[0] + k, TAPS[f]); out[made][1] = v_dot16(x[1] + k, TAPS[f]);
     }
-    memcpy(hist, x + 32, 16 * 8);
+    memcpy(hist[0], x[0] + 32, 32); memcpy(hist[1], x[1] + 32, 32);
   }
   return made;
 }
-void fft256(float (*x)[2]) {   // input already in bit-reversed order
-  for (int n = 1; n < 256; n <<= 1) {
-    int step = 128 / n;
-    for (int j = 0; j < n; j++) {
-      const float c = TW[j * step][0], s = TW[j * step][1];
-      for (float (*a)[2] = x + j; a < x + 256; a += 2 * n) {
-        float (*b)[2] = a + n;
-        float r = b[0][0] * c - b[0][1] * s, i = b[0][0] * s + b[0][1] * c;
-        b[0][0] = a[0][0] - r; b[0][1] = a[0][1] - i; a[0][0] += r; a[0][1] += i;
-      }
+void take(rx_t *r, const int16_t (*x)[2]) {
+  int top = 1;
+  int16_t (*a)[2] = r->ring + r->at;
+  for (int i = 0; i < 64; i++) {
+    int p = x[i][0], q = x[i][1];
+    a[i][0] = a[i + SAMP][0] = p; a[i][1] = a[i + SAMP][1] = q;
+    p = p < 0 ? -p : p; q = q < 0 ? -q : q;
+    if (p > top) top = p;
+    if (q > top) top = q;
+  }
+  r->peak[r->at >> 6] = top;
+  r->at = (r->at + 64) & (SAMP - 1);
+  r->tick++;
+}
+static inline int log16(uint32_t v) { v |= 1; int z = __builtin_clz(v); return (31 - z) * 16 + (v << z >> 27 & 15); }   // rough log2: 16 steps to a doubling
+// How loud every bin is over the last pip, against how loud it usually is. One FFT, padded with zeros, gives the spots and the half ways.
+void spectrum(rx_t *r) {
+  static int16_t x[512][2] ALIGNED;
+  int top = 1, up = 0;
+  for (int i = 0; i < 4; i++) if (r->peak[i] > top) top = r->peak[i];
+  while (top << (up + 1) < 16384) up++;
+  v_window(x, (const int16_t (*)[2])r->ring + r->at, 1 << up);
+  v_fft512(x, (const int16_t (*)[2])TW);
+  const int less = 32 * up - 1000;                   // a quieter sound was turned up first: take that back off
+  for (int h = 0; h < 2; h++) {
+    int16_t *m = r->usual[h];
+    uint8_t *l = r->loud[h];
+    const uint16_t *at = AT[h];
+    for (int i = 0; i < BINS; i++) {
+      const int16_t *o = x[at[i]];
+      int db = log16(o[0] * o[0] + o[1] * o[1]) - less;
+      if (r->tick < 8) m[i] = db << 4;
+      int d = db - (m[i] >> 4);
+      m[i] += d > 0 ? 1 : d < 0 ? -1 : 0;            // creeps towards the middle value
+      l[i] = d < -127 ? 1 : d > 127 ? 255 : d + 128;
     }
   }
 }
-// How loud every bin is over the last pip, against how loud it usually is. half: bins half way between the spots.
-void spectrum(rx_t *r, int half) {
-  static float x[256][2];
-  float (*in)[2] = r->ring + r->at;
-  if (half) for (int i = 0; i < SAMP; i++) {
-    float *o = x[REV[i]]; const float a = in[i][0], b = in[i][1], c = HALF[i][0], s = HALF[i][1];
-    o[0] = a * c - b * s; o[1] = a * s + b * c;
-  } else for (int i = 0; i < SAMP; i++) { float *o = x[REV[i]]; o[0] = in[i][0]; o[1] = in[i][1]; }
-  fft256(x);
-  for (int i = 0; i < BINS; i++) {
-    const float *o = x[(i - BINS / 2) & 255];
-    union { float f; int32_t i; } u = {o[0] * o[0] + o[1] * o[1] + 1e-9f};
-    int db = (u.i >> 19) - 1500;                     // a rough log2: 16 steps to a doubling. Only the order matters
-    int16_t *m = &r->usual[half][i];
-    if (r->tick < 8) *m = db << 4;
-    int d = db - (*m >> 4);
-    *m += d > 0 ? 1 : d < 0 ? -1 : 0;                // creeps towards the middle value
-    r->loud[half][i] = d < -127 ? 1 : d > 127 ? 255 : d + 128;
-  }
-}
-// Rank the 128 spots at this shift, and look up what each is worth. Ties count against.
-void rank_spots(rx_t *r, int shift) {
-  const uint8_t *l = r->loud[shift & 1] + 5 + (shift >> 1);
+// Rank n bins, and look up what each place is worth. Ties count against.
+static void rank_(const uint8_t *l, int n, uint16_t *out) {
   static uint16_t many[256];                         // always left at zero
   int top = 0, low = 255;
-  for (int i = 0; i < SPOTS; i++) { int v = l[i]; many[v]++; if (v > top) top = v; if (v < low) low = v; }
+  for (int i = 0; i < n; i++) { int v = l[i]; many[v]++; if (v > top) top = v; if (v < low) low = v; }
   const uint16_t *sc = SCORE;
   for (uint16_t *m = many + top, *e = many + low; m >= e; m--) { sc += *m; *m = *sc; }
-  for (int i = 0; i < SPOTS; i += 4) {
-    uint16_t *p = r->points + i;
-    p[0] = many[l[i]]; p[1] = many[l[i + 1]]; p[2] = many[l[i + 2]]; p[3] = many[l[i + 3]];
-  }
+  for (int i = 0; i < n; i += 4) { out[0] = many[l[i]]; out[1] = many[l[i + 1]]; out[2] = many[l[i + 2]]; out[3] = many[l[i + 3]]; out += 4; }
   for (int i = low; i <= top; i++) many[i] = 0;
 }
+// For reading: the exact 128 spots at one shift.
+void rank_spots(rx_t *r, int shift) { rank_(r->loud[shift & 1] + LANES / 2 + (shift >> 1), SPOTS, r->points); }
+// For listening: all the bins at once, for every shift. The spot is one of 128, but it's ranked against 144. That can only make its place
+// worse, never better, so luck is no likelier to pass the mark than with the exact ranking. It costs a little sensitivity.
+void rank_all(rx_t *r, int half) { rank_(r->loud[half], BINS, r->worth[half]); }
 
 // ---- listening ----------------------------------------------------------------------------------------------------
 void add_listen(rx_t *r, int step, int pip) {
-  for (int h = 0; h < SHIFTS; h++) {
-    rank_spots(r, h - SHIFTS / 2);
-    for (int s = 0; s < SLOTS; s++) {
-      uint16_t *a = r->acc[step][s][h];
-      const uint8_t *c = r->call[s];
-      const uint16_t *pt = r->points;
-      int from = pip & 63;                           // a listen-up that began j pips ago is at its j-th pip now
-      uint16_t *k_ = a + from;
-      for (int n = from + 1; n; n--) *k_-- += pt[*c++];
-      k_ = a + 63;
-      for (int n = 63 - from; n; n--) *k_-- += pt[*c++];
-      int k = (from + 1) & 63, total = a[k];         // this one has had all 64
-      a[k] = 0;
-      if (total >= MARK_LISTEN && total > r->best) { r->best = total; r->bslot = s; r->bshift = h - SHIFTS / 2; r->btick = r->tick; if (!r->wait) r->wait = 4; }
+  int from = pip & 63, k = (from + 1) & 63;
+  for (int s = 0; s < SLOTS; s++) {                  // a listen-up that began j pips ago is at its j-th pip now
+    v_add_rows(r->acc[step][s][from][0], r->call[s], r->worth[0], from + 1);
+    if (from < 63) v_add_rows(r->acc[step][s][63][0], r->call[s] + from + 1, r->worth[0], 63 - from);
+    uint16_t *a = r->acc[step][s][k][0];             // this one has had all 64
+    for (int i = 0; i < SHIFTS; i++) {
+      int total = a[i];
+      a[i] = 0;
+      if (total >= MARK_LISTEN && total > r->best) {
+        r->best = total; r->bslot = s; r->bshift = 2 * ((i & (LANES - 1)) - LANES / 2) + i / LANES; r->btick = r->tick;
+        if (!r->wait) r->wait = 4;
+      }
     }
   }
 }
@@ -223,14 +231,12 @@ void rx_init(rx_t *r, uint8_t *pats, const uint8_t *key, size_t n, const char *n
   }
 }
 
-void rx_quarter(rx_t *r, const float (*x)[2]) {
-  memcpy(r->ring + r->at, x, 64 * 8); memcpy(r->ring + r->at + SAMP, x, 64 * 8);
-  r->at = (r->at + 64) & (SAMP - 1);
-  r->tick++;
+void rx_quarter(rx_t *r, const int16_t (*x)[2]) {
+  take(r, x);
   if (!r->reading) {
-    if (r->coarse && r->tick & 1) return;
-    spectrum(r, 0); spectrum(r, 1);
+    spectrum(r);
     if (r->tick < 2000) return;                           // let "usual" settle after power-up
+    rank_all(r, 0); rank_all(r, 1);
     add_listen(r, r->tick & 3, r->tick >> 2);
     if (r->wait && !--r->wait) {                          // looked a little further for a better fit
       r->heard_listen++; r->reading = 1; r->pos = r->pip = 0;
@@ -239,8 +245,7 @@ void rx_quarter(rx_t *r, const float (*x)[2]) {
     return;
   }
   if ((r->tick - r->btick) & 3) return;
-  int half = r->bshift & 1;
-  spectrum(r, half);
+  spectrum(r);
   rank_spots(r, r->bshift);
   int n = r->pos ? NEXT : FIRST;
   add_bytes(r->sum, r->pats + r->pip * FIRST, r->points, n);

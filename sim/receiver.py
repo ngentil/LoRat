@@ -24,7 +24,7 @@ FIRST = 10240
 
 def build():
     out = Path(tempfile.mkdtemp()) / "rx.so"
-    subprocess.run(["gcc", "-O3", "-shared", "-fPIC", "-I", ROOT / "receiver", "-o", out, ROOT / "receiver/rx.c", ROOT / "receiver/pc.c", "-lm"], check=True)
+    subprocess.run(["gcc", "-O3", "-shared", "-fPIC", "-I", ROOT / "receiver", "-o", out, ROOT / "receiver/rx.c", ROOT / "receiver/plain.c", ROOT / "receiver/pc.c", "-lm"], check=True)
     lib = C.CDLL(str(out))
     lib.pc_new.restype = C.c_void_p
     lib.pc_new.argtypes = [C.c_char_p, C.c_int, C.c_char_p, C.c_uint32]
@@ -54,10 +54,8 @@ def sound(spots, db, rng, hz=0.0, before=0.0, total=None):
     return np.stack([x.real, x.imag], 1)
 
 
-def hear(lib, x, coarse=False):
+def hear(lib, x):
     rx = lib.pc_new(KEY, len(KEY), NAMES, SLOT)
-    if coarse:
-        lib.pc_coarse(C.c_void_p(rx))
     y = np.clip(np.round(x * 300), -32768, 32767).astype(np.int16)
     y = np.ascontiguousarray(y[:len(y) // 32 * 32])
     lib.pc_feed(rx, y.ctypes.data, len(y))
@@ -69,14 +67,14 @@ def hear(lib, x, coarse=False):
 
 def main():
     lib, rng = build(), np.random.default_rng(7)
-    r = {"what": "whole messages through the C receiver, unknown start and crystal error up to 2 kHz", "messages": {}}
+    r = {"what": "whole messages through the C receiver, unknown start and crystal error up to 3.3 kHz", "messages": {}}
     for name, size in (("command (1 byte)", 1), ("6 bytes", 6)):
         for db in (3.0, 3.5, 4.0, 4.5, 5.0, 6.0):
             n, got = 200, dict.fromkeys(("right", "wrong", "listen_up"), 0)
             for _ in range(n):
                 data = bytes(rng.integers(0, 256, size).tolist())
                 num, att = int(rng.integers(4)), int(rng.integers(5))
-                x = sound(message(data, num, att), db, rng, rng.uniform(-2000, 2000), 1.2 + rng.uniform(0, .01), 1.25 + .14 * (size + 1))
+                x = sound(message(data, num, att), db, rng, rng.uniform(-3300, 3300), 1.2 + rng.uniform(0, .01), 1.25 + .14 * (size + 1))
                 msg, info = hear(lib, x)
                 got["listen_up"] += info["listen_ups"] > 0
                 got["right"] += msg == data and (info["number"], info["try"]) == (num, att)
@@ -84,11 +82,10 @@ def main():
             r["messages"][f"{name}, {db:g} dB"] = {"sent": n, **got}
             print(name, db, got, flush=True)
     r["listen_ups_heard_of_400"] = {}
-    for name, coarse in (("4 start times a pip", False), ("2 start times a pip", True)):
-        for db in (1.5, 2.0, 2.5, 3.0, 3.5, 4.0):
-            got = sum(hear(lib, sound(message(b"\x01"), db, rng, rng.uniform(-2000, 2000), 1.2 + rng.uniform(0, .01), 1.53), coarse)[1]["listen_ups"] > 0 for _ in range(400))
-            r["listen_ups_heard_of_400"][f"{name}, {db:g} dB"] = got
-            print(name, db, got, flush=True)
+    for db in (1.5, 2.0, 2.5, 3.0, 3.5, 4.0):
+        got = sum(hear(lib, sound(message(b"\x01"), db, rng, rng.uniform(-3300, 3300), 1.2 + rng.uniform(0, .01), 1.53))[1]["listen_ups"] > 0 for _ in range(400))
+        r["listen_ups_heard_of_400"][f"{db:g} dB"] = got
+        print("listen up", db, got, flush=True)
     rng, silent = np.random.default_rng(8), 0
     for _ in range(300):
         silent += hear(lib, sound(np.zeros(0, int), 0, rng, total=10))[1]["listen_ups"]

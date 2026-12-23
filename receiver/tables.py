@@ -11,5 +11,5 @@ marks = json.loads((HERE.parent / "results/protocol.json").read_text())["pass_ma
 #define MARK_LISTEN {marks['listen up']}
 #define MARK_FIRST {marks['first byte']}
 #define MARK_NEXT {marks['next byte']}
-static const uint16_t SCORE[129] = {{0, {', '.join(map(str, SCORE))}}};   // [n]: what being the n-th loudest is worth
+static const uint16_t SCORE[{129 + 16}] = {{0, {', '.join(map(str, SCORE))}}};   // [n]: what being the n-th loudest is worth. Past 128, nothing
 """)
