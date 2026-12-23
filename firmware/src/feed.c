@@ -13,15 +13,21 @@ dsp_config stream_cfg = {.r2 = 4, .format = 0, .shift = 4};   // 250 kHz, 16-bit
 volatile uint32_t stream_slips, stream_abort;
 feed_t feed;
 air_t *feed_air;
-static int16_t ring_[FEED_RING][2] __attribute__((aligned(16)));
-static int16_t staging[2][STAGING][2] __attribute__((aligned(16)));
+volatile uint32_t feed_want_stop;
+volatile uint32_t dsp_scalar_only;   // 0: the decimator uses the vector unit (esp32-sdr-trx's check lives in its stream.c)
+static uint64_t run_base_raw; static int need_gap;
+void __attribute__((weak)) feed_check(void) {}
+#define DRAM1 __attribute__((section(".dram1_bss"), aligned(16)))
+static int16_t ring_[FEED_RING][2] DRAM1;
+static int16_t staging[2][STAGING][2] DRAM1;
 
 void stream_begin(void) {
   feed.head = feed.tail = 0; feed.commit_seq = 0;
   stream_abort = 0; stream_slips = 0;
   memory_barrier();
 }
-void feed_begin(uint64_t base_raw) { feed.run_base_raw = base_raw; }
+// capture_run calls this the moment the radio starts writing: the first sample of the run is at this tick.
+void feed_begin(uint64_t ticks) { run_base_raw = ticks / 64u; feed.run_base_raw = run_base_raw; need_gap = 1; }
 
 static inline __attribute__((always_inline)) void unit_body(const unsigned core1, uint32_t sequence, const uint32_t *cur,
                                                             const uint32_t *prev, unsigned first, unsigned count, uint32_t start) {
@@ -55,8 +61,13 @@ uint32_t feed_quarter_cost(void) { return feed.quarter_cycles_max ? feed.quarter
 // Core 0, between its capture duties. Takes up to one quarter pip (137 samples) at a time, and only when that fits.
 void stream_poll(unsigned pairs_left) {
   uint32_t t0 = cpu_cycles();
+  feed_check();
   if (feed_want_stop) capture_stop_wanted = 1;
   air_t *a = feed_air;
+  if (a && need_gap) {   // the radio wasn't listening between the last run and this one
+    need_gap = 0;
+    if ((int64_t)(run_base_raw - a->ch.raw) > 0) chain_gap(&a->ch, run_base_raw - a->ch.raw);
+  }
   uint32_t avail = feed.head - feed.tail;
   if (!a || !avail) { feed.wait_cycles0 += 40; return; }
   if (pairs_left * CYCLES_PER_PAIR < feed_quarter_cost() + 2000) { feed.skipped_polls++; return; }

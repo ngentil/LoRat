@@ -25,17 +25,7 @@ unsigned radio_set(unsigned op, uint32_t value, uint32_t *effective);
 /* Settings in effect, indexed by ESP_STAT_LO_HZ..ESP_STAT_SDM_WORD; 0 otherwise. */
 uint32_t radio_stat(unsigned index);
 
-#ifdef ESPDR_TX
-/*
- * Transmitter (TX=1 builds only, protocol/transmit.h). radio_tx_set() takes the parameter ops, radio_tx_begin() prepares the PLL with
- * the receiver released, radio_tx_run() keys the carrier and plays the stream until it ends and returns the summary for the final
- * response; the receiver is set up again before it returns.
- */
-unsigned radio_tx_set(unsigned op, uint32_t arg);
-unsigned radio_tx_begin(uint32_t *word);
-uint32_t radio_tx_temp(unsigned range); /* TX_OP_TEMP */
-uint32_t radio_tx_run(void);
-#endif
+/* LoRat: the transmitter is in lorat_radio.h. */
 
 /* The dump engine's control word for the selected sample rate (not running),
  * and the pairs it writes per 16 MHz system timer tick. */

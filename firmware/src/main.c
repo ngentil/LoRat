@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// LoRat firmware: the S3 catches samples on both cores (esp32-sdr-trx's capture, sdr/), the receiver runs on them as they
+// come (feed.c), and in between core 0 does everything else: the console, inputs and outputs, the protocol and sending.
+// No RTOS, no heap, no interrupts.
+#include <string.h>
+
+#include "board.h"
+#include "capture.h"
+#include "chip.h"
+#include "control.h"
+#include "feed.h"
+#include "hw.h"
+#include "lorat_board.h"
+#include "lorat_radio.h"
+#include "platform.h"
+#include "radio.h"
+#include "selftest.h"
+#include "stream.h"
+#include "esp_rom_sys.h"
+#include "hal/cpu_utility_ll.h"
+
+#define CYCLES_PER_RAW 960u                  // 240 MHz / 250 kHz
+#define STOP_EVERY_RAW (RAW_HZ / 20)         // the radio's run stops every 50 ms for the rest of the board
+#define TABLE_GAP_RAW (RAW_HZ / 10)          // a group of first-byte patterns at most every 100 ms
+
+static bool radio_ok, psram_ok, sha_hw;
+static uint32_t run_fails, runs, late_sends;
+static uint64_t run_started_raw;
+
+// ---- hw.h -------------------------------------------------------------------------------------------------------------
+uint32_t hw_ms(void) { return (uint32_t)(timer_ticks() / 16000u); }
+uint64_t hw_raw(void) { return timer_ticks() / 64u; }
+uint32_t hw_random(void) { return REG(0x6003507Cu); }   // RNG_DATA_REG: random while the radio is on
+void hw_mac(uint8_t mac[6]) { read_mac(mac); }
+static int from_uart0;    // the command being answered came in on UART0, not USB
+void hw_serial_write(const char *s, int n) { if (from_uart0) uart0_write(s, n); else serial_write(s, (size_t)n); }
+void hw_restart(void) {
+  delay_us(100000);              // the answer gets out first
+  cpu_utility_ll_stall_cpu(1);   // as ESP-IDF's restart does: core 1 stopped first
+  esp_rom_software_reset_system();
+  for (;;) {}
+}
+int hw_radio_ok(void) { return radio_ok; }
+int hw_psram_ok(void) { return psram_ok; }
+int hw_set_channel(uint32_t want_hz, uint32_t *fc_hz) {
+  if (!lorat_plan(want_hz, fc_hz)) return 0;
+  uint32_t eff;
+  return radio_set(ESP_SET_LO, lorat_rx_lo(), &eff) == CTL_OK;
+}
+int hw_tone(int spot, int dbm, uint32_t ms) { return lorat_tone(spot, dbm, ms); }
+int hw_temp_x10(void) { return lorat_temp_x10(); }
+void hw_stats(hw_stats_t *s) {
+  memset(s, 0, sizeof *s);
+  uint32_t busy = feed.busy_cycles0, wait = feed.wait_cycles0;
+  s->core0_busy_pct = busy + wait ? (uint32_t)((uint64_t)busy * 100 / (busy + wait)) : 0;
+  s->quarter_us_max = feed.quarter_cycles_max / 240;
+  s->quarter_us_avg = feed.quarters ? feed.quarter_cycles_sum / feed.quarters / 240 : 0;
+  s->lost_samples = feed.lost;
+  s->slips = stream_slips;
+  s->runs = runs; s->run_fails = run_fails;
+  lorat_turnround(&s->prep_us, &s->restore_us, &s->prep_max_us, &s->restore_max_us);
+  s->late_sends = late_sends; s->sha_hw = sha_hw; s->psram_kb = psram_bytes / 1024;
+  s->core1_busy_pct = capture_stat(ESP_STAT_SERVICE_MAX1);   // longest service time of core 1's lane, in its own units
+}
+int hw_selftest(char *why, int cap, void *scratch, int scratch_len) {
+  if (!selftest_vectors(why, cap, scratch, scratch_len)) return 0;
+  if (!psram_ok) { strncpy(why, "patterns match the vectors, but there's no PSRAM", cap); return 0; }
+  if (!radio_ok) { strncpy(why, "patterns match the vectors, but the radio didn't start", cap); return 0; }
+  strncpy(why, sha_hw ? "patterns match the vectors (SHA unit)" : "patterns match the vectors (plain C: the SHA unit didn't match)", cap);
+  return 1;
+}
+
+// ---- the main loop --------------------------------------------------------------------------------------------------
+static uint64_t next_stop_raw, next_table_raw;
+static uint32_t prep_guess_raw = RAW_HZ / 30;    // until it's measured: 33 ms to get the transmitter ready
+
+// Core 0, inside the radio's run (stream_poll): when to stop it for the rest of the board.
+void feed_check(void) {
+  air_t *a = feed_air;
+  uint64_t now = hw_raw();
+  if (serial_rx_pending() || (REG(0x6000001Cu) & 0x3FF)) feed_want_stop = 1;   // a byte from the app, on USB or UART0
+  if ((int64_t)(now - next_stop_raw) >= 0 && (!a || (!a->ch.rx.reading && !a->expecting))) feed_want_stop = 1;
+  if (a && a->tx_due && (int64_t)(now + prep_guess_raw + RAW_HZ / 200 - a->tx_at) >= 0) feed_want_stop = 1;
+}
+
+static void send_due(air_t *a) {
+  uint64_t now = hw_raw();
+  if ((int64_t)(a->tx_at - now) > (int64_t)(prep_guess_raw + RAW_HZ / 100)) return;   // not yet: listen meanwhile
+  uint32_t c_now = cpu_cycles();
+  uint64_t start_raw = (int64_t)(a->tx_at - now) > 0 ? a->tx_at : now + prep_guess_raw;
+  uint32_t start_cycle = c_now + (uint32_t)(start_raw - now) * CYCLES_PER_RAW;
+  uint32_t end_cycle = 0;
+  int r = lorat_send((const uint8_t (*)[64])a->out.spots, a->out.nsym, lorat_tx_dbm(), start_cycle, &end_cycle);
+  if (r == 1) late_sends++;
+  uint32_t prep_us, back_us, prep_max, back_max;
+  lorat_turnround(&prep_us, &back_us, &prep_max, &back_max);
+  prep_guess_raw = (prep_max + 3000) / 4;     // the slowest it has been, and 3 ms more, in raw samples
+  uint64_t end_raw = r >= 0 ? now + (uint64_t)(end_cycle - c_now) / CYCLES_PER_RAW : hw_raw();
+  air_sent(a, start_raw, end_raw);   // deaf while sending and turning round: the gap is added when listening starts again
+}
+
+extern uint32_t _bss2_start, _bss2_end;
+extern void (*__init_array_start[])(void), (*__init_array_end[])(void);
+void app_main(void) {
+  for (uint32_t *p = &_bss2_start; p < &_bss2_end; p++) *p = 0;
+  for (void (**f)(void) = __init_array_start; f < __init_array_end; f++) (*f)();   // C++ objects (Ratcomms' router)
+  platform_init();
+  hw_led(0, 0, 0);
+  esp_rom_printf("LoRat %s starting\n", LORAT_VERSION);
+  start_core1();
+#ifdef LORAT_NO_RADIO
+  uint8_t *ps = 0;   // the emulator's build: QEMU has no octal PSRAM either
+#else
+  uint8_t *ps = psram_start();
+#endif
+  esp_rom_printf("psram %d\n", ps != 0);
+  psram_ok = ps != 0;
+  sha_hw = sha_unit_start();
+  esp_rom_printf("sha unit %d\n", sha_hw);
+#ifdef LORAT_NO_RADIO
+  radio_ok = 0;   // the emulator's build: QEMU has no radio
+#else
+  radio_ok = radio_init() == ESP_RADIO_OK;
+#endif
+  uint32_t eff;
+  if (radio_ok) radio_ok = radio_set(ESP_SET_RATE, ESP_RATE_16M, &eff) == CTL_OK && radio_set(ESP_SET_WIDTH, 20, &eff) == CTL_OK;
+  rx_mem_t mem = {{0}, 0, 0, 0};
+  if (psram_ok) {
+    // PSRAM: three first-byte tables, the next-byte and "lost" tables, the scores, and the ROM's data during a run
+    for (int t = 0; t < SLOTS; t++) mem.tab[t] = ps + (uint32_t)t * PIPS * FIRST;
+    mem.next = ps + SLOTS * PIPS * FIRST;
+    mem.lost = mem.next + PIPS * NEXT;
+    mem.sum = (uint16_t *)(mem.lost + PIPS * LOSTN);
+    capture_rom_save = (uint32_t *)(mem.sum + FIRST);
+  }
+  // a line on the chip's first serial port, for the bench (the app talks over USB)
+  static char why[96];
+  int vec = selftest_vectors(why, sizeof why, (void *)CAPTURE_BANK_BASE, 0x10000);   // bank 0: free until the first run
+  esp_rom_printf("LoRat %s: psram %d, sha unit %d, radio %d, vectors %s\n", LORAT_VERSION, psram_ok, sha_hw, radio_ok, vec ? "pass" : why);
+  lorat_init(psram_ok ? &mem : 0);
+  next_stop_raw = hw_raw();
+  for (;;) {
+    air_t *a = lorat_air();
+    // the radio's run: samples go to the receiver until something else needs core 0
+    if (a && radio_ok) {
+      feed_air = a;
+      feed_want_stop = 0;
+      next_stop_raw = hw_raw() + STOP_EVERY_RAW;
+      run_started_raw = hw_raw();
+      runs++;
+      if (capture_run(0) != 0) run_fails++;
+      feed_air = 0;
+    }
+    // the console
+    int c;
+    while ((c = serial_read()) >= 0) { from_uart0 = 0; lorat_serial_byte(c); }
+    while ((c = uart0_read()) >= 0) { from_uart0 = 1; lorat_serial_byte(c); }
+    // the board, then the protocol and the radio
+    lorat_loop();
+    a = lorat_air();
+    if (!a) continue;
+    uint64_t now = hw_raw();
+    int budget = 0;
+    if (!a->ch.rx.reading && !a->expecting && !a->tx_due && (int64_t)(now - next_table_raw) >= 0) { budget = 1; next_table_raw = now + TABLE_GAP_RAW; }
+    if (air_poll(a, now, budget) || a->tx_due) send_due(a);
+    // the time the radio wasn't listening is added at the start of the next run (feed_begin)
+  }
+}

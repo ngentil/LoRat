@@ -1,3 +1,11 @@
-__pycache__/
 *.pyc
 .pytest_cache/
+__pycache__/
+firmware/build-qemu/
+firmware/build/
+firmware/pc/*.o
+firmware/pc/console_test
+firmware/pc/t_*
+firmware/pc/test_json
+firmware/pc/test_vectors
+firmware/pc/twoboards

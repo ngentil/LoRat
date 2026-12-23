@@ -1,0 +1,101 @@
+/*
+ * LoRat's memory map (from esp32-sdr-trx's memory.ld, changed for LoRat). Loaded from flash by ESP-IDF's bootloader.
+ *
+ *   flash, through the caches       0x42000020 code that isn't time-critical, 0x3C100020 its constants
+ *   PSRAM, through the data cache   0x3C800000 first-byte patterns (mapped by chip.c, not loaded)
+ *   exception vectors, core 1 code  0x40378000  core 1's own instruction bank (8 KB of it)
+ *   stacks, console, sample feed    0x3FC8A000  the rest of that bank (24 KB)
+ *   core 0 code                     0x40380000  core 0's own instruction bank (28 KB of it)
+ *   data and the receiver           0x3FC97000  (100 KB: the rest of that bank, and the next)
+ *   settings, rules, scratch        0x3FCF0000  (32 KB, below the data cache)
+ *   capture banks 0..3              0x3FCB0000..0x3FCEFFFF (the ADC writer; bank 3 holds the ROM's own data, see libc.c)
+ */
+ENTRY(core0_start)
+
+MEMORY {
+    irom    (RX)  : ORIGIN = 0x42000020, LENGTH = 0xFFFE0
+    drom    (R)   : ORIGIN = 0x3C100020, LENGTH = 0xFFFE0
+    vectors (RX)  : ORIGIN = 0x40378000, LENGTH = 0x800
+    core1   (RX)  : ORIGIN = 0x40378800, LENGTH = 0x1800
+    dram1   (RW)  : ORIGIN = 0x3FC8A000, LENGTH = 0x6000
+    core0   (RX)  : ORIGIN = 0x40380000, LENGTH = 0x7000
+    data    (RW)  : ORIGIN = 0x3FC97000, LENGTH = 0x19000
+    sram2   (RW)  : ORIGIN = 0x3FCF0000, LENGTH = 0x8000
+    capture (RW)  : ORIGIN = 0x3FCB0000, LENGTH = 0x40000
+}
+
+
+SECTIONS {
+    .flash.rodata : ALIGN(16) {
+        KEEP(*(.rodata.app_desc))
+        *lorat.o(.rodata .rodata.*) *router.o(.rodata .rodata.*) *missing.o(.rodata .rodata.*) *json.o(.rodata .rodata.*)
+        *selftest.o(.rodata .rodata.*) *main.o(.rodata .rodata.*) *proto.o(.rodata .rodata.*) *radio.o(.rodata .rodata.*) *libphy.a:*(.rodata .rodata.*)
+        *phy_init_data.o(.rodata .rodata.*) *esp_psram_impl_octal.o(.rodata .rodata.*)
+    } > drom
+
+    .flash.text : ALIGN(16) {
+        *lorat.o(.literal .literal.* .text .text.*) *router.o(.literal .literal.* .text .text.*)
+        *missing.o(.literal .literal.* .text .text.*) *json.o(.literal .literal.* .text .text.*)
+        *selftest.o(.literal .literal.* .text .text.*) *main.o(.literal .literal.* .text .text.*)
+        *proto.o(.literal .literal.* .text .text.*) *radio.o(.literal .literal.* .text .text.*) *libphy.a:*(.literal .literal.* .text .text.*)
+        *phy_init_data.o(.literal .literal.* .text .text.*) *rtc_*.o(.literal .literal.* .text .text.*)
+        *log_timestamp.o(.literal .literal.* .text .text.*) *esp_psram_impl_octal.o(.literal .literal.* .text .text.*)
+    } > irom
+
+    .vectors : ALIGN(1024) { KEEP(*(.vectors)) } > vectors
+
+    .text : ALIGN(16) {
+        *(.literal .text .literal.* .text.*)
+        *(.iram1 .iram1.*)
+    } > core0
+
+    .core1_text : ALIGN(16) { *(.core1_text .core1_text.*) } > core1
+
+    .data : ALIGN(16) {
+        __init_array_start = .;
+        KEEP(*(SORT(.init_array.*))) KEEP(*(.init_array))
+        __init_array_end = .;
+        *(.rodata .rodata.* .data .data.* .sdata .sdata.*)
+        *(.dram1 .dram1.*)
+    } > data
+
+    /* the receiver: its own 32 KB below the data cache, and the rest of it beside the other .bss */
+    .bss (NOLOAD) : ALIGN(16) {
+        _bss_start = .;
+        *(.bss .bss.* COMMON .sbss .sbss.*)
+        . = ALIGN(16);
+        _bss_end = .;
+    } > data
+
+    .bss2 (NOLOAD) : ALIGN(16) {
+        _bss2_start = .;
+        *(.bss2 .bss2.*)
+        . = ALIGN(16);
+        _bss2_end = .;
+    } > sram2
+
+    .dram1_bss (NOLOAD) : ALIGN(16) { *(.dram1_bss .dram1_bss.*) } > dram1
+
+    .stacks (NOLOAD) : ALIGN(16) {
+        . += 0x1800;
+        core0_stack_top = .;
+        . += 0x600;
+        core1_stack_top = .;
+    } > dram1
+
+    .capture (NOLOAD) : { . += 0x40000; } > capture
+
+    .debug_info 0 : { *(.debug_info) }
+    .debug_abbrev 0 : { *(.debug_abbrev) }
+    .debug_aranges 0 : { *(.debug_aranges) }
+    .debug_frame 0 : { *(.debug_frame) }
+    .debug_line 0 : { *(.debug_line) }
+    .debug_line_str 0 : { *(.debug_line_str) }
+    .debug_str 0 : { *(.debug_str) }
+    .debug_loc 0 : { *(.debug_loc) }
+    .debug_loclists 0 : { *(.debug_loclists) }
+    .debug_ranges 0 : { *(.debug_ranges) }
+    .debug_rnglists 0 : { *(.debug_rnglists) }
+
+    /DISCARD/ : { *(.comment .note.GNU-stack .eh_frame .eh_frame_hdr .gcc_except_table .xtensa.info .xt.lit .xt.prop .xt.prop.* .xt.lit.* .fini_array .fini_array.*) }
+}

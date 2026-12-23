@@ -75,8 +75,8 @@ static void radio(int who, int16_t (*iq)[2]) {
         }
         continue;
       }
-      // the tone, as the other radio hears it: 62.5 kHz above its LO plus the spot, then mirrored (LO minus RF)
-      double f = 62500 + (t->spots[sym][pip % PIPS] - 64) * SPOT_HZ + B[who].xtal, ph = 2 * M_PI * f * ts + pip * 2.1;
+      // the tone, as the other radio hears it: 62.5 kHz above its LO plus the spot, moved by the two crystals, then mirrored
+      double f = 62500 + (t->spots[sym][pip % PIPS] - 64) * SPOT_HZ + B[who].xtal - B[t->from].xtal, ph = 2 * M_PI * f * ts + pip * 2.1;
       re[i] += t->amp * cos(ph); im[i] -= t->amp * sin(ph);
     }
   }
@@ -106,7 +106,7 @@ static void boot(int who, const char *name, const char *other, int tx) {
   b->name = name;
   if (!b->mem.next) {
     for (int t = 0; t < SLOTS; t++) b->mem.tab[t] = malloc(PIPS * FIRST);
-    b->mem.next = malloc(PIPS * NEXT); b->mem.lost = malloc(PIPS * LOSTN);
+    b->mem.next = malloc(PIPS * NEXT); b->mem.lost = malloc(PIPS * LOSTN); b->mem.sum = malloc(FIRST * 2);
   }
   int32_t xtal = b->p.peer[0].xtal_hz; int has = b->p.peer[0].has_xtal;   // kept in the board's settings
   proto_init(&b->p, name, tx, 60, act, rand32);
@@ -153,6 +153,12 @@ static void start(double xtal) {
   // the phone set the TX's clock; the RX gets the time from the TX after "lost"
   proto_set_time(&B[0].p, raw_ms(now), 1767225600000ull);
   run_for(12);                           // the receivers settle, then "lost" and the time check go through
+  // A board that has never heard the other reads answers at a different shift each try, until one fits: up to two minutes
+  // ...and stays up for 10 seconds, so the "lost" tries still in flight have died down
+  for (int i = 0, up = 0; i < 180 && up < 10; i++) {
+    run_for(1);
+    up = B[0].p.peer[0].has_sess && B[1].p.peer[0].has_sess && B[1].p.has_clock ? up + 1 : 0;
+  }
 }
 
 // ---- tests ----------------------------------------------------------------------------------------------------------
@@ -162,7 +168,7 @@ static int messages(int n, double db) {
   static const char *kinds[] = {"command", "input", "temperature", "text", "raw 16", "yours", "ping", "signal", "status", "time", "dummy"};
   int bad = 0;
   db_now = 10;
-  start(-1700);
+  start(getenv("TB_XTAL") ? atof(getenv("TB_XTAL")) : -1700);
   if (!sessions_up()) {
     for (int w = 0; w < 2; w++) {
       air_t *a = &B[w].a; rx_t *r = &a->ch.rx;
@@ -170,9 +176,11 @@ static int messages(int n, double db) {
              B[w].p.has_clock, B[w].p.peer[0].has_sess, a->sent_msgs, a->sent_answers, r->heard_listen, r->heard_lost, r->weak, r->notable,
              a->answers_read, a->answers_missed, r->tick, r->tabslot[0], r->tabslot[1], r->tabslot[2], r->lost_ready, B[w].p.busy, B[w].p.lost_msg);
     }
+    for (int w = 0; w < 2; w++) { air_t *a = &B[w].a; rx_t *r = &a->ch.rx; printf("board %d: expecting %d reading %d known %d btick %d tick %d tx_due %d waiting %d due_ms %u now_ms %u attempt %d restart_at %llu raw %llu\n", w, a->expecting, r->reading, r->known, r->btick, r->tick, a->tx_due, B[w].p.waiting, B[w].p.due_ms, raw_ms(now), B[w].p.attempt, (unsigned long long)a->ch.restart_at, (unsigned long long)a->ch.raw); }
     printf("sessions never started\n"); return 1;
   }
   db_now = db;
+  if (getenv("TB_DEBUG")) for (int w = 0; w < 2; w++) fprintf(stderr, "board %d xtal %d has %d bshift %d guess %u\n", w, B[w].p.peer[0].xtal_hz, B[w].p.peer[0].has_xtal, B[w].a.ch.rx.bshift, B[w].a.guess);
   int id = 0;
   printf("{\"db\": %.1f, \"per_kind\": %d, \"kinds\": {", db, n);
   for (int k = 0; k < 11; k++) {
@@ -200,7 +208,10 @@ static int messages(int n, double db) {
         int a0 = B[0].p.done.ans[0];
         int want = (k == 0 || k == 1) ? ANS_REFUSED : ANS_DONE;
         if (a0 != want) wrongans++;
-      } else none++;
+      } else {
+        none++;
+        if (getenv("TB_DEBUG")) for (int w = 0; w < 2; w++) { air_t *a = &B[w].a; fprintf(stderr, "  miss k%d i%d board %d heard %d weak %d read %u missed %u acted %u sess %d xtal %d\n", k, i, w, a->ch.rx.heard_listen, a->ch.rx.weak, a->answers_read, a->answers_missed, B[w].p.acted, B[w].p.peer[0].has_sess, B[w].p.peer[0].xtal_hz); }
+      }
       run_for(0.1 + uni() * 0.4);
     }
     printf("%s\"%s\": {\"answered\": %d, \"first_try\": %d, \"no_answer\": %d, \"wrong_answer\": %d}", k ? ", " : "", kinds[k], answered, first, none, wrongans);

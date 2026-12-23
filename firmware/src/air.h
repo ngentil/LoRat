@@ -50,6 +50,8 @@ typedef struct {
   // counts for the board's stats
   uint32_t heard_listen, heard_lost, weak, no_table, answers_read, answers_missed, sent_msgs, sent_answers;
   uint64_t last_end;                    // raw time the last thing we sent ended
+  uint32_t guess;                       // answers from a board whose crystal isn't known yet: which shift to try next
+  uint32_t miss_run;                    // answers missed in a row
 } air_t;
 
 void air_init(air_t *a, proto_t *p, const rx_mem_t *mem);

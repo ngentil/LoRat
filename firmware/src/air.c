@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // See air.h. The receiver (receiver/rx.c) is used as it is; this only feeds it and keeps time.
 #include "air.h"
+#ifdef AIR_DEBUG
+#include <stdio.h>
+#endif
 #include <string.h>
 
 // ---- the sound path -------------------------------------------------------------------------------------------------
@@ -132,10 +135,16 @@ static void quarter(void *ctx) {
   if (r->done) {
     int n = r->done;
     r->done = 0;
+#ifdef AIR_DEBUG
+    fprintf(stderr, "%s done n %d answer %d bshift %d bslot %u rslot %u num %d try %d\n", a->p->me, n, r->answer, r->bshift, r->bslot, r->rslot, r->number, r->attempt);
+#endif
     uint64_t now = a->ch.raw;
     if (r->answer) {
       a->expecting = 0;
       a->answers_read++;
+      peer_t *q = &a->p->peer[a->out.peer];
+      if (!q->has_xtal) { q->xtal_hz = r->bshift * HALF_SPOT_MHZ / 1000; q->has_xtal = 1; a->guess = 0; }   // the shift that worked
+      a->miss_run = 0;
       proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 1, raw_ms(now), raw_ms(now), snr2_of(r), dbm_of(r), &a->out);
       return;
     }
@@ -159,6 +168,9 @@ static void quarter(void *ctx) {
   if (a->expecting && !r->reading) {       // the answer wasn't clear enough, or didn't come
     a->expecting = 0;
     a->answers_missed++;
+    // Five in a row: the crystal may have drifted, so start looking round the last shift that worked (above)
+    peer_t *q = &a->p->peer[a->out.peer];
+    if (++a->miss_run >= PROTO_TRIES && q->has_xtal) { q->has_xtal = 0; a->guess = 1; }
     proto_no_answer(a->p, raw_ms(a->ch.raw));
   }
 }
@@ -199,9 +211,21 @@ void air_sent(air_t *a, uint64_t start_raw, uint64_t end_raw) {
   uint64_t at = end_raw + (uint64_t)a->p->gap_ms * (RAW_HZ / 1000);
   chain_restart_at(&a->ch, at - (8 * QUARTER_RAW_NUM + QUARTER_RAW_DEN / 2) / QUARTER_RAW_DEN);
   peer_t *q = &a->p->peer[a->out.peer];
-  int shift = q->has_xtal ? (int)((q->xtal_hz * 1000 + (q->xtal_hz < 0 ? -HALF_SPOT_MHZ : HALF_SPOT_MHZ) / 2) / HALF_SPOT_MHZ) : a->ch.rx.bshift;
+  int known = (int)((q->xtal_hz * 1000 + (q->xtal_hz < 0 ? -HALF_SPOT_MHZ : HALF_SPOT_MHZ) / 2) / HALF_SPOT_MHZ);
+  int shift = known;
+  if (!q->has_xtal) {
+    // Its crystal isn't known yet, or answers stopped coming at the shift that used to work (an answer has no listen-up to
+    // find it by). Each try reads the answer one shift further out from the last known one: +0, +1, -1, +2, -2 ...
+    uint32_t g = a->guess++ % 32;
+    shift = known + (int)((g + 1) / 2) * (g & 1 ? 1 : -1);
+    while (shift > LANES - 1) shift -= 2 * LANES;
+    while (shift < -LANES) shift += 2 * LANES;
+  }
   if (shift < -LANES) shift = -LANES;
   if (shift > LANES - 1) shift = LANES - 1;
+#ifdef AIR_DEBUG
+  fprintf(stderr, "%s expects answer at shift %d (has_xtal %d xtal %d guess %u miss_run %u)\n", a->p->me, shift, q->has_xtal, q->xtal_hz, a->guess, a->miss_run);
+#endif
   rx_expect(&a->ch.rx, a->ch.rx.tick + 8, shift, a->out.slot, a->out.number, a->out.attempt, a->out.msg, a->out.len);
   a->expecting = 1;
 }

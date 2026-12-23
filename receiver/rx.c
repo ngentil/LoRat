@@ -273,7 +273,7 @@ void rx_expect(rx_t *r, int tick, int shift, uint32_t slot, int number, int atte
   strcpy(r->kind, "answer");
   r->known = 1; r->number = number; r->attempt = attempt; r->rslot = slot; r->bslot = 1;
   r->pos = r->pip = r->done = 0; r->btick = tick; r->bshift = shift;
-  memset(r->sum, 0, sizeof r->sum);
+  memset(r->mem.sum, 0, FIRST * sizeof *r->mem.sum);
   rx_next(r);
   r->reading = 1;
 }
@@ -293,7 +293,7 @@ void rx_quarter(rx_t *r, const int16_t (*x)[2]) {
       if (t == LOST) r->heard_lost++; else r->heard_listen++;
       r->rslot = t == LOST ? 0 : r->slot + r->bslot - 1;
       r->reading = 1; r->pos = r->pip = 0;
-      memset(r->sum, 0, sizeof r->sum);
+      memset(r->mem.sum, 0, FIRST * sizeof *r->mem.sum);
     }
     return;
   }
@@ -306,11 +306,11 @@ void rx_quarter(rx_t *r, const int16_t (*x)[2]) {
   const uint8_t *table = later ? r->mem.next : lost ? r->mem.lost : 0;
   if (!table) for (int i = 0; i < SLOTS; i++) if (r->tabslot[i] == r->rslot) table = r->mem.tab[i];
   if (!table) { r->notable++; stop_reading(r); return; }   // the table was replaced while reading
-  add_bytes(r->sum, table + r->pip * stride, r->points, n);
+  add_bytes(r->mem.sum, table + r->pip * stride, r->points, n);
   if (++r->pip < PIPS) return;
-  int b = pick(r->sum, n);
-  r->last_score = r->sum[b];
-  if (r->sum[b] < (later ? MARK_NEXT : MARK_FIRST)) { r->weak++; stop_reading(r); }
+  int b = pick(r->mem.sum, n);
+  r->last_score = r->mem.sum[b];
+  if (r->mem.sum[b] < (later ? MARK_NEXT : MARK_FIRST)) { r->weak++; stop_reading(r); }
   else {
     if (!later) {
       if (lost) { r->number = 0; r->attempt = b / NEXT; }
@@ -321,5 +321,5 @@ void rx_quarter(rx_t *r, const int16_t (*x)[2]) {
     else if (r->pos == MAXLEN) stop_reading(r);
     else rx_next(r);
   }
-  r->pip = 0; memset(r->sum, 0, sizeof r->sum);
+  r->pip = 0; memset(r->mem.sum, 0, FIRST * sizeof *r->mem.sum);
 }

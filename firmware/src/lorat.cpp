@@ -1,0 +1,922 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The board itself: settings, inputs, outputs, Ratcomms' rules and the JSON console, over the LoRat link.
+// No chip in it (that's hw.h), so the same file runs on a board and in the PC tests.
+//
+// The console keeps the shape of Ratcomms' (one JSON object a line, {"ok":true,...} or {"ok":false,"error":"..."}),
+// so the app's screens keep working. A Ratcomms command that can't work over LoRat answers with a plain reason.
+#include <string.h>
+
+extern "C" {
+#include "air.h"
+#include "hw.h"
+#include "json.h"
+#include "proto.h"
+#include "lorat_board.h"
+}
+#include "router.h"
+#include "timekeep.h"
+#include "missing.h"
+
+using namespace ratcomms;
+
+#define FW_VERSION "0.1.0"
+#define MAX_IN 16
+#define MAX_OUT 16
+#define DEBOUNCE_MS 30
+#define HOT_X10 750              // stop sending above 75 C
+#define TEST_RUN_MS (10u * 60u * 1000u)
+
+struct InCfg { uint8_t ch; int8_t pin; bool low; uint8_t pull; uint16_t deb; char name[24]; };
+struct OutCfg { uint8_t ch; int8_t pin; bool low; bool failSecure, relayNc; char name[24]; };
+struct Cfg {
+  char name[32], role[8], job[16];
+  bool hasGroup;
+  uint8_t group[4], key[32];
+  InCfg in[MAX_IN]; int nIn;
+  OutCfg out[MAX_OUT]; int nOut;
+  MapEntry map[Router::MAX_MAPS]; int nMap;
+  int ledPin; bool ledLow;
+  // LoRat
+  char peers[PROTO_PEERS][9]; int nPeers;
+  uint32_t khz;                  // spot 64, asked for (the radio picks the nearest that fits)
+  int dbm;                       // by the maker's scale
+  bool sw;                       // Let LoRat switch outputs
+  uint32_t dummyS;               // dummy messages: average gap in seconds, 0 = off
+  int missingMin;
+  int32_t xtal[PROTO_PEERS]; bool hasXtal[PROTO_PEERS];   // each partner's crystal, found when pairing
+};
+
+// Where the big ones live: see lorat.ld. SRAM2 holds the settings and the console's scratch; the receiver has the rest.
+#define IN_SRAM2 __attribute__((section(".bss2")))
+static Cfg cfg IN_SRAM2;
+static char scratch[7168] IN_SRAM2;
+static jtok_t toks[300] IN_SRAM2;          // the console's and the settings' JSON      // settings as text, coming in or going out, and the self test's working space
+static proto_t P;
+static air_t A;
+static rx_mem_t MEM;
+static Router router IN_SRAM2;
+static TimeKeep timeKeep;
+static MissingWatch missingWatch;
+static uint32_t nodeId;
+static char me[9];
+static bool radioUp, linkUp;
+static uint32_t fcHz;
+
+// inputs and outputs
+static bool inState[MAX_IN], inRaw[MAX_IN];
+static uint32_t inChanged[MAX_IN];
+static bool outOn[MAX_OUT];       // what the router wants
+static bool outDriven[MAX_OUT];   // what the pin is doing (only when switching is allowed)
+static uint32_t wouldCount;       // things it would have switched while it's not allowed to
+static uint16_t evSeq;
+// inputs waiting to go out (one message at a time)
+static uint8_t inQ[32][2]; static int inQn;
+// tools
+struct Tool { const char *what; int peer; uint32_t asked, startedMs; bool waiting; proto_done_t got; bool have; };
+static Tool tool;
+struct RunStat { bool on; int peer; uint32_t every, until, nextAt, sent, first, after5, none, rttSum; int lastSnr; };
+static RunStat range, lt;
+static uint32_t lastTempCheck; static int lastTemp = -1000; static bool tooHot;
+static uint32_t lightQuietUntil, blinkUntil;
+static char lineOut[3072] __attribute__((section(".dram1_bss")));
+
+int lorat_tx_dbm(void) { return cfg.dbm; }
+air_t *lorat_air(void) { return radioUp ? &A : nullptr; }
+
+// ---- replies --------------------------------------------------------------------------------------------------------
+static void send(jw_t *w) {
+  if (w->err) {
+    static const char e[] = "{\"ok\":false,\"error\":\"answer too long\"}\n";
+    hw_serial_write(e, sizeof e - 1);
+    return;
+  }
+  hw_serial_write(w->b, w->n);
+  hw_serial_write("\n", 1);
+}
+static void replyError(const char *why) {
+  jw_t w; jw_init(&w, lineOut, sizeof lineOut);
+  jw_obj(&w); jw_bool(&w, "ok", 0); jw_str(&w, "error", why); jw_end_obj(&w);
+  send(&w);
+}
+static void replyOk(void) {
+  jw_t w; jw_init(&w, lineOut, sizeof lineOut);
+  jw_obj(&w); jw_bool(&w, "ok", 1); jw_end_obj(&w);
+  send(&w);
+}
+static void startOk(jw_t *w) { jw_init(w, lineOut, sizeof lineOut); jw_obj(w); jw_bool(w, "ok", 1); }
+static void idHex(uint32_t id, char *out) { uint8_t b[4] = {(uint8_t)(id >> 24), (uint8_t)(id >> 16), (uint8_t)(id >> 8), (uint8_t)id}; hex_of(b, 4, out); }
+static uint32_t idOf(const char *s) { uint8_t b[4]; return unhex(s, b, 4) ? (uint32_t)b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3] : 0; }
+
+// ---- settings: the config JSON, as Ratcomms has it, plus "lorat" --------------------------------------------------------
+static const char *MODES[] = {"follow", "pulse", "toggle", "flash", "brake", "level", "delay_off", "flash_hold"};
+static const char *GESTURES[] = {"", "short", "long", "multi"};
+
+static bool pinFree(const Cfg &c, int pin, int skipIn, int skipOut) {
+  for (int i = 0; i < c.nIn; i++) if (i != skipIn && c.in[i].pin == pin) return false;
+  for (int i = 0; i < c.nOut; i++) if (i != skipOut && c.out[i].pin == pin) return false;
+  return true;
+}
+
+// Reads a config object into c (which starts as the current one). Returns 0 or a reason.
+static const char *configFrom(const jdoc_t *d, int o, Cfg &c, bool wipeLists) {
+  if (o < 0 || d->t[o].type != J_OBJ) return "config must be an object";
+  int t;
+  if ((t = json_get(d, o, "name")) >= 0) json_str(d, t, c.name, sizeof c.name);
+  if ((t = json_get(d, o, "role")) >= 0) json_str(d, t, c.role, sizeof c.role);
+  if ((t = json_get(d, o, "job")) >= 0) json_str(d, t, c.job, sizeof c.job);
+  if ((t = json_get(d, o, "group")) >= 0) {
+    if (!json_hex(d, t, c.group, 4)) return "group must be 8 hex characters";
+    c.hasGroup = true;
+  }
+  if ((t = json_get(d, o, "key")) >= 0 && !json_hex(d, t, c.key, 32)) return "key must be 64 hex characters";
+  int keys = json_get(d, o, "keys");
+  if (keys >= 0 && (t = json_get(d, keys, "master")) >= 0 && d->t[t].type == J_STR && !json_hex(d, t, c.key, 32))
+    return "keys.master must be 64 hex characters";
+  if ((t = json_get(d, o, "led")) >= 0) {
+    c.ledPin = (int)json_int(d, json_get(d, t, "pin"), c.ledPin);
+    c.ledLow = json_bool(d, json_get(d, t, "active_low"), c.ledLow);
+  }
+  if (json_get(d, o, "wired") >= 0 || (json_get(d, o, "link") >= 0 && !json_eq(d, json_get(d, o, "link"), "lorat") && !json_eq(d, json_get(d, o, "link"), "espnow")))
+    return "LoRat is this board's only link: no cable link, LoRa or Bluetooth";
+  if ((t = json_get(d, o, "inputs")) >= 0 || wipeLists) {
+    c.nIn = 0;
+    for (int i = 0; t >= 0 && i < d->t[t].size; i++) {
+      if (c.nIn >= MAX_IN) return "at most 16 inputs";
+      int e = json_at(d, t, i);
+      InCfg &x = c.in[c.nIn];
+      memset(&x, 0, sizeof x);
+      x.ch = (uint8_t)json_int(d, json_get(d, e, "ch"), 0);
+      x.pin = (int8_t)json_int(d, json_get(d, e, "pin"), -1);
+      x.low = json_bool(d, json_get(d, e, "active_low"), 0);
+      int pu = json_get(d, e, "pull");
+      x.pull = json_eq(d, pu, "\"up\"") || json_eq(d, pu, "up") ? 1 : json_eq(d, pu, "down") ? 2 : 0;
+      x.deb = (uint16_t)json_int(d, json_get(d, e, "deb"), DEBOUNCE_MS);
+      json_str(d, json_get(d, e, "name"), x.name, sizeof x.name);
+      if (x.ch < 1 || x.ch > 16) return "input channels are 1 to 16";
+      if (!hw_pin_ok(x.pin)) return "an input uses a pin this board can't use (GPIO 19, 20 and 26 to 37 are taken on an N16R8)";
+      if (json_bool(d, json_get(d, e, "fast"), 0)) return "LoRat is too slow for hold-to-run inputs";
+      c.nIn++;
+    }
+  }
+  if ((t = json_get(d, o, "outputs")) >= 0 || wipeLists) {
+    c.nOut = 0;
+    for (int i = 0; t >= 0 && i < d->t[t].size; i++) {
+      if (c.nOut >= MAX_OUT) return "at most 16 outputs";
+      int e = json_at(d, t, i);
+      OutCfg &x = c.out[c.nOut];
+      memset(&x, 0, sizeof x);
+      x.ch = (uint8_t)json_int(d, json_get(d, e, "ch"), 0);
+      x.pin = (int8_t)json_int(d, json_get(d, e, "pin"), -1);
+      x.low = json_bool(d, json_get(d, e, "active_low"), 0);
+      x.failSecure = json_eq(d, json_get(d, e, "fail"), "secure");
+      x.relayNc = json_eq(d, json_get(d, e, "relay"), "nc");
+      json_str(d, json_get(d, e, "name"), x.name, sizeof x.name);
+      if (x.ch < 1 || x.ch > 16) return "output channels are 1 to 16";
+      if (!hw_pin_ok(x.pin)) return "an output uses a pin this board can't use (GPIO 19, 20 and 26 to 37 are taken on an N16R8)";
+      if (json_get(d, e, "run") >= 0 || json_get(d, e, "crank_ms") >= 0) return "LoRat isn't for vehicles: no starters";
+      c.nOut++;
+    }
+  }
+  for (int i = 0; i < c.nIn; i++)
+    if (!pinFree(c, c.in[i].pin, i, -1)) return "two terminals use the same pin";
+  for (int i = 0; i < c.nOut; i++)
+    if (!pinFree(c, c.out[i].pin, -1, i)) return "two terminals use the same pin";
+  if ((t = json_get(d, o, "map")) >= 0) {
+    c.nMap = 0;
+    for (int i = 0; i < d->t[t].size; i++) {
+      if (c.nMap >= Router::MAX_MAPS) return "at most 40 rules";
+      int e = json_at(d, t, i);
+      MapEntry &m = c.map[c.nMap];
+      m = MapEntry();
+      char s[16] = "";
+      json_str(d, json_get(d, e, "src"), s, sizeof s);
+      m.src = idOf(s);
+      m.in = (uint8_t)json_int(d, json_get(d, e, "in"), 0);
+      m.out = (uint8_t)json_int(d, json_get(d, e, "out"), 0);
+      char md[16] = "follow";
+      json_str(d, json_get(d, e, "mode"), md, sizeof md);
+      int mode = -1;
+      for (int k = 0; k < 8; k++) if (!strcmp(md, MODES[k])) mode = k;
+      if (mode < 0) return "unknown rule mode";
+      m.mode = (MapMode)mode;
+      m.ms = (uint32_t)json_int(d, json_get(d, e, "ms"), 0);
+      m.invert = json_bool(d, json_get(d, e, "invert"), 0);
+      char g[12] = "";
+      json_str(d, json_get(d, e, "gesture"), g, sizeof g);
+      for (int k = 1; k < 4; k++) if (!strcmp(g, GESTURES[k])) m.gesture = (uint8_t)k;
+      m.presses = (uint8_t)json_int(d, json_get(d, e, "presses"), 2);
+      m.cancelMs = (uint32_t)json_int(d, json_get(d, e, "cancel_ms"), 0);
+      m.count = (uint8_t)json_int(d, json_get(d, e, "count"), 0);
+      m.other = (uint8_t)json_int(d, json_get(d, e, "other"), 0);
+      m.offMs = (uint32_t)json_int(d, json_get(d, e, "off_ms"), 0);
+      m.forMs = (uint32_t)json_int(d, json_get(d, e, "for_ms"), 0);
+      m.fromMin = (int16_t)json_int(d, json_get(d, e, "from"), -1);
+      m.toMin = (int16_t)json_int(d, json_get(d, e, "to"), -1);
+      int rq = json_get(d, e, "req");
+      for (int k = 0; rq >= 0 && k < d->t[rq].size && k < MapEntry::MAX_REQ; k++) {
+        int r = json_at(d, rq, k);
+        Cond &cd = m.req[k];
+        char rs[16] = "";
+        json_str(d, json_get(d, r, "src"), rs, sizeof rs);
+        cd.src = idOf(rs);
+        cd.in = (uint8_t)json_int(d, json_get(d, r, "in"), 0);
+        cd.out = (uint8_t)json_int(d, json_get(d, r, "out"), 0);
+        cd.want = json_bool(d, json_get(d, r, "want"), 1);
+        cd.any = json_bool(d, json_get(d, r, "any"), 0);
+      }
+      if (json_bool(d, json_get(d, e, "armed"), 0)) return "LoRat doesn't do alarms yet";
+      if (m.in < 1 || m.in > 16 || m.out < 1 || m.out > 16) return "rules use inputs 1 to 16 and outputs 1 to 16";
+      c.nMap++;
+    }
+  }
+  int lo = json_get(d, o, "lorat");
+  if (lo >= 0) {
+    if ((t = json_get(d, lo, "peers")) >= 0) {
+      c.nPeers = 0;
+      for (int i = 0; i < d->t[t].size; i++) {
+        if (c.nPeers >= PROTO_PEERS) return "a TX can have up to 4 RXs, and an RX listens to one TX";
+        char s[16] = "";
+        json_str(d, json_at(d, t, i), s, sizeof s);
+        if (!idOf(s)) return "partners must be 8 hex characters";
+        memcpy(c.peers[c.nPeers], s, 9);
+        c.hasXtal[c.nPeers] = false;
+        c.nPeers++;
+      }
+    }
+    if ((t = json_get(d, lo, "khz")) >= 0) c.khz = (uint32_t)json_int(d, t, 0);
+    if ((t = json_get(d, lo, "switch")) >= 0) c.sw = json_bool(d, t, 0);
+    if ((t = json_get(d, lo, "dummy_s")) >= 0) c.dummyS = (uint32_t)json_int(d, t, 0);
+    if ((t = json_get(d, lo, "dbm")) >= 0) c.dbm = (int)json_int(d, t, 0);
+    if ((t = json_get(d, lo, "xtal")) >= 0)   // kept by the board itself
+      for (int i = 0; i < d->t[t].size && i < PROTO_PEERS; i++) {
+        int e = json_at(d, t, i);
+        if (d->t[e].type == J_PRIM && !json_eq(d, e, "null")) { c.xtal[i] = (int32_t)json_int(d, e, 0); c.hasXtal[i] = true; }
+      }
+  }
+  if ((t = json_get(d, o, "missing_min")) >= 0) c.missingMin = (int)json_int(d, t, -1);
+  bool isTx = !strcmp(c.role, "TX");
+  if (!isTx && c.nPeers > 1) return "an RX listens to one TX";
+  if (c.khz && (c.khz < 2402000 || c.khz > 2449000 || (c.khz > 2439000 && c.khz < 2441000)))
+    return "LoRat stays inside 2402 to 2449 MHz, and 1 MHz away from 2440 MHz";
+  if (c.dbm < 0 || c.dbm > 20) return "power is 0 to 20 dBm by the maker's scale";
+  if (c.dummyS && (c.dummyS < 5 || c.dummyS > 86400)) return "dummy messages: every 5 seconds to every 24 hours";
+  return nullptr;
+}
+
+static void configTo(jw_t *w, const Cfg &c, bool withKey) {
+  char h[9];
+  jw_str(w, "name", c.name);
+  if (c.role[0]) jw_str(w, "role", c.role);
+  if (c.job[0]) jw_str(w, "job", c.job);
+  if (c.hasGroup) {
+    jw_hex(w, "group", c.group, 4);
+    if (withKey) jw_hex(w, "key", c.key, 32);
+  }
+  jw_key_obj(w, "led"); jw_int(w, "pin", c.ledPin); jw_bool(w, "active_low", c.ledLow); jw_end_obj(w);
+  jw_str(w, "link", "lorat");
+  jw_arr(w, "inputs");
+  for (int i = 0; i < c.nIn; i++) {
+    const InCfg &x = c.in[i];
+    jw_obj(w); jw_int(w, "ch", x.ch); jw_int(w, "pin", x.pin); jw_bool(w, "active_low", x.low);
+    jw_str(w, "pull", x.pull == 1 ? "up" : x.pull == 2 ? "down" : "none"); jw_str(w, "name", x.name);
+    if (x.deb != DEBOUNCE_MS) jw_int(w, "deb", x.deb);
+    jw_end_obj(w);
+  }
+  jw_end_arr(w);
+  jw_arr(w, "outputs");
+  for (int i = 0; i < c.nOut; i++) {
+    const OutCfg &x = c.out[i];
+    jw_obj(w); jw_int(w, "ch", x.ch); jw_int(w, "pin", x.pin); jw_bool(w, "active_low", x.low); jw_str(w, "name", x.name);
+    if (x.failSecure) jw_str(w, "fail", "secure");
+    if (x.relayNc) jw_str(w, "relay", "nc");
+    jw_end_obj(w);
+  }
+  jw_end_arr(w);
+  jw_arr(w, "map");
+  for (int i = 0; i < c.nMap; i++) {
+    const MapEntry &m = c.map[i];
+    jw_obj(w);
+    idHex(m.src, h); jw_str(w, "src", h);
+    jw_int(w, "in", m.in); jw_int(w, "out", m.out); jw_str(w, "mode", MODES[m.mode]); jw_uint(w, "ms", m.ms); jw_bool(w, "invert", m.invert);
+    if (m.gesture) { jw_str(w, "gesture", GESTURES[m.gesture]); if (m.gesture == GEST_MULTI) jw_int(w, "presses", m.presses); }
+    if (m.cancelMs) jw_uint(w, "cancel_ms", m.cancelMs);
+    if (m.count) jw_int(w, "count", m.count);
+    if (m.other) jw_int(w, "other", m.other);
+    if (m.offMs) jw_uint(w, "off_ms", m.offMs);
+    if (m.forMs) jw_uint(w, "for_ms", m.forMs);
+    if (m.timed()) { jw_int(w, "from", m.fromMin); jw_int(w, "to", m.toMin); }
+    bool any = false;
+    for (const Cond &cd : m.req) any = any || cd.used();
+    if (any) {
+      jw_arr(w, "req");
+      for (const Cond &cd : m.req) {
+        if (!cd.used()) continue;
+        jw_obj(w);
+        if (cd.out) jw_int(w, "out", cd.out);
+        else { idHex(cd.src, h); jw_str(w, "src", h); jw_int(w, "in", cd.in); }
+        jw_bool(w, "want", cd.want);
+        if (cd.any) jw_bool(w, "any", 1);
+        jw_end_obj(w);
+      }
+      jw_end_arr(w);
+    }
+    jw_end_obj(w);
+  }
+  jw_end_arr(w);
+  if (c.missingMin >= 0) jw_int(w, "missing_min", c.missingMin);
+  jw_key_obj(w, "lorat");
+  jw_arr(w, "peers");
+  for (int i = 0; i < c.nPeers; i++) jw_str(w, 0, c.peers[i]);
+  jw_end_arr(w);
+  if (c.khz) jw_uint(w, "khz", c.khz);
+  jw_int(w, "dbm", c.dbm);
+  jw_bool(w, "switch", c.sw);
+  jw_uint(w, "dummy_s", c.dummyS);
+  if (withKey) {
+    jw_arr(w, "xtal");
+    for (int i = 0; i < c.nPeers; i++) { if (c.hasXtal[i]) jw_int(w, 0, c.xtal[i]); else jw_raw(w, 0, "null", 4); }
+    jw_end_arr(w);
+  }
+  jw_end_obj(w);
+}
+
+static bool saveConfig() {
+  jw_t w; jw_init(&w, scratch, sizeof scratch);
+  jw_obj(&w); configTo(&w, cfg, true); jw_end_obj(&w);
+  bool ok = !w.err && hw_settings_save(scratch, w.n);
+  memset(scratch, 0, sizeof scratch);   // it had the key in it
+  return ok;
+}
+
+static void blankCfg(Cfg &c) {
+  memset((void *)&c, 0, sizeof c);         // no temporary copy: the stack is small
+  for (int i = 0; i < Router::MAX_MAPS; i++) c.map[i] = MapEntry();
+  c.ledPin = 48; c.missingMin = -1;
+}
+
+// The settings as saved. There's no second copy in memory to try changes on: a change that's refused puts these back.
+static void blankCfg(Cfg &c);
+static void loadSaved() {
+  blankCfg(cfg);
+  int n = hw_settings_load(scratch, sizeof scratch - 1);
+  if (n > 2) {
+    jdoc_t d;
+    if (json_parse(&d, scratch, n, toks, 300) > 0 && configFrom(&d, 0, cfg, true)) blankCfg(cfg);
+  }
+  memset(scratch, 0, sizeof scratch);
+}
+
+// ---- applying the settings --------------------------------------------------------------------------------------------
+static void allOutputsOff() {
+  for (int i = 0; i < cfg.nOut; i++) { hw_pin_output(cfg.out[i].pin, cfg.out[i].low ? 1 : 0); outDriven[i] = false; }
+}
+static int act(proto_t *p, int peer, const uint8_t *msg, int len, uint8_t *ans);
+static uint32_t rnd32(void) { return hw_random(); }
+
+static void applyConfig() {
+  // pins: everything off and released, then the new ones
+  for (int i = 0; i < MAX_IN; i++) inState[i] = inRaw[i] = false;
+  for (int i = 0; i < cfg.nIn; i++) hw_pin_input(cfg.in[i].pin, cfg.in[i].pull);
+  allOutputsOff();
+  router.configure(cfg.map, cfg.nMap, 15000);
+  for (int i = 0; i < cfg.nOut; i++) { OutOpt o; o.failOn = cfg.out[i].relayNc && !cfg.out[i].failSecure; router.setOut(cfg.out[i].ch, o); }
+  // the link
+  bool isTx = !strcmp(cfg.role, "TX");
+  proto_init(&P, me, isTx, 60, act, rnd32);
+  P.board = nullptr;
+  P.restarted = 1;
+  for (int i = 0; i < cfg.nPeers; i++) {
+    int k = proto_add_peer(&P, cfg.peers[i], cfg.key);
+    if (k >= 0 && cfg.hasXtal[i]) { P.peer[k].xtal_hz = cfg.xtal[i]; P.peer[k].has_xtal = 1; }
+  }
+  P.dummy_on = cfg.dummyS > 0;
+  P.dummy_avg_ms = cfg.dummyS * 1000;
+  P.dummy_next_ms = hw_ms() + 300000;      // 5 minutes when first switched on
+  linkUp = cfg.hasGroup && cfg.nPeers > 0;
+  if (hw_psram_ok() && MEM.next) {
+    air_init(&A, &P, &MEM);
+    radioUp = hw_radio_ok() != 0;
+  } else radioUp = false;
+  uint32_t want = cfg.khz ? cfg.khz * 1000u : 2425000000u;
+  if (radioUp && !hw_set_channel(want, &fcHz)) radioUp = false;
+  if (timeKeep.known()) proto_set_time(&P, hw_ms(), ((uint64_t)timeKeep.local(hw_ms()) + 1577836800ull) * 1000ull);
+  uint32_t nodes[PROTO_PEERS];
+  for (int i = 0; i < cfg.nPeers; i++) nodes[i] = idOf(cfg.peers[i]);
+  missingWatch.configure((cfg.missingMin < 0 ? 15 : cfg.missingMin) * 60000u, nodes, cfg.missingMin == 0 ? 0 : cfg.nPeers, hw_ms());
+}
+
+// ---- what comes in over the air ------------------------------------------------------------------------------------
+static int peerOfNode(uint32_t id) { for (int i = 0; i < P.npeer; i++) if (idOf(P.peer[i].name) == id) return i; return -1; }
+
+static int act(proto_t *p, int peer, const uint8_t *msg, int len, uint8_t *ans) {
+  (void)p;
+  uint32_t now = hw_ms();
+  uint32_t src = idOf(P.peer[peer].name);
+  missingWatch.heard(src, now);
+  switch (msg[0]) {
+  case B_INPUT: {
+    if (len != 2) return 0;
+    int num = msg[1] >> 1, on = msg[1] & 1;
+    if (num >= 16) return 0;
+    uint16_t mask = 0;
+    router.inputs(src, mask);
+    mask = on ? (uint16_t)(mask | 1u << num) : (uint16_t)(mask & ~(1u << num));
+    router.onEvent(src, ++evSeq, (uint8_t)(num + 1), on, mask, now);
+    if (!cfg.sw) { wouldCount++; ans[0] = ANS_REFUSED; return 1; }   // it works it out, and shows it, but switches nothing
+    ans[0] = ANS_DONE; return 1;
+  }
+  case B_OPEN: case B_CLOSE: case B_STOP: case B_ON: case B_OFF:
+    ans[0] = ANS_REFUSED; return 1;                                 // only inputs and rules switch outputs on a LoRat board
+  case B_TEXT: case B_RAW: case B_TEMP: case B_HUMID: case B_VIB:
+    ans[0] = ANS_DONE; return 1;                                    // shown on the board's log for the app
+  default:
+    return 0;                                                       // unknown: "unknown", and nothing is done
+  }
+}
+
+// ---- inputs, outputs, the router ------------------------------------------------------------------------------------
+static void queueInput(int num, bool on) {
+  if (inQn < 32) { inQ[inQn][0] = B_INPUT; inQ[inQn][1] = (uint8_t)(num * 2 + (on ? 1 : 0)); inQn++; }
+}
+static void scanInputs(uint32_t now) {
+  for (int i = 0; i < cfg.nIn; i++) {
+    bool raw = hw_pin_read(cfg.in[i].pin) != (cfg.in[i].low ? 1 : 0);
+    if (raw != inRaw[i]) { inRaw[i] = raw; inChanged[i] = now; }
+    if (raw != inState[i] && now - inChanged[i] >= cfg.in[i].deb) {
+      inState[i] = raw;
+      if (!strcmp(cfg.role, "TX")) queueInput(cfg.in[i].ch - 1, raw);
+    }
+  }
+}
+static void driveOutputs(uint32_t now) {
+  router.tick(now);
+  if (timeKeep.known()) router.setClock(timeKeep.minuteOfDay(now), timeKeep.weekday(now));
+  for (int i = 0; i < cfg.nOut; i++) {
+    bool want = router.output(cfg.out[i].ch);
+    outOn[i] = want;
+    bool drive = cfg.sw && want;
+    if (drive != outDriven[i]) {
+      hw_pin_output(cfg.out[i].pin, drive != cfg.out[i].low ? 1 : 0);
+      outDriven[i] = drive;
+    }
+  }
+}
+
+// ---- the tools ------------------------------------------------------------------------------------------------------
+static const char *resultWord(int r) {
+  return r == R_ANSWERED ? "answered" : r == R_NO_ANSWER ? "No answer. It may have worked" : r == R_NOT_SENT ? "not sent" : "";
+}
+static int peerArg(const jdoc_t *d) {
+  char s[16] = "";
+  json_str(d, json_get(d, 0, "node"), s, sizeof s);
+  if (!s[0]) return P.npeer > 0 ? 0 : -1;
+  return peerOfNode(idOf(s));
+}
+static const char *startTool(const char *what, int peer, const uint8_t *m, int len) {
+  if (!linkUp) return "This board isn't set up with a partner yet";
+  if (!radioUp) return hw_psram_ok() ? "The radio didn't start" : "This board has no PSRAM: LoRat needs an ESP32-S3 N16R8";
+  if (tooHot) return "The chip is too hot to send. Let it cool down";
+  if (peer < 0) return "That board isn't one of this board's partners";
+  if (P.busy) return "A message is still going out. Try again in a moment";
+  if (!proto_send(&P, peer, m, len, hw_ms())) return "A message is still going out. Try again in a moment";
+  tool.what = what; tool.peer = peer; tool.startedMs = hw_ms(); tool.waiting = true; tool.have = false;
+  return nullptr;
+}
+static void doneJson(jw_t *w, const proto_done_t &d) {
+  char h[MAXLEN * 2 + 1];
+  jw_str(w, "result", resultWord(d.result));
+  jw_bool(w, "answered", d.result == R_ANSWERED);
+  jw_int(w, "tries", d.tries);
+  jw_uint(w, "rtt_ms", d.rtt_ms);
+  if (d.result == R_ANSWERED && d.ans_len > 0) {
+    static const char *A4[] = {"done", "refused", "busy", "unknown"};
+    jw_str(w, "answer", d.ans[0] < 4 ? A4[d.ans[0]] : "?");
+    hex_of(d.ans, d.ans_len, h); jw_str(w, "answer_hex", h);
+    const uint8_t *a = d.ans;
+    switch (d.msg[0]) {
+    case B_SIGNAL: if (d.ans_len >= 3) { jw_int(w, "their_dbm", (int)a[1] - 150); jw_int(w, "their_snr_x2", a[2]); } break;
+    case B_STATUS: if (d.ans_len >= 2) { jw_int(w, "battery", a[1] & 3); jw_int(w, "health", a[1] >> 2 & 3); jw_bool(w, "output_on", a[1] >> 4 & 1); jw_bool(w, "restarted", a[1] >> 5 & 1); } break;
+    case B_TIME: if (d.ans_len >= 3) jw_int(w, "ms_into_slot", a[1] << 8 | a[2]); break;
+    default: break;
+    }
+  }
+}
+static void runPoll(RunStat &r, uint32_t now, const char *what) {
+  if (!r.on) return;
+  if ((int32_t)(now - r.until) >= 0) { r.on = false; return; }
+  if (P.busy || tool.waiting || (int32_t)(now - r.nextAt) < 0) return;
+  r.nextAt = now + r.every;
+  uint8_t b = B_PING;
+  if (!startTool(what, r.peer, &b, 1)) r.sent++;
+}
+static void runDone(RunStat &r, const proto_done_t &d) {
+  if (d.result == R_ANSWERED) { r.first += d.tries == 1; r.after5++; r.rttSum += d.rtt_ms; } else r.none++;
+  r.lastSnr = P.peer[d.peer].snr2_rx;
+}
+static void runJson(jw_t *w, const RunStat &r) {
+  jw_bool(w, "running", r.on);
+  jw_uint(w, "sent", r.sent); jw_uint(w, "first_try", r.first); jw_uint(w, "after_5", r.after5); jw_uint(w, "no_answer", r.none);
+  jw_uint(w, "rtt_ms_avg", r.after5 ? r.rttSum / r.after5 : 0);
+  jw_int(w, "snr_x2", r.lastSnr);
+}
+
+// ---- the console ----------------------------------------------------------------------------------------------------
+static const char *notOverLoRat(const char *cmd) {
+  static const struct { const char *cmd, *why; } N[] = {
+    {"ble_keep", "Bluetooth is off on a LoRat board: LoRat takes the whole radio. Use the USB cable"},
+    {"ble_off", "Bluetooth is off on a LoRat board: LoRat takes the whole radio. Use the USB cable"},
+    {"ble_power", "Bluetooth is off on a LoRat board: LoRat takes the whole radio"},
+    {"bt_resume", "There's no Bluetooth link on a LoRat board"},
+    {"lora", "A LoRat board has no LoRa chip: LoRat is its only link"},
+    {"lr", "ESP-NOW isn't used on a LoRat board"},
+    {"radio", "There's no radio menu on a LoRat board: LoRat is its only link"},
+    {"radio_off", "There's no radio menu on a LoRat board"},
+    {"radiostat", "There's no radio menu on a LoRat board. See the LoRat page"},
+    {"chanscan", "A LoRat board doesn't use Wi-Fi channels"},
+    {"chanstat", "A LoRat board doesn't use Wi-Fi channels"},
+    {"gw", "A LoRat board can't be a gateway"},
+    {"ota_begin", "Update a LoRat board over the USB cable"},
+    {"ota_data", "Update a LoRat board over the USB cable"},
+    {"ota_end", "Update a LoRat board over the USB cable"},
+    {"ota_abort", "Update a LoRat board over the USB cable"},
+    {"ota_state", "Update a LoRat board over the USB cable"},
+    {"rx_ota_begin", "An RX can't be updated through its TX over LoRat. Plug the RX in"},
+    {"rx_ota_data", "An RX can't be updated through its TX over LoRat. Plug the RX in"},
+    {"rx_ota_end", "An RX can't be updated through its TX over LoRat. Plug the RX in"},
+    {"rx_ota_abort", "An RX can't be updated through its TX over LoRat. Plug the RX in"},
+    {"rx_ota_state", "An RX can't be updated through its TX over LoRat. Plug the RX in"},
+    {"via", "A phone can't go through one LoRat board to another. Plug the other board in"},
+    {"via_state", "A phone can't go through one LoRat board to another"},
+    {"wiegand", "Card readers aren't carried over LoRat"},
+    {"wgtest", "Card readers aren't carried over LoRat"},
+    {"wiretest", "There's no cable link on a LoRat board"},
+    {"wirestat", "There's no cable link on a LoRat board"},
+    {"swap_info", "Replacing a dead board isn't done over LoRat yet: set the new board up from the app"},
+    {"swap_check", "Replacing a dead board isn't done over LoRat yet: set the new board up from the app"},
+    {"swap_in", "Replacing a dead board isn't done over LoRat yet: set the new board up from the app"},
+    {"survey", "A LoRat board only hears its own partners"},
+    {"reboot_node", "Restart the other board from its own cable"},
+    {"blinkstat", "A LoRat board only blinks itself"},
+    {"board", "A LoRat board is always an ESP32-S3 N16R8"},
+    {nullptr, nullptr}};
+  for (int i = 0; N[i].cmd; i++) if (!strcmp(cmd, N[i].cmd)) return N[i].why;
+  if (!strncmp(cmd, "ride_", 5)) return "LoRat isn't for vehicles";
+  return nullptr;
+}
+
+static void linkJson(jw_t *w, uint32_t now) {
+  char h[9];
+  jw_key_obj(w, "lorat");
+  jw_bool(w, "radio", radioUp); jw_bool(w, "psram", hw_psram_ok()); jw_bool(w, "set_up", linkUp);
+  jw_uint(w, "khz", fcHz / 1000); jw_int(w, "dbm", cfg.dbm); jw_bool(w, "switch", cfg.sw);
+  jw_uint(w, "dummy_s", cfg.dummyS); jw_bool(w, "clock", P.has_clock); jw_uint(w, "slot", proto_slot(&P, now));
+  jw_bool(w, "too_hot", tooHot); jw_int(w, "temp_x10", lastTemp);
+  jw_uint(w, "would_have_switched", wouldCount);
+  jw_arr(w, "partners");
+  for (int i = 0; i < P.npeer; i++) {
+    const peer_t &q = P.peer[i];
+    jw_obj(w);
+    jw_str(w, "node", q.name); jw_bool(w, "session", q.has_sess);
+    jw_int(w, "heard_s_ago", q.heard_ms ? (long)((now - q.heard_ms) / 1000) : -1);
+    jw_int(w, "snr_x2", q.snr2_rx); jw_int(w, "their_snr_x2", q.snr2_tx);
+    jw_int(w, "dbm", q.dbm_rx); jw_int(w, "their_dbm", q.dbm_tx);
+    if (q.has_xtal) jw_int(w, "xtal_hz", q.xtal_hz);
+    jw_uint(w, "first_try", q.first_try); jw_uint(w, "after_5", q.after5); jw_uint(w, "no_answer", q.no_answer);
+    jw_end_obj(w);
+  }
+  jw_end_arr(w);
+  (void)h;
+  jw_end_obj(w);
+}
+
+static void handleLine(const char *line, int n) {
+  jdoc_t d;
+  if (json_parse(&d, line, n, toks, 300) <= 0 || d.t[0].type != J_OBJ) return replyError("bad json");
+  char cmd[24] = "";
+  json_str(&d, json_get(&d, 0, "cmd"), cmd, sizeof cmd);
+  uint32_t now = hw_ms();
+  jw_t w;
+  char h[9];
+  if (!strcmp(cmd, "hello") || !strcmp(cmd, "whoami")) {
+    startOk(&w);
+    jw_str(&w, "node", me); jw_str(&w, "name", cfg.name); jw_str(&w, "role", cfg.role);
+    jw_str(&w, "fw", "lorat " FW_VERSION); jw_str(&w, "board", "esp32s3-n16r8"); jw_str(&w, "link", "lorat");
+    jw_end_obj(&w); return send(&w);
+  }
+  if (!strcmp(cmd, "info")) {
+    uint8_t mac[6]; hw_mac(mac); char m[13]; hex_of(mac, 6, m);
+    startOk(&w);
+    jw_str(&w, "fw", "lorat " FW_VERSION); jw_str(&w, "board", "esp32s3-n16r8"); jw_str(&w, "chip", "ESP32-S3");
+    jw_str(&w, "link", "lorat"); jw_str(&w, "mac", m); jw_str(&w, "node", me); jw_str(&w, "mac_node", me);
+    jw_bool(&w, "has_key", cfg.hasGroup); jw_bool(&w, "ble", 0); jw_bool(&w, "ota", 0); jw_bool(&w, "via", 0); jw_bool(&w, "rx_ota", 0);
+    jw_str(&w, "forbidden_pins", "19,20,26,27,28,29,30,31,32,33,34,35,36,37");
+    jw_int(&w, "missing_min", cfg.missingMin < 0 ? 15 : cfg.missingMin);
+    jw_key_obj(&w, "config"); configTo(&w, cfg, false); jw_end_obj(&w);
+    jw_arr(&w, "links");
+    jw_obj(&w); jw_str(&w, "name", "lorat"); jw_bool(&w, "up", radioUp && linkUp); jw_end_obj(&w);
+    jw_end_arr(&w);
+    jw_key_obj(&w, "terminals");
+    jw_arr(&w, "gpio");
+    for (int p = 0; p <= 48; p++) if (hw_pin_ok(p)) jw_int(&w, 0, p);
+    jw_end_arr(&w);
+    jw_arr(&w, "analog"); jw_end_arr(&w); jw_arr(&w, "expander"); jw_end_arr(&w);
+    jw_end_obj(&w);
+    jw_arr(&w, "analog_in"); jw_end_arr(&w);
+    jw_key_obj(&w, "time"); jw_bool(&w, "known", timeKeep.known()); if (timeKeep.known()) jw_uint(&w, "local", timeKeep.local(now)); jw_end_obj(&w);
+    jw_bool(&w, "rules_wait_clock", router.waitingForClock());
+    linkJson(&w, now);
+    jw_end_obj(&w); return send(&w);
+  }
+  if (!strcmp(cmd, "status")) {
+    startOk(&w);
+    jw_uint(&w, "uptime_s", now / 1000);
+    jw_arr(&w, "inputs");
+    for (int i = 0; i < cfg.nIn; i++) { jw_obj(&w); jw_int(&w, "ch", cfg.in[i].ch); jw_bool(&w, "on", inState[i]); jw_end_obj(&w); }
+    jw_end_arr(&w);
+    jw_arr(&w, "outputs");
+    for (int i = 0; i < cfg.nOut; i++) {
+      jw_obj(&w); jw_int(&w, "ch", cfg.out[i].ch); jw_bool(&w, "on", outDriven[i]); jw_bool(&w, "would", outOn[i]); jw_end_obj(&w);
+    }
+    jw_end_arr(&w);
+    linkJson(&w, now);
+    jw_end_obj(&w); return send(&w);
+  }
+  if (!strcmp(cmd, "config")) {
+    uint8_t oldGroup[4]; memcpy(oldGroup, cfg.group, 4); bool hadGroup = cfg.hasGroup;
+    const char *err = configFrom(&d, json_get(&d, 0, "config"), cfg, true);
+    if (err) { loadSaved(); return replyError(err); }
+    if (memcmp(oldGroup, cfg.group, 4) || hadGroup != cfg.hasGroup) cfg.sw = false;   // a new group starts not switching
+    if (!saveConfig()) return replyError("couldn't save the settings");
+    applyConfig();
+    startOk(&w); jw_str(&w, "node", me); jw_end_obj(&w); return send(&w);
+  }
+  if (!strcmp(cmd, "rules")) {
+    int o = 0;   // the command itself carries map (and maybe sched, analog...)
+    if (json_get(&d, 0, "analog") >= 0 || json_get(&d, 0, "arm") >= 0 || json_get(&d, 0, "seq_in") >= 0)
+      return replyError("Readings, alarms and input sequences aren't carried over LoRat yet");
+    const char *err = configFrom(&d, o, cfg, false);
+    if (err) { loadSaved(); return replyError(err); }
+    if (!saveConfig()) return replyError("couldn't save the settings");
+    applyConfig();
+    startOk(&w); jw_int(&w, "rules", cfg.nMap); jw_end_obj(&w); return send(&w);
+  }
+  if (!strcmp(cmd, "set")) {
+    int t = json_get(&d, 0, "lorat");
+    if (t < 0) return replyError("LoRat boards change their settings with {\"cmd\":\"set\",\"lorat\":{...}}");
+    int sw = json_get(&d, t, "switch");
+    if (sw >= 0 && json_bool(&d, sw, 0) && !json_bool(&d, json_get(&d, t, "untested_ok"), 0))
+      return replyError("Turning on Let LoRat switch outputs needs the app's hold-to-accept page");
+    int db = json_get(&d, t, "dbm");
+    if (db >= 0 && json_int(&d, db, 0) > cfg.dbm + 2) return replyError("Go up one step (2 dB) at a time");
+    if (json_get(&d, t, "peers") >= 0) return replyError("Partners are set with the group's setup");
+    uint32_t oldKhz = cfg.khz;
+    const char *err = configFrom(&d, 0, cfg, false);
+    if (err) { loadSaved(); return replyError(err); }
+    bool channel = oldKhz != cfg.khz;
+    if (!saveConfig()) return replyError("couldn't save the settings");
+    if (channel) applyConfig();
+    P.dummy_on = cfg.dummyS > 0; P.dummy_avg_ms = cfg.dummyS * 1000;
+    if (!cfg.sw) allOutputsOff();
+    startOk(&w); linkJson(&w, now); jw_end_obj(&w); return send(&w);
+  }
+  if (!strcmp(cmd, "out")) {
+    if (!cfg.sw) return replyError("Turn on Let LoRat switch outputs for this board first");
+    int ch = (int)json_int(&d, json_get(&d, 0, "ch"), 0);
+    for (int i = 0; i < cfg.nOut; i++)
+      if (cfg.out[i].ch == ch) {
+        bool on = json_bool(&d, json_get(&d, 0, "on"), 1);
+        hw_pin_output(cfg.out[i].pin, on != cfg.out[i].low ? 1 : 0);
+        outDriven[i] = on;   // the router puts it back on the next pass
+        return replyOk();
+      }
+    return replyError("no such output");
+  }
+  if (!strcmp(cmd, "pulse") || !strcmp(cmd, "pulse_stop"))
+    return replyError(cfg.sw ? "The relay finder isn't in LoRat yet" : "Turn on Let LoRat switch outputs for this board first");
+  if (!strcmp(cmd, "time")) {
+    int t = json_get(&d, 0, "local");
+    if (t >= 0) {
+      long local = json_int(&d, t, 0);
+      if (local < 100000000L) return replyError("local must be seconds since 1 Jan 2020");
+      timeKeep.set((uint32_t)local, now, TimeKeep::PHONE);
+      proto_set_time(&P, now, ((uint64_t)local + 1577836800ull) * 1000ull);
+    }
+    startOk(&w);
+    jw_key_obj(&w, "time"); jw_bool(&w, "known", timeKeep.known()); if (timeKeep.known()) jw_uint(&w, "local", timeKeep.local(now)); jw_end_obj(&w);
+    jw_bool(&w, "rules_wait_clock", router.waitingForClock());
+    jw_end_obj(&w); return send(&w);
+  }
+  if (!strcmp(cmd, "stats")) {
+    hw_stats_t s; hw_stats(&s);
+    startOk(&w);
+    jw_key_obj(&w, "chip");
+    jw_uint(&w, "core0_busy_pct", s.core0_busy_pct); jw_uint(&w, "core1_busy_pct", s.core1_busy_pct);
+    jw_uint(&w, "quarter_us_max", s.quarter_us_max); jw_uint(&w, "quarter_us_avg", s.quarter_us_avg);
+    jw_uint(&w, "lost_samples", s.lost_samples); jw_uint(&w, "slips", s.slips); jw_uint(&w, "runs", s.runs); jw_uint(&w, "run_fails", s.run_fails);
+    jw_uint(&w, "turn_prep_us", s.prep_us); jw_uint(&w, "turn_back_us", s.restore_us);
+    jw_uint(&w, "turn_prep_us_max", s.prep_max_us); jw_uint(&w, "turn_back_us_max", s.restore_max_us);
+    jw_uint(&w, "late_sends", s.late_sends); jw_bool(&w, "sha_unit", s.sha_hw); jw_uint(&w, "psram_kb", s.psram_kb);
+    jw_end_obj(&w);
+    jw_key_obj(&w, "air");
+    jw_uint(&w, "listen_ups_heard", A.ch.rx.heard_listen); jw_uint(&w, "lost_heard", A.ch.rx.heard_lost);
+    jw_uint(&w, "too_weak", A.ch.rx.weak); jw_uint(&w, "no_table", A.ch.rx.notable);
+    jw_uint(&w, "answers_read", A.answers_read); jw_uint(&w, "answers_missed", A.answers_missed);
+    jw_uint(&w, "sent", A.sent_msgs); jw_uint(&w, "answered", A.sent_answers);
+    jw_uint(&w, "acted", P.acted); jw_uint(&w, "repeats", P.repeats); jw_uint(&w, "old_ignored", P.ignored_old);
+    jw_uint(&w, "refused", P.refused); jw_uint(&w, "unknown", P.unknown_bytes);
+    jw_end_obj(&w);
+    linkJson(&w, now);
+    jw_end_obj(&w); return send(&w);
+  }
+  if (!strcmp(cmd, "light")) { long q = json_int(&d, json_get(&d, 0, "quiet"), 0); if (q > 60) q = 60; lightQuietUntil = q ? (now + q * 1000) | 1 : 0; return replyOk(); }
+  if (!strcmp(cmd, "blink")) {
+    char nd[16] = "";
+    json_str(&d, json_get(&d, 0, "node"), nd, sizeof nd);
+    if (nd[0] && strcmp(nd, me)) return replyError("A LoRat board only blinks itself. Plug the other board in");
+    long ms = json_int(&d, json_get(&d, 0, "ms"), 3000); if (ms > 60000) ms = 60000; if (ms < 1) ms = 1;
+    blinkUntil = (now + (uint32_t)ms) | 1;
+    return replyOk();
+  }
+  if (!strcmp(cmd, "selftest")) {
+    char why[160] = "";
+    int ok = hw_selftest(why, sizeof why, scratch, sizeof scratch);
+    startOk(&w); jw_bool(&w, "pass", ok); jw_str(&w, "detail", why); jw_end_obj(&w); return send(&w);
+  }
+  if (!strcmp(cmd, "keys")) {
+    startOk(&w); jw_bool(&w, "separate", 1); jw_str(&w, "how", "each pair's key is made from the group key");
+    jw_arr(&w, "partners");
+    for (int i = 0; i < P.npeer; i++) { jw_obj(&w); jw_str(&w, "node", P.peer[i].name); jw_bool(&w, "heard", P.peer[i].heard_ms != 0); jw_end_obj(&w); }
+    jw_end_arr(&w); jw_end_obj(&w); return send(&w);
+  }
+  if (!strcmp(cmd, "peers") || !strcmp(cmd, "partners") || !strcmp(cmd, "drops")) { startOk(&w); linkJson(&w, now); jw_end_obj(&w); return send(&w); }
+  if (!strcmp(cmd, "reboot")) { replyOk(); hw_restart(); return; }
+  if (!strcmp(cmd, "reset")) {
+    blankCfg(cfg);
+    allOutputsOff();
+    hw_settings_save("{}", 2);
+    replyOk(); hw_restart(); return;
+  }
+  // ---- LoRat ----
+  if (!strcmp(cmd, "lorat")) {
+    char what[16] = "";
+    json_str(&d, json_get(&d, 0, "do"), what, sizeof what);
+    int peer = peerArg(&d);
+    uint8_t m[MAXLEN]; int len = 1;
+    if (!strcmp(what, "result")) {
+      startOk(&w);
+      jw_bool(&w, "waiting", tool.waiting);
+      if (tool.have) { jw_str(&w, "what", tool.what ? tool.what : ""); doneJson(&w, tool.got); }
+      jw_end_obj(&w); return send(&w);
+    }
+    if (!strcmp(what, "ping") || !strcmp(what, "signal") || !strcmp(what, "status") || !strcmp(what, "time")) {
+      m[0] = what[0] == 'p' ? B_PING : what[1] == 'i' ? B_SIGNAL : what[1] == 't' && what[2] == 'a' ? B_STATUS : B_TIME;
+      const char *err = startTool(what[0] == 'p' ? "ping" : m[0] == B_SIGNAL ? "signal" : m[0] == B_STATUS ? "status" : "time", peer, m, 1);
+      if (err) return replyError(err);
+      return replyOk();
+    }
+    if (!strcmp(what, "send")) {
+      int t = json_get(&d, 0, "hex");
+      char hx[MAXLEN * 2 + 2] = "";
+      if (t >= 0) {
+        int l = json_str(&d, t, hx, sizeof hx);
+        if (l < 2 || l % 2 || l / 2 > MAXLEN || !unhex(hx, m, l / 2)) return replyError("hex: 1 to 64 bytes as hex digits");
+        len = l / 2;
+      } else {
+        char txt[MAXLEN] = "";
+        int l = json_str(&d, json_get(&d, 0, "text"), txt, sizeof txt);
+        if (l < 1 || l > MAXLEN - 1) return replyError("text: 1 to 63 characters");
+        m[0] = B_TEXT; memcpy(m + 1, txt, l); len = l + 1;
+      }
+      const char *err = startTool("send", peer, m, len);
+      if (err) return replyError(err);
+      return replyOk();
+    }
+    if (!strcmp(what, "rollcall")) {
+      // asks each partner in turn: ping, then the next once it's done (see lorat_loop)
+      if (!P.npeer) return replyError("This board isn't set up with a partner yet");
+      m[0] = B_PING;
+      const char *err = startTool("rollcall", 0, m, 1);
+      if (err) return replyError(err);
+      return replyOk();
+    }
+    if (!strcmp(what, "range") || !strcmp(what, "long")) {
+      RunStat &r = what[0] == 'r' ? range : lt;
+      if (json_bool(&d, json_get(&d, 0, "stop"), 0)) { r.on = false; startOk(&w); runJson(&w, r); jw_end_obj(&w); return send(&w); }
+      if (json_bool(&d, json_get(&d, 0, "start"), 0)) {
+        if (!linkUp || peer < 0) return replyError("This board isn't set up with a partner yet");
+        memset(&r, 0, sizeof r);
+        r.on = true; r.peer = peer;
+        r.every = (uint32_t)json_int(&d, json_get(&d, 0, "every_ms"), what[0] == 'r' ? 1500 : 30000);
+        if (r.every < 1000) r.every = 1000;      // a message and its answer take nearly half a second
+        uint32_t forMs = (uint32_t)json_int(&d, json_get(&d, 0, "minutes"), 10) * 60000u;
+        if (what[0] == 'r' && forMs > TEST_RUN_MS) forMs = TEST_RUN_MS;   // a test run stops by itself after 10 minutes
+        r.until = now + forMs; r.nextAt = now;
+      }
+      startOk(&w); runJson(&w, r); jw_end_obj(&w); return send(&w);
+    }
+    if (!strcmp(what, "tone")) {
+      int spot = (int)json_int(&d, json_get(&d, 0, "spot"), 64);
+      long ms = json_int(&d, json_get(&d, 0, "ms"), 1000);
+      if (spot < 0 || spot > 127) return replyError("spot 0 to 127");
+      if (ms > 2000) ms = 2000;
+      if (!radioUp) return replyError("The radio didn't start");
+      if (tooHot) return replyError("The chip is too hot to send. Let it cool down");
+      int r = hw_tone(spot, cfg.dbm, (uint32_t)ms);
+      if (r < 0) return replyError("The radio couldn't send");
+      startOk(&w); jw_uint(&w, "ms", (unsigned long)ms); jw_int(&w, "dbm", cfg.dbm); jw_uint(&w, "khz", fcHz / 1000); jw_end_obj(&w); return send(&w);
+    }
+    if (!strcmp(what, "temp")) { lastTemp = hw_temp_x10(); startOk(&w); jw_int(&w, "temp_x10", lastTemp); jw_bool(&w, "too_hot", tooHot); jw_end_obj(&w); return send(&w); }
+    if (!strcmp(what, "measure")) {
+      // the loudness test's listening side: how loud each spot is, and the noise between
+      if (!radioUp) return replyError("The radio didn't start");
+      const rx_t *r = &A.ch.rx;
+      startOk(&w);
+      jw_arr(&w, "peak"); for (int i = 0; i < 4; i++) jw_int(&w, 0, r->peak[i]); jw_end_arr(&w);
+      jw_end_obj(&w); return send(&w);
+    }
+    return replyError("lorat: do is one of ping, signal, status, time, rollcall, send, range, long, tone, temp, measure, result");
+  }
+  const char *why = notOverLoRat(cmd);
+  if (why) return replyError(why);
+  (void)h;
+  replyError("unknown command");
+}
+
+// ---- the loop -------------------------------------------------------------------------------------------------------
+static char line[4096] __attribute__((section(".dram1_bss"))); static int lineN; static bool lineLong;
+void lorat_serial_byte(int c) {
+  if (c == '\n' || c == '\r') {
+    if (lineN && !lineLong) { line[lineN] = 0; handleLine(line, lineN); }
+    else if (lineLong) replyError("line too long");
+    lineN = 0; lineLong = false;
+    return;
+  }
+  if (lineN < (int)sizeof line - 1) line[lineN++] = (char)c; else lineLong = true;
+}
+int lorat_line_waiting(void) { return lineN > 0; }
+
+void lorat_init(const rx_mem_t *mem) {
+  if (mem) MEM = *mem;
+  uint8_t mac[6]; hw_mac(mac);
+  nodeId = (uint32_t)mac[2] << 24 | mac[3] << 16 | mac[4] << 8 | mac[5];
+  idHex(nodeId, me);
+  loadSaved();
+  applyConfig();     // outputs off first, before anything can switch them
+}
+
+static void savePeerCrystals() {
+  bool changed = false;
+  for (int i = 0; i < P.npeer && i < cfg.nPeers; i++)
+    if (P.peer[i].has_xtal && (!cfg.hasXtal[i] || cfg.xtal[i] != P.peer[i].xtal_hz)) {
+      int32_t diff = cfg.xtal[i] - P.peer[i].xtal_hz;
+      if (!cfg.hasXtal[i] || diff > 500 || diff < -500) changed = true;   // saved when it moves, not every pip
+      cfg.xtal[i] = P.peer[i].xtal_hz; cfg.hasXtal[i] = true;
+    }
+  if (changed) saveConfig();
+}
+
+// Called between the radio's runs: inputs, outputs, tools, the clock. The radio itself is air_poll (main.c).
+void lorat_loop(void) {
+  uint32_t now = hw_ms();
+  scanInputs(now);
+  driveOutputs(now);
+  timeKeep.keep(now);
+  if (now - lastTempCheck > 10000 || lastTemp == -1000) {
+    lastTempCheck = now;
+    lastTemp = hw_temp_x10();
+    tooHot = lastTemp > HOT_X10;
+  }
+  // inputs go out one at a time, to every RX
+  if (linkUp && radioUp && !tooHot && inQn && !P.busy && !tool.waiting) {
+    static int next = 0;
+    if (proto_send(&P, next % P.npeer, inQ[0], 2, now)) {
+      if (++next >= P.npeer) { next = 0; memmove(inQ, inQ + 1, (size_t)(--inQn) * 2); }
+    }
+  }
+  // a message finished
+  if (P.have_done) {
+    P.have_done = 0;
+    const proto_done_t &dn = P.done;
+    if (tool.waiting && dn.peer == tool.peer) {
+      tool.waiting = false; tool.got = dn; tool.have = true;
+      if (range.on) runDone(range, dn);
+      if (lt.on) runDone(lt, dn);
+      if (tool.what && !strcmp(tool.what, "rollcall") && dn.peer + 1 < P.npeer) {
+        uint8_t b = B_PING;
+        startTool("rollcall", dn.peer + 1, &b, 1);
+      }
+    }
+    if (dn.result == R_ANSWERED) missingWatch.heard(idOf(P.peer[dn.peer].name), now);
+  }
+  runPoll(range, now, "range");
+  runPoll(lt, now, "long");
+  savePeerCrystals();
+  P.status_byte = 0 | (missingWatch.any(now) ? 1 : 0) << 2 | (cfg.nOut && outOn[0]) << 4;
+  // the light: blue blink while the app talks to it, green when its partners answer, red if the radio failed
+  uint32_t t = now % 2000;
+  if (blinkUntil && (int32_t)(now - blinkUntil) < 0) hw_led(t % 200 < 100 ? 40 : 0, t % 200 < 100 ? 40 : 0, t % 200 < 100 ? 40 : 0);
+  else if (lightQuietUntil && (int32_t)(now - lightQuietUntil) < 0) hw_led(0, 0, 0);
+  else if (!radioUp) hw_led(t < 300 ? 30 : 0, 0, 0);
+  else if (!linkUp) hw_led(0, 0, t < 100 ? 30 : 0);
+  else hw_led(0, t < 60 ? 30 : 0, 0);
+}

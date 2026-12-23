@@ -24,6 +24,7 @@
  * the other during the cycle-exact transmit kernel.
  */
 #include "capture.h"
+#include "feed.h" /* LoRat */
 
 #include <stdbool.h>
 
@@ -477,8 +478,10 @@ void CORE1_CODE __attribute__((noreturn)) core1_main(void)
     }
 }
 
-/* The ROM's working memory, kept here while a run overwrites it. */
-static uint32_t rom_data[ROM_DATA_BYTES / 4];
+/* The ROM's working memory, kept here while a run overwrites it. LoRat: in PSRAM (main.c sets it), to leave fast memory
+ * for the receiver. */
+uint32_t *capture_rom_save;
+#define rom_data capture_rom_save
 
 static void copy_words(volatile uint32_t *to, const volatile uint32_t *from, unsigned words)
 {
@@ -520,6 +523,7 @@ unsigned capture_run(unsigned seconds)
     uint64_t started = timer_ticks();
     ring.t0 = (uint32_t)started;
     ring.epoch[0] = ring.t0;
+    feed_begin(started); /* LoRat: where the run starts on the board's timeline */
     REG(DUMP_CTRL_REG) = ring.dump_control | DUMP_CTRL_RUN;
     memory_barrier();
     ring.started = 1;

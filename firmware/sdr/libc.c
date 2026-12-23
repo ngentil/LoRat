@@ -7,10 +7,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* LoRat: word at a time when both ends are aligned (the receiver copies a few KB every quarter pip). */
 void *memset(void *destination, int value, size_t size)
 {
     unsigned char *d = destination;
-    for (size_t i = 0; i < size; i++)
+    size_t i = 0;
+    if (!((uintptr_t)d & 3)) {
+        uint32_t w = (unsigned char)value * 0x01010101u;
+        for (; i + 4 <= size; i += 4)
+            *(uint32_t *)(d + i) = w;
+    }
+    for (; i < size; i++)
         d[i] = (unsigned char)value;
     return destination;
 }
@@ -19,7 +26,11 @@ void *memcpy(void *destination, const void *source, size_t size)
 {
     unsigned char *d = destination;
     const unsigned char *s = source;
-    for (size_t i = 0; i < size; i++)
+    size_t i = 0;
+    if (!(((uintptr_t)d | (uintptr_t)s) & 3))
+        for (; i + 4 <= size; i += 4)
+            *(uint32_t *)(d + i) = *(const uint32_t *)(s + i);
+    for (; i < size; i++)
         d[i] = s[i];
     return destination;
 }

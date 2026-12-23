@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "air.h"
 
-#define FEED_RING 2048                  // 8 ms of samples at 250 kHz
+#define FEED_RING 1024                  // 4 ms of samples at 250 kHz
 
 typedef struct {
   // filled by the lanes, emptied by core 0
@@ -20,5 +20,6 @@ extern feed_t feed;
 extern air_t *feed_air;                 // the receiver the samples go to (0: none, samples dropped)
 extern volatile uint32_t feed_want_stop;   // core 0 asks the capture to stop at the next unit
 
-void feed_begin(uint64_t base_raw);
+void feed_begin(uint64_t ticks);        // the 16 MHz timer tick of the run's first sample
+void feed_check(void);                  // main.c: decides when core 0 needs the radio's run to stop
 uint32_t feed_quarter_cost(void);       // what one quarter has cost at most so far, in cycles

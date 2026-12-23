@@ -485,79 +485,141 @@ void coex_pti_print(void) {}
 
 int64_t esp_timer_get_time(void) { return (int64_t)(timer_ticks() / 16); }
 
-#ifdef ESPDR_TX
-/* ---- transmitter (experimental) ---------------------------------------------------------------- */
-#include "transmit.h"
+/* ---- LoRat: the transmitter -------------------------------------------------------------------------------------------
+ * Replaces esp32-sdr-trx's record player. The PHY's own test tone is keyed, and each pip moves the PLL's low byte to
+ * 64 + spot, held for exactly 524288 CPU cycles (65536 / 30 MHz). See lorat_radio.h. */
+#include "lorat_radio.h"
 
 extern void txcal_debuge_mode(void);
 extern void txcal_work_mode(void);
 extern void start_tx_tone_step(int a, int i, int g, int b, int q, int h);
 
-#define TX_FRONTEND_I_REG (*(volatile uint32_t *)0x60006040u)
-#define TX_RING_BASE 0x3FCB0000u /* capture banks 0..2; bank 3 holds the ROM's working memory */
-#define TX_RING_RECORDS (TX_RING_BYTES / TX_RECORD_BYTES)
-#define TX_WATCHDOG_CYCLES 120000000u /* 500 ms */
-#define TX_CARRIER_LEAD_US 20000u
-#define TX_STATUS_PERIOD_US 5000u
+#define LORAT_STEP_MHZ 457763  /* one PLL low-byte step, in thousandths of a hertz: 30 MHz / 65536 */
 
 static struct {
-    uint32_t lo_hz, rate_hz, limit_s;
-    int32_t drift_hz;
-    uint32_t word;
-    bool prepared;
-} tx = {.rate_hz = 40000, .limit_s = 600};
+    uint32_t fc_hz, word;      /* spot 64's frequency and its PLL word (low byte 128) */
+    int ready;
+    uint32_t prep_cycles, restore_cycles, prep_max, restore_max;
+} lt;
 
-/* Bits 17:10 of the frontend register hold (-g) & 0xFF: the gain code; smaller g is stronger (0.28 dB per code for g <= 127). */
-static inline void tx_set_gain(unsigned g)
+int lorat_plan(uint32_t want_hz, uint32_t *fc_hz)
 {
-    TX_FRONTEND_I_REG = (TX_FRONTEND_I_REG & ~(0xFFu << 10)) | (((0u - g) & 0xFFu) << 10);
+    struct esp32s3_lo_plan plan;
+    if (want_hz < LORAT_MIN_HZ || want_hz > LORAT_MAX_HZ)
+        return 0;
+    if (want_hz > LORAT_SPUR_HZ - LORAT_SPUR_GAP_HZ && want_hz < LORAT_SPUR_HZ + LORAT_SPUR_GAP_HZ)
+        return 0;
+    if (!esp32s3_plan_lo(want_hz, ESP32S3_LO_NORMAL, &plan))
+        return 0;
+    int low = (int)(plan.sdm_word & 0xFF);
+    uint32_t fc = want_hz + (uint32_t)(((int64_t)(128 - low) * LORAT_STEP_MHZ) / 1000);
+    if (!esp32s3_plan_lo(fc, ESP32S3_LO_NORMAL, &plan) || (plan.sdm_word & 0xFF) != 128)
+        return 0;
+    /* every spot inside the band, and clear of the spur */
+    uint32_t lo = fc - 64u * LORAT_STEP_MHZ / 1000, hi = fc + 63u * LORAT_STEP_MHZ / 1000;
+    if (lo < LORAT_MIN_HZ || hi > LORAT_MAX_HZ || (hi > LORAT_SPUR_HZ - LORAT_SPUR_GAP_HZ && lo < LORAT_SPUR_HZ + LORAT_SPUR_GAP_HZ))
+        return 0;
+    lt.fc_hz = fc;
+    lt.word = plan.sdm_word;
+    lt.ready = 1;
+    *fc_hz = fc;
+    return 1;
 }
 
-unsigned radio_tx_set(unsigned op, uint32_t arg)
+uint32_t lorat_rx_lo(void) { return lt.fc_hz - LORAT_RX_OFFSET_HZ; }
+
+/* Maker's scale: Espressif's tone test asks for att = asked + 40 - (signed low byte of 0x60006004), quarter dB, from 20 dBm. */
+static int lorat_att(int dbm)
 {
-    switch (op) {
-    case TX_OP_LO:
-        if (arg < TX_MIN_HZ / 100u || arg > TX_MAX_HZ / 100u)
-            return CTL_BAD_ARGUMENT;
-        tx.lo_hz = arg * 100u;
-        return CTL_OK;
-    case TX_OP_RATE:
-        if (arg < 8000 || arg > 40000)
-            return CTL_BAD_ARGUMENT;
-        tx.rate_hz = arg;
-        return CTL_OK;
-    case TX_OP_DRIFT:
-        tx.drift_hz = (int16_t)arg;
-        return tx.drift_hz >= -2000 && tx.drift_hz <= 2000 ? CTL_OK : CTL_BAD_ARGUMENT;
-    case TX_OP_LIMIT:
-        if (arg < 1 || arg > 3600)
-            return CTL_BAD_ARGUMENT;
-        tx.limit_s = arg;
-        return CTL_OK;
-    default:
-        return CTL_UNKNOWN_OP;
+    int asked = (20 - dbm) * 4;
+    int8_t trim = (int8_t)(REG(0x60006004u) & 0xFF);
+    int att = asked + 40 - trim;
+    return att < 0 ? 0 : att > 127 ? 127 : att;
+}
+
+int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, uint32_t start_cycle, uint32_t *ended_cycle)
+{
+    if (!lt.ready || nsym <= 0 || dbm < LORAT_MIN_DBM || dbm > LORAT_MAX_DBM || receiver.status != ESP_RADIO_OK)
+        return -1;
+    uint32_t t = cpu_cycles();
+    bool ok = release_receiver() && tune_pll(lt.fc_hz);
+    if (ok) {
+        txcal_debuge_mode();  /* the PHY's own transmit test mode; it may move the PLL, so tune again */
+        ok = tune_pll(lt.fc_hz);
     }
+    lt.prep_cycles = cpu_cycles() - t;
+    if (lt.prep_cycles > lt.prep_max)
+        lt.prep_max = lt.prep_cycles;
+    int late = 0;
+    if (ok) {
+        uint32_t base = lt.word & ~0xFFu;
+        (void)base;
+        analog_write(I2C_SDM, 5, (uint8_t)(64 + spots[0][0]));
+        if ((int32_t)(cpu_cycles() - start_cycle) > 0) {
+            late = 1;
+            start_cycle = cpu_cycles();
+        }
+        while ((int32_t)(cpu_cycles() - start_cycle) < 0) {}
+        start_tx_tone_step(1, 0, lorat_att(dbm), 0, 0, 0);
+        /* each pip's start is worked out from the beginning, so rounding never adds up */
+        for (int s = 0; s < nsym; s++)
+            for (int k = 0; k < 64; k++) {
+                uint32_t at = start_cycle + (uint32_t)(s * 64 + k) * LORAT_PIP_CYCLES;
+                while ((int32_t)(cpu_cycles() - at) < 0) {}
+                analog_write(I2C_SDM, 5, (uint8_t)(64 + (spots[s][k] & 127)));
+            }
+        uint32_t end = start_cycle + (uint32_t)nsym * 64u * LORAT_PIP_CYCLES;
+        while ((int32_t)(cpu_cycles() - end) < 0) {}
+        start_tx_tone_step(0, 0, 0, 0, 0, 0);
+        analog_write(I2C_SDM, 5, 128);
+        *ended_cycle = end;
+    }
+    t = cpu_cycles();
+    txcal_work_mode();
+    receiver.status = reconfigure(true);
+    lt.restore_cycles = cpu_cycles() - t;
+    if (lt.restore_cycles > lt.restore_max)
+        lt.restore_max = lt.restore_cycles;
+    if (!ok || receiver.status != ESP_RADIO_OK)
+        return -2;
+    return late;
 }
 
-
-/* The chip's temperature sensor (part of the SAR ADC on the S3), driven as the SDK's sar_periph_ctrl does. 16 raw readings are summed. */
-uint32_t radio_tx_temp(unsigned range)
+/* A plain tone on one spot for ms milliseconds (at most LORAT_TONE_MS), for the loudness test and bench checks. */
+int lorat_tone(int spot, int dbm, uint32_t ms)
 {
-    static const uint8_t dac[5] = {5, 7, 15, 11, 10};         /* I2C_SARADC_TSENS_DAC of the ranges (temperature_sensor_attributes) */
-    if (range > 4)
-        range = 2;
+    if (ms > LORAT_TONE_MS)
+        ms = LORAT_TONE_MS;
+    static uint8_t one[1][64];
+    for (int k = 0; k < 64; k++)
+        one[0][k] = (uint8_t)spot;
+    int left = (int)(ms * 240000u / (64u * LORAT_PIP_CYCLES));
+    if (left < 1)
+        left = 1;
+    uint32_t end;
+    return lorat_send(one, left, dbm, cpu_cycles() + 2400000u, &end);   /* whole symbols of one spot */
+}
+
+void lorat_turnround(uint32_t *prep_us, uint32_t *restore_us, uint32_t *prep_max_us, uint32_t *restore_max_us)
+{
+    *prep_us = lt.prep_cycles / 240;
+    *restore_us = lt.restore_cycles / 240;
+    *prep_max_us = lt.prep_max / 240;
+    *restore_max_us = lt.restore_max / 240;
+}
+
+/* The chip's temperature sensor (part of the SAR ADC on the S3), driven as the SDK's sar_periph_ctrl does, range 2
+ * (-10 to 80 C). Degrees x10, without the chip's own calibration (about 1 C out). */
+int lorat_temp_x10(void)
+{
     REG(0x6000E044u) &= ~(1u << 18);                            /* ANA_CONFIG_REG, I2C_SAR_M: the I2C bus to the SAR block on */
     REG(0x6000E048u) |= (1u << 16);                             /* ANA_CONFIG2_REG, ANA_SAR_CFG2_M */
     REG(SYSTEM_PERIP_CLK_EN0_REG) |= SYSTEM_APB_SARADC_CLK_EN;
-    REG(SYSTEM_PERIP_RST_EN0_REG) |= SYSTEM_APB_SARADC_RST;
-    REG(SYSTEM_PERIP_RST_EN0_REG) &= ~SYSTEM_APB_SARADC_RST;
     SENS.sar_peri_clk_gate_conf.tsens_clk_en = 1;
-    SENS.sar_peri_reset_conf.tsens_reset = 1;
-    SENS.sar_peri_reset_conf.tsens_reset = 0;
     SENS.sar_tctrl.tsens_power_up_force = 1;
     SENS.sar_tctrl2.tsens_xpd_force = 1;
     SENS.sar_tctrl.tsens_power_up = 1;
-    analog_write_bits(0x69, 6, 0x0F, dac[range]);               /* I2C_SAR_ADC, I2C_SARADC_TSENS_DAC */
+    analog_write_bits(0x69, 6, 0x0F, 15);                       /* I2C_SARADC_TSENS_DAC: range 2 */
     delay_us(400);
     uint32_t sum = 0;
     for (unsigned k = 0; k < 16; k++) {
@@ -569,173 +631,6 @@ uint32_t radio_tx_temp(unsigned range)
         sum += REG(0x60008850u) & 0xFFu;                        /* tsens_out */
         delay_us(50);
     }
-    return (range << 24) | sum;
+    /* IDF: 0.4386 x raw - 20.52 for this range */
+    return (int)((int64_t)sum * 4386 / 16 / 1000) - 205;
 }
-
-unsigned radio_tx_begin(uint32_t *word)
-{
-    struct esp32s3_lo_plan plan;
-    tx.prepared = false;
-    if (tx.lo_hz < TX_MIN_HZ || tx.lo_hz > TX_MAX_HZ || !esp32s3_plan_lo(tx.lo_hz, ESP32S3_LO_NORMAL, &plan))
-        return CTL_BAD_ARGUMENT;
-    *word = plan.sdm_word;
-    unsigned low = plan.sdm_word & 0xFF;
-    if (low < TX_LOW_MARGIN || low > 255 - TX_LOW_MARGIN)
-        return CTL_BAD_ARGUMENT; /* the host moves the LO by up to 22 kHz so that the offsets never carry into the next byte */
-    if (receiver.status != ESP_RADIO_OK)
-        return CTL_NOT_READY;
-    bool ok = release_receiver() && tune_pll(tx.lo_hz);
-    if (ok) {
-        txcal_debuge_mode(); /* the PHY's own transmit test mode; it may move the PLL, so tune again */
-        ok = tune_pll(tx.lo_hz);
-    }
-    if (!ok) {
-        txcal_work_mode();
-        receiver.status = reconfigure(true);
-        return CTL_FAILED;
-    }
-    tx.word = plan.sdm_word;
-    tx.prepared = true;
-    return CTL_OK;
-}
-
-/* Takes what the host has sent into the ring (at most one USB packet per call). */
-static inline void tx_pull(volatile uint32_t *ring, uint32_t *head, uint32_t tail, uint32_t *stage, unsigned *count, uint32_t *last_rx,
-                           uint32_t *overruns)
-{
-    int c;
-    for (unsigned budget = 64; budget && (c = serial_read()) >= 0; budget--) {
-        *stage |= (uint32_t)c << (8 * *count);
-        *last_rx = cpu_cycles();
-        if (++*count == TX_RECORD_BYTES) {
-            uint32_t next = *head + 1 == TX_RING_RECORDS ? 0 : *head + 1;
-            if (next == tail) {
-                (*overruns)++; /* the host did not respect the fill level: drop */
-            } else {
-                ring[*head] = *stage;
-                *head = next;
-            }
-            *stage = 0;
-            *count = 0;
-        }
-    }
-}
-
-static inline uint32_t sat8(uint32_t v) { return v > 255 ? 255 : v; }
-
-uint32_t radio_tx_run(void)
-{
-    volatile uint32_t *ring = (volatile uint32_t *)TX_RING_BASE;
-    uint32_t head = 0, tail = 0, stage = 0, overruns = 0, underruns = 0, late = 0, last_rx = cpu_cycles();
-    unsigned staged = 0, reason = TX_END_REQUESTED, seq = 0;
-    bool ended = false, carrier = false;
-    const uint32_t period = 240000000u / tx.rate_hz;
-    const uint32_t base = tx.word & 0xFF;
-    uint32_t status_due = cpu_cycles();
-    uint32_t end_flag_seen = 0;
-
-    /* wait for the prefill (or a short clip that already carries the end record), reporting the fill level meanwhile */
-    uint32_t started = cpu_cycles();
-    for (;;) {
-        tx_pull(ring, &head, tail, &stage, &staged, &last_rx, &overruns);
-        uint32_t fill = head >= tail ? head - tail : head + TX_RING_RECORDS - tail;
-        if (fill >= TX_PREFILL)
-            break;
-        if (fill && ((ring[(head ? head : TX_RING_RECORDS) - 1] >> 24) & TX_FLAG_END))
-            break;
-        if (cpu_cycles() - started > 3u * 240000000u) {
-            reason = TX_END_WATCHDOG;
-            ended = true;
-            break;
-        }
-        if ((int32_t)(cpu_cycles() - status_due) >= 0) {
-            uint8_t f[TX_STATUS_BYTES] = {TX_STATUS_MAGIC, (uint8_t)seq++, (uint8_t)fill, (uint8_t)(fill >> 8), 0, 0, 0, 0};
-            f[7] = (uint8_t)(0x100 - (f[0] + f[1] + f[2] + f[3] + f[4] + f[5] + f[6]));
-            serial_try_write(f, sizeof(f));
-            status_due += TX_STATUS_PERIOD_US * 240u;
-        }
-    }
-
-    uint32_t played = 0;
-    if (!ended) {
-        /* key the carrier at the weakest end of the smooth gain branch, with 20 ms of plain carrier before the first record */
-        start_tx_tone_step(1, 0, TX_GAIN_WEAKEST, 0, 0, 0);
-        carrier = true;
-        int32_t c = (int32_t)(-((int64_t)tx.drift_hz << 24) * 65536 / 30000000), cacc = 0; /* drift correction in word steps, Q24 */
-        uint32_t lead_end = cpu_cycles() + TX_CARRIER_LEAD_US * 240u;
-        while ((int32_t)(cpu_cycles() - lead_end) < 0)
-            tx_pull(ring, &head, tail, &stage, &staged, &last_rx, &overruns);
-        for (uint32_t i = 0; i < tx.rate_hz / 50u; i++)
-            c -= c >> 15;
-        int32_t e1 = 0, e2 = 0; /* quantisation errors of the last two updates, Q16 */
-        uint32_t record = TX_GAIN_WEAKEST << 16;
-        const uint32_t total = tx.limit_s * tx.rate_hz;
-        uint32_t next = cpu_cycles() + period;
-        uint32_t status_every = tx.rate_hz / 200u, status_count = 0;
-        while (!ended) {
-            if ((int32_t)(cpu_cycles() - next) > 0)
-                late++;
-            while ((int32_t)(cpu_cycles() - next) < 0)
-                ;
-            next += period;
-            tx_pull(ring, &head, tail, &stage, &staged, &last_rx, &overruns);
-            if (tail != head) {
-                record = ring[tail];
-                tail = tail + 1 == TX_RING_RECORDS ? 0 : tail + 1;
-                if ((record >> 24) & TX_FLAG_END)
-                    end_flag_seen = 1;
-            } else {
-                underruns++;
-                if (cpu_cycles() - last_rx > TX_WATCHDOG_CYCLES) {
-                    reason = TX_END_WATCHDOG;
-                    break;
-                }
-            }
-            unsigned g = (record >> 16) & 0xFF;
-            g = g < TX_GAIN_STRONGEST ? TX_GAIN_STRONGEST : g > TX_GAIN_WEAKEST ? TX_GAIN_WEAKEST : g;
-            int32_t v = (int32_t)(int16_t)(record & 0xFFFF) * 4096; /* 1/16 step in Q16 */
-            cacc += c;
-            int32_t wc = (cacc + (1 << 23)) >> 24;
-            cacc -= wc << 24;
-            c -= c >> 15;
-            int32_t u = v - 2 * e1 + e2; /* second-order error feedback: noise transfer function (1 - z^-1)^2 */
-            int32_t w = (u + 0x8000) >> 16;
-            e2 = e1;
-            e1 = w * 65536 - u;
-            int32_t dw = w + wc;
-            dw = dw > TX_MAX_STEPS ? TX_MAX_STEPS : dw < -TX_MAX_STEPS ? -TX_MAX_STEPS : dw;
-            tx_set_gain(g);
-            analog_write(I2C_SDM, 5, (uint8_t)((int32_t)base + dw));
-            played++;
-            if (end_flag_seen) {
-                ended = true;
-                break;
-            }
-            if (played >= total) {
-                reason = TX_END_LIMIT;
-                break;
-            }
-            if (++status_count >= status_every) {
-                status_count = 0;
-                uint32_t fill = head >= tail ? head - tail : head + TX_RING_RECORDS - tail;
-                uint8_t f[TX_STATUS_BYTES] = {TX_STATUS_MAGIC, (uint8_t)seq++, (uint8_t)fill, (uint8_t)(fill >> 8),
-                                              (uint8_t)sat8(underruns), (uint8_t)sat8(late), TX_STATUS_CARRIER, 0};
-                f[7] = (uint8_t)(0x100 - (f[0] + f[1] + f[2] + f[3] + f[4] + f[5] + f[6]));
-                serial_try_write(f, sizeof(f));
-            }
-        }
-    }
-
-    if (carrier) {
-        analog_write(I2C_SDM, 5, (uint8_t)base);
-        start_tx_tone_step(0, 0, 0, 0, 0, 0);
-    }
-    txcal_work_mode();
-    receiver.status = reconfigure(true);
-    tx.prepared = false;
-    if (receiver.status != ESP_RADIO_OK)
-        reason = TX_END_FAILED;
-    (void)overruns;
-    return (uint32_t)reason << 24 | sat8(underruns) << 16 | (late > 0xFFFF ? 0xFFFF : late);
-}
-#endif

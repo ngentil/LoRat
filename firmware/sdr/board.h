@@ -12,13 +12,8 @@
 #define REG(address) (*(volatile uint32_t *)(address))
 
 /* Link GPIOs in lane order: lane 0 (core 0) first, then lane 1 (core 1). */
-#define LINK_GPIOS 4, 5, 6, 7, 15, 16, 17, 18, 3, 46, 9, 10, 11, 12, 13, 14
-#define LINK_LINES 16
+/* LoRat: esp32-sdr-trx's link GPIOs are gone; this firmware drives no pins of its own for the radio. */
 
-/* IO_MUX drive-strength field for a 10 mA output. GPIO17 and GPIO18 have
- * the 10 mA and 20 mA encodings swapped (ESP32-S3 errata). */
-#define LINK_DRIVE_10MA 1
-#define LINK_DRIVE_10MA_GPIO17_18 2
 
 /* Four 64 KiB capture banks; the ADC writer owns one at a time. */
 #define CAPTURE_BANK_BASE 0x3FCB0000u

@@ -12,6 +12,8 @@ unsigned capture_run(unsigned seconds);
 
 /* LoRat: set to end the run at the next unit (cleared by capture_run). */
 extern volatile uint32_t capture_stop_wanted;
+/* LoRat: ROM_DATA_BYTES of memory to keep the ROM's own data in during a run (PSRAM). */
+extern uint32_t *capture_rom_save;
 
 /* Statistics of the last run, indexed by ESP_STAT_*. */
 uint32_t capture_stat(unsigned index);

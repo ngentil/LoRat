@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// What the board logic (lorat.cpp) needs from the chip. main.c gives it on the S3; pc/ gives a pretend board.
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+uint32_t hw_ms(void);
+uint64_t hw_raw(void);                        // the radio's timeline: 250 kHz samples since power-up
+uint32_t hw_random(void);                     // the chip's random number generator
+void hw_mac(uint8_t mac[6]);
+void hw_serial_write(const char *s, int n);   // to the app, over USB
+void hw_restart(void);
+// pins: an output's level is set before its driver is turned on, so it never glitches on
+int hw_pin_ok(int pin);                       // exists on this chip, and isn't one of the N16R8's forbidden pins
+void hw_pin_input(int pin, int pull);         // pull: 0 none, 1 up, 2 down
+int hw_pin_read(int pin);
+void hw_pin_output(int pin, int level);
+void hw_pin_release(int pin);                 // back to an input with no pull
+void hw_led(uint8_t r, uint8_t g, uint8_t b); // the board's own light (GPIO48 on an N16R8 dev board)
+// settings: one block, kept through a power cut (two copies)
+int hw_settings_load(char *buf, int cap);     // length, or 0 if there are none
+int hw_settings_save(const char *buf, int n); // 1 when saved
+// the radio
+int hw_radio_ok(void);
+int hw_psram_ok(void);
+int hw_set_channel(uint32_t want_hz, uint32_t *fc_hz);   // 1 if it's allowed and set
+int hw_tone(int spot, int dbm, uint32_t ms);
+int hw_temp_x10(void);
+// numbers the board keeps about itself, for the app's stats page
+typedef struct {
+  uint32_t core0_busy_pct, core1_busy_pct, quarter_us_max, quarter_us_avg, lost_samples, slips, runs, run_fails;
+  uint32_t prep_us, restore_us, prep_max_us, restore_max_us, late_sends, sha_hw, psram_kb;
+} hw_stats_t;
+void hw_stats(hw_stats_t *s);
+int hw_selftest(char *why, int cap, void *scratch, int scratch_len);   // 1 if the board's own checks pass
+
+#ifdef __cplusplus
+}
+#endif

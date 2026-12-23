@@ -1,0 +1,5 @@
+# LoRat on an ESP32-S3 N16R8 (16 MB flash). One app, no updates over the air: LoRat updates over USB.
+# Name,     Type, SubType,  Offset,   Size
+settings,   data, 0x40,     0x9000,   0x2000
+phy_init,   data, phy,      0xf000,   0x1000
+factory,    app,  factory,  0x10000,  0x200000

@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The board's console on a pretend board: settings, pins, safety rules, and the Ratcomms commands it can't do.
+#include <stdio.h>
+#include <string.h>
+#include "lorat_board.h"
+
+extern uint32_t fake_ms; extern int fake_restarts; extern char fake_out[]; extern int fake_out_n;
+extern int fake_pin_mode[], fake_pin_level[], fake_pin_in[];
+extern char fake_settings[]; extern int fake_settings_n;
+static int fails;
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n   last answer: %s\n", __LINE__, #c, fake_out); fails++; } } while (0)
+
+static const char *cmd(const char *s) {
+  fake_out_n = 0; fake_out[0] = 0;
+  for (const char *p = s; *p; p++) lorat_serial_byte(*p);
+  lorat_serial_byte('\n');
+  return fake_out;
+}
+static int has(const char *s) { return strstr(fake_out, s) != 0; }
+
+int main(void) {
+  lorat_init(0);
+  cmd("{\"cmd\":\"info\"}");
+  CHECK(has("\"link\":\"lorat\"") && has("\"ok\":true"));
+  CHECK(has("\"forbidden_pins\":\"19,20,26,27,28,29,30,31,32,33,34,35,36,37\""));
+  CHECK(!has("\"key\""));
+  // terminals never list a forbidden pin
+  { const char *g = strstr(fake_out, "\"gpio\":["); const char *e = g ? strchr(g, ']') : 0;
+    char arr[400] = ""; if (g && e) memcpy(arr, g, e - g);
+    CHECK(g && !strstr(arr, ",19,") && !strstr(arr, ",20,") && !strstr(arr, ",26,") && !strstr(arr, ",37,") && strstr(arr, ",18,")); }
+  cmd("not json");
+  CHECK(has("\"ok\":false") && has("bad json"));
+  // Ratcomms commands that can't work answer with a reason
+  cmd("{\"cmd\":\"ble_keep\"}");
+  CHECK(has("\"ok\":false") && has("Bluetooth"));
+  cmd("{\"cmd\":\"rx_ota_begin\"}");
+  CHECK(has("Plug the RX in"));
+  cmd("{\"cmd\":\"ride_pair\"}");
+  CHECK(has("vehicles"));
+  cmd("{\"cmd\":\"nonsense\"}");
+  CHECK(has("unknown command"));
+  // forbidden pins refused
+  cmd("{\"cmd\":\"config\",\"config\":{\"name\":\"rx one\",\"role\":\"RX\",\"outputs\":[{\"ch\":1,\"pin\":26}]}}");
+  CHECK(has("\"ok\":false") && has("pin"));
+  cmd("{\"cmd\":\"config\",\"config\":{\"name\":\"rx one\",\"role\":\"RX\",\"outputs\":[{\"ch\":1,\"pin\":19}]}}");
+  CHECK(has("\"ok\":false"));
+  // band refused
+  cmd("{\"cmd\":\"config\",\"config\":{\"name\":\"rx one\",\"role\":\"RX\",\"lorat\":{\"khz\":2450000}}}");
+  CHECK(has("2402 to 2449"));
+  cmd("{\"cmd\":\"config\",\"config\":{\"name\":\"rx one\",\"role\":\"RX\",\"lorat\":{\"khz\":2440500}}}");
+  CHECK(has("2440"));
+  // vehicles and hold-to-run refused
+  cmd("{\"cmd\":\"config\",\"config\":{\"name\":\"tx\",\"role\":\"TX\",\"inputs\":[{\"ch\":1,\"pin\":4,\"fast\":true}]}}");
+  CHECK(has("hold-to-run"));
+  // an RX listens to one TX
+  cmd("{\"cmd\":\"config\",\"config\":{\"name\":\"rx\",\"role\":\"RX\",\"lorat\":{\"peers\":[\"11111111\",\"22222222\"]}}}");
+  CHECK(has("one TX"));
+  // a good RX setup
+  const char *good = "{\"cmd\":\"config\",\"config\":{\"name\":\"Back gate\",\"role\":\"RX\",\"group\":\"0a0b0c0d\","
+    "\"key\":\"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\","
+    "\"outputs\":[{\"ch\":1,\"pin\":5,\"active_low\":true,\"name\":\"Relay 1\"},{\"ch\":2,\"pin\":6}],"
+    "\"map\":[{\"src\":\"11111111\",\"in\":1,\"out\":1,\"mode\":\"pulse\",\"ms\":1000,\"invert\":false}],"
+    "\"lorat\":{\"peers\":[\"11111111\"],\"switch\":true}}}";
+  cmd(good);
+  CHECK(has("\"ok\":true"));
+  // a new group never starts switching outputs
+  cmd("{\"cmd\":\"info\"}");
+  CHECK(has("\"switch\":false"));
+  CHECK(!has("00112233"));          // the key never comes back
+  CHECK(has("\"name\":\"Back gate\""));
+  // outputs are at their off level: active low = high
+  CHECK(fake_pin_mode[5] == 2 && fake_pin_level[5] == 1);
+  CHECK(fake_pin_mode[6] == 2 && fake_pin_level[6] == 0);
+  // a test output needs the switch on
+  cmd("{\"cmd\":\"out\",\"ch\":1,\"on\":true}");
+  CHECK(has("Let LoRat switch outputs"));
+  CHECK(fake_pin_level[5] == 1);
+  // turning switching on needs the hold page's flag
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"switch\":true}}");
+  CHECK(has("hold-to-accept"));
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"switch\":true,\"untested_ok\":true}}");
+  CHECK(has("\"ok\":true") && has("\"switch\":true"));
+  // power goes up one step at a time, and never above 20
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"dbm\":10}}");
+  CHECK(has("one step"));
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"dbm\":2}}");
+  CHECK(has("\"dbm\":2"));
+  // the settings come back after a power cut, with the key, and outputs start off
+  fake_pin_level[5] = 0;
+  lorat_init(0);
+  CHECK(fake_pin_level[5] == 1);
+  cmd("{\"cmd\":\"info\"}");
+  CHECK(has("\"name\":\"Back gate\"") && has("\"switch\":true") && has("\"dbm\":2"));
+  CHECK(strstr(fake_settings, "00112233") != 0);
+  // the link tools say why they can't run on a board with no PSRAM
+  cmd("{\"cmd\":\"lorat\",\"do\":\"ping\"}");
+  CHECK(has("\"ok\":false") && has("PSRAM"));
+  cmd("{\"cmd\":\"lorat\",\"do\":\"tone\"}");
+  CHECK(has("\"ok\":false"));
+  // the clock
+  cmd("{\"cmd\":\"time\",\"local\":220000000}");
+  CHECK(has("\"known\":true"));
+  // wipe
+  cmd("{\"cmd\":\"reset\"}");
+  CHECK(fake_restarts == 1);
+  lorat_init(0);
+  cmd("{\"cmd\":\"info\"}");
+  CHECK(!has("Back gate"));
+  if (!fails) printf("console tests passed\n");
+  return fails != 0;
+}

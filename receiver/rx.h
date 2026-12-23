@@ -30,7 +30,8 @@ void pattern(const hmac_t *k, const sha_t *prefix, const char *rest, size_t n, u
 
 // The tables live in the extra memory on a board. tab: SLOTS of PIPS x FIRST (640 KB each). next: PIPS x NEXT (32 KB).
 // lost: PIPS x LOSTN (160 KB). Row p of a table holds every pattern's p-th spot.
-typedef struct { uint8_t *tab[SLOTS], *next, *lost; } rx_mem_t;
+// Big memory the receiver is given: PSRAM on a board. sum: one score per first-byte pattern while a message is read.
+typedef struct { uint8_t *tab[SLOTS], *next, *lost; uint16_t *sum; } rx_mem_t;
 
 typedef struct {
   hmac_t key;                         // the key messages, answers and listen-ups are made with now (a session key, often)
@@ -57,7 +58,6 @@ typedef struct {
   char kind[8];                       // "data", or "answer" while reading an answer
   char ctx[2 * MAXLEN + 2];           // answers only: the message they answer, in hex, then "."
   uint8_t msg[MAXLEN];
-  uint16_t sum[FIRST];
   rx_mem_t mem;
   uint32_t tabslot[SLOTS];            // which slot each first-byte table holds; 0 = none yet
   int lost_ready;                     // the table for "lost" has been worked out for this key
