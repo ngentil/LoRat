@@ -245,7 +245,7 @@ for i,(t,b_,f,k) in enumerate([('Names','"open", "pump on", "temperature"',C('#f
     c.setFillColor(f); c.setStrokeColor(LINE); c.setLineWidth(.8); c.roundRect(M,y-h,CW,h,5,fill=1,stroke=1); txt(M+14,y-22.5,t,13,k,True); txt(M+100,y-22,b_,12,INK); y-=h+5
 y=para('The names live in the app and on the boards. Adding one never touches the radio or the security.',M,y-1,CW,12,MUT)
 y=para('<b>The first byte says what kind of message it is</b>',M,y-10,CW,14)-7
-for i,r in enumerate([('First byte','Name','What follows'),('0','Raw data: anything you like','Up to 63 bytes'),('1 to 5','open, close, stop, on, off','Nothing'),('32 to 34','temperature, humidity, vibration','2 bytes'),('64','text','Up to 63 bytes'),('128 to 239','Yours: 112 names you set in the app','Nothing, or up to 63 bytes'),('240 to 245','ping, signal, status, time, dummy','See page 14'),('The rest','Spare, for later','')]):
+for i,r in enumerate([('First byte','Name','What follows'),('0','Raw data: anything you like','Up to 63 bytes'),('1 to 5','open, close, stop, on, off','Nothing'),('32 to 34','temperature, humidity, vibration','2 bytes'),('64','text','Up to 63 bytes'),('128 to 239','Yours: 112 names you set in the app','Nothing, or up to 63 bytes'),('240 to 244','ping, signal, status, time, dummy','See page 14'),('The rest','Spare, for later','')]):
     if i==0: c.setFillColor(GR); c.rect(M,y-22,CW,22,fill=1,stroke=0)
     if i==5: c.setFillColor(GOL); c.rect(M,y-22,CW,22,fill=1,stroke=0)
     c.setStrokeColor(LINE); c.setLineWidth(.6); c.line(M,y-22,W-M,y-22)
@@ -428,7 +428,7 @@ y=page('The numbers so far','Agreed = decided. Starting = a first number to tune
 y=head('The job',y+4)
 y=table(y,[('What it does','Beat LoRa at one job: short, secure commands that you know have landed. Not for updates or bulk data.','Agreed'),
 ('Hardware','A plain ESP32-S3 at each end. No extra radio chip. A second board, on page 21, is being looked into as well.','Agreed'),
-('Where it fits','If it beats ESP-NOW, it becomes another link to pick in Ratcomms setup.','Agreed'),
+('Where it fits','A firmware of its own, Ratcomms LoRat, used from the same app.','Agreed'),
 ('Speed','About 0.3 seconds from press to action, and 0.43 to the answer.','Starting'),
 ('Range','Beat ESP-NOW long range in the same spot. Measure that first, with a walk test outside.','Open')])
 y=head('The signal',y)
