@@ -22,6 +22,7 @@ PLACES = 9                    # 3 start times x 3 shifts, checked once a listen-
 BYTES = 256 * 2               # any byte, last or not
 NUMBERS, TRIES = 4, 5         # the first byte also settles which message and which try it is
 SLOTS = 3
+CALLS = SLOTS + 1             # the RX also listens for "lost", which has no time slot
 DRIFT_HZ = 2000               # how far a crystal wanders once the other board's error is known
 
 
@@ -52,7 +53,7 @@ def read(db, det, cands, n):
 def main():
     shifts = 2 * DRIFT_HZ / (SPOT_HZ / 2) + 1
     symbol_s = PIPS * PIP_S
-    listen_checks = 4 / PIP_S * shifts * SLOTS
+    listen_checks = 4 / PIP_S * shifts * CALLS
     first = BYTES * NUMBERS * TRIES
     dets = {
         "listen up": mark(1 / (listen_checks * 3600)),                    # a false one an hour: it does nothing

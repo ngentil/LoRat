@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The LoRat protocol. See proto.h and docs/PROTOCOL.md; the exact text of every pattern is in lorat/protocol.py.
+#include "proto.h"
+#include <string.h>
+
+// ---- SHA-256 and HMAC, with the receiver's block function (the chip's SHA unit on a board) ----------------------
+typedef struct { uint32_t h[8]; uint8_t buf[64]; uint32_t len; } sha256_t;
+static void s_start(sha256_t *s) {
+  static const uint32_t H[8] = {0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
+  memcpy(s->h, H, 32); s->len = 0;
+}
+static void s_add(sha256_t *s, const void *d, size_t n) {
+  const uint8_t *p = d;
+  size_t have = s->len & 63;
+  s->len += n;
+  while (n) {
+    size_t k = 64 - have < n ? 64 - have : n;
+    memcpy(s->buf + have, p, k); p += k; n -= k; have += k;
+    if (have == 64) { rx_sha_block(s->h, s->buf); have = 0; }
+  }
+}
+static void s_end(sha256_t *s, uint8_t *out) {
+  size_t have = s->len & 63;
+  uint32_t bits = s->len * 8;
+  s->buf[have++] = 0x80;
+  if (have > 56) { memset(s->buf + have, 0, 64 - have); rx_sha_block(s->h, s->buf); have = 0; }
+  memset(s->buf + have, 0, 60 - have);
+  for (int i = 0; i < 4; i++) s->buf[60 + i] = bits >> (24 - 8 * i);
+  rx_sha_block(s->h, s->buf);
+  for (int i = 0; i < 8; i++) { uint32_t v = s->h[i]; out[0] = v >> 24; out[1] = v >> 16; out[2] = v >> 8; out[3] = v; out += 4; }
+}
+void hmac_sha256(const uint8_t *key, size_t kn, const void *msg, size_t n, uint8_t out[32]) {
+  uint8_t k[64] = {0}, pad[64], inner[32];
+  sha256_t s;
+  if (kn > 64) { s_start(&s); s_add(&s, key, kn); s_end(&s, k); } else memcpy(k, key, kn);
+  for (int i = 0; i < 64; i++) pad[i] = k[i] ^ 0x36;
+  s_start(&s); s_add(&s, pad, 64); s_add(&s, msg, n); s_end(&s, inner);
+  for (int i = 0; i < 64; i++) pad[i] = k[i] ^ 0x5c;
+  s_start(&s); s_add(&s, pad, 64); s_add(&s, inner, 32); s_end(&s, out);
+}
+
+// ---- text ---------------------------------------------------------------------------------------------------------
+static char *put(char *p, const char *s) { while (*s) *p++ = *s++; return p; }
+static char *num(char *p, uint32_t v) { char b[10]; int n = 0; do b[n++] = '0' + v % 10; while (v /= 10); while (n) *p++ = b[--n]; return p; }
+static char *hex(char *p, const uint8_t *d, int n) {
+  static const char H[] = "0123456789abcdef";
+  for (int i = 0; i < n; i++) { *p++ = H[d[i] >> 4]; *p++ = H[d[i] & 15]; }
+  return p;
+}
+
+void pair_key(const uint8_t group_key[32], const char *a, const char *b, uint8_t out[32]) {
+  char m[40], *p = put(m, "lorat-v1/");
+  const char *lo = strcmp(a, b) < 0 ? a : b, *hi = lo == a ? b : a;
+  p = put(p, lo); *p++ = '/'; p = put(p, hi);
+  hmac_sha256(group_key, 32, m, p - m, out);
+}
+void session_key(const uint8_t pair[32], const uint8_t rnd[4], uint8_t out[32]) {
+  char m[24], *p = put(m, "v1/session/");
+  p = hex(p, rnd, 4);
+  hmac_sha256(pair, 32, m, p - m, out);
+}
+
+// ---- patterns -----------------------------------------------------------------------------------------------------
+static void one(const hmac_t *k, const char *text, char *end, uint32_t slot, uint8_t *spots) {
+  char *p = end;
+  *p++ = '|'; p = num(p, slot); *p++ = '|';
+  pattern(k, &k->in, text, p - text, spots);
+}
+const uint8_t *proto_key(const proto_t *p, int peer) { return p->peer[peer].has_sess ? p->peer[peer].sess : p->peer[peer].pair; }
+
+// kind "message": a listen-up (or "lost") and the bytes, sent by us. kind "answer": our answer to the peer's message.
+int proto_symbols(const proto_t *p, int peer, const char *kind, uint32_t slot, int number, int attempt, const uint8_t *msg,
+                  int len, const uint8_t *ans, int ans_len, int lost, uint8_t (*spots)[PIPS]) {
+  hmac_t k;
+  hmac_key(&k, lost ? p->peer[peer].pair : proto_key(p, peer), 32);
+  if (lost) slot = 0;
+  char t[340], *base = put(put(put(put(t, "v1/"), p->me), ">"), p->peer[peer].name);
+  int n = 0;
+  if (!strcmp(kind, "message")) {
+    one(&k, t, put(base, lost ? "/lost" : "/listen up"), slot, spots[n++]);
+    for (int i = 0; i < len; i++) {
+      char *q = put(base, "/data/");
+      q = num(q, number); *q++ = '/'; q = num(q, attempt); *q++ = '/'; q = num(q, i); *q++ = '/';
+      q = hex(q, msg, i); *q++ = '/'; q = hex(q, msg + i, 1); q = put(q, i == len - 1 ? "/last" : "/more");
+      one(&k, t, q, slot, spots[n++]);
+    }
+  } else {
+    for (int i = 0; i < ans_len; i++) {
+      char *q = put(base, "/answer/");
+      q = num(q, number); *q++ = '/'; q = num(q, attempt); *q++ = '/'; q = num(q, i); *q++ = '/';
+      q = hex(q, msg, len); *q++ = '.'; q = hex(q, ans, i); *q++ = '/'; q = hex(q, ans + i, 1); q = put(q, i == ans_len - 1 ? "/last" : "/more");
+      one(&k, t, q, slot, spots[n++]);
+    }
+  }
+  return n;
+}
+
+// ---- the clock ----------------------------------------------------------------------------------------------------
+uint32_t proto_slot(const proto_t *p, uint32_t now_ms) { return p->has_clock ? (now_ms - p->clock_at) / PROTO_SLOT_MS + 1 : 0; }
+static uint32_t into_slot(const proto_t *p, uint32_t now_ms) { return (now_ms - p->clock_at) % PROTO_SLOT_MS; }
+void proto_set_time(proto_t *p, uint32_t now_ms, uint64_t epoch_ms) {
+  // Slots count from the start of the epoch, so every board set by a phone agrees. Kept to 32 bits of ms: wraps after 49 days,
+  // well beyond the daily time check the protocol asks for.
+  p->clock_at = now_ms - (uint32_t)(epoch_ms % (PROTO_SLOT_MS * 400000ull));
+  p->has_clock = 1;
+}
+
+// ---- setting up -----------------------------------------------------------------------------------------------------
+void proto_init(proto_t *p, const char *me, int tx, uint32_t gap_ms, proto_act_fn act, uint32_t (*random32)(void)) {
+  memset(p, 0, sizeof *p);
+  strncpy(p->me, me, 8);
+  p->tx = tx; p->gap_ms = gap_ms; p->act = act; p->random32 = random32;
+  p->restarted = 1;
+  p->dummy_avg_ms = 300000;
+}
+int proto_add_peer(proto_t *p, const char *name, const uint8_t group_key[32]) {
+  if (p->npeer >= PROTO_PEERS || strlen(name) != 8 || !strcmp(name, p->me)) return -1;
+  peer_t *q = &p->peer[p->npeer];
+  memset(q, 0, sizeof *q);
+  strncpy(q->name, name, 8);
+  pair_key(group_key, p->me, name, q->pair);
+  q->got_num = -1;
+  return p->npeer++;
+}
+
+// ---- sending --------------------------------------------------------------------------------------------------------
+int proto_send(proto_t *p, int peer, const uint8_t *msg, int len, uint32_t now_ms) {
+  if (p->busy || peer < 0 || peer >= p->npeer || len < 1 || len > MAXLEN) return 0;
+  memcpy(p->msg, msg, len); p->len = len; p->cur = peer;
+  p->busy = 1; p->attempt = 0; p->lost_msg = 0; p->waiting = 0; p->number = -1;
+  p->due_ms = now_ms; p->started_ms = now_ms;
+  return 1;
+}
+static void finish(proto_t *p, int result, const uint8_t *ans, int ans_len, uint32_t now_ms) {
+  proto_done_t *d = &p->done;
+  d->result = result; d->peer = p->cur; d->tries = p->attempt + 1;
+  memcpy(d->msg, p->msg, p->len); d->len = p->len;
+  if (ans_len > 0) memcpy(d->ans, ans, ans_len);
+  d->ans_len = ans_len > 0 ? ans_len : 0;
+  d->rtt_ms = now_ms - p->started_ms;
+  p->have_done = 1;
+  p->busy = p->waiting = 0;
+  peer_t *q = &p->peer[p->cur];
+  if (result == R_ANSWERED) { if (p->attempt == 0) q->first_try++; else q->after5++; }
+  else if (result == R_NO_ANSWER) q->no_answer++;
+}
+static uint32_t rnd32(proto_t *p) { return p->random32 ? p->random32() : 4; }
+
+// What to send now, if anything.
+void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
+  air->send = air->expect = 0;
+  if (p->busy && !p->waiting && !p->lost_msg && (!p->has_clock || !p->peer[p->cur].has_sess)) {
+    // A message for a pair with no session yet: put it aside, sort out "lost" first, then send it.
+    memcpy(p->pend, p->msg, p->len); p->pend_len = p->len; p->pend_peer = p->cur;
+    p->busy = 0;
+  }
+  if (!p->busy && p->npeer) {
+    // After a power-up every pair needs a new session before anything else goes out ("lost", step 1).
+    if (!p->lost_wait_set) {
+      // A board that still has a clock gives the one that lost it the first go; both wait a random while.
+      p->lost_wait_set = 1;
+      p->due_ms = now_ms + (p->has_clock ? 1500 + rnd32(p) % 2000 : rnd32(p) % 500);
+    }
+    for (int i = 0; i < p->npeer; i++)
+      if (!p->peer[i].has_sess && (int32_t)(now_ms - p->due_ms) >= 0) {
+        p->cur = i; p->busy = 1; p->lost_msg = 1; p->attempt = 0; p->waiting = 0; p->started_ms = now_ms;
+        uint32_t r = rnd32(p);
+        memcpy(p->rnd, &r, 4); memcpy(p->msg, p->rnd, 4); p->len = 4;
+        p->peer[i].lost_sent++;
+        break;
+      }
+    if (!p->busy && p->pend_len && p->has_clock && p->peer[p->pend_peer].has_sess) {
+      int n = p->pend_len; p->pend_len = 0;
+      proto_send(p, p->pend_peer, p->pend, n, now_ms);
+    }
+    if (!p->busy && p->dummy_on && p->has_clock && (int32_t)(now_ms - p->dummy_next_ms) >= 0) {
+      uint8_t b = B_DUMMY;
+      proto_send(p, (int)(rnd32(p) % p->npeer), &b, 1, now_ms);
+      uint32_t avg = p->dummy_avg_ms < 5000 ? 5000 : p->dummy_avg_ms;
+      // a random gap around the average: anything from a tenth of it to nearly twice it, so there's no steady beat
+      p->dummy_next_ms = now_ms + avg / 10 + rnd32(p) % (avg * 19 / 10);
+    }
+  }
+  if (!p->busy || p->waiting || (int32_t)(now_ms - p->due_ms) < 0) return;
+  peer_t *q = &p->peer[p->cur];
+  if (!p->lost_msg) {
+    if (p->number < 0) {                                // a number in this slot, kept for every try
+      uint32_t s = proto_slot(p, now_ms);
+      if (q->sent_slot != s) { q->sent_slot = s; q->sent_num = 0; }
+      if (q->sent_num >= PROTO_NUMBERS) { p->due_ms = now_ms + PROTO_SLOT_MS - into_slot(p, now_ms); return; }
+      p->slot = s; p->number = q->sent_num++;
+    }
+  } else { p->slot = 0; p->number = 0; }
+  air->send = 1; air->expect = 1; air->peer = p->cur;
+  air->nsym = proto_symbols(p, p->cur, "message", p->slot, p->number, p->attempt, p->msg, p->len, 0, 0, p->lost_msg, air->spots);
+  air->slot = p->slot; air->number = p->number; air->attempt = p->attempt;
+  memcpy(air->msg, p->msg, p->len); air->len = p->len;
+  p->waiting = 1;
+  p->ms_into_slot_sent = p->has_clock ? into_slot(p, now_ms) : 0;
+}
+// The radio says the message has gone: now the answer is expected.
+void proto_no_answer(proto_t *p, uint32_t now_ms) {
+  if (!p->busy || !p->waiting) return;
+  p->waiting = 0;
+  if (++p->attempt >= PROTO_TRIES) {
+    if (p->lost_msg) {                                  // a TX that was asleep misses "lost": it sends one of its own later
+      p->busy = 0; p->due_ms = now_ms + 2000 + rnd32(p) % 3000;
+      return;
+    }
+    p->attempt = PROTO_TRIES - 1;
+    finish(p, R_NO_ANSWER, 0, 0, now_ms);
+    p->peer[p->cur].has_sess = 0;                       // five tries and nothing: start a new session before the next one
+    return;
+  }
+  // 50 to 300 ms, picked at random. "lost" waits longer: both boards often send it at once after a power cut, and it's
+  // five symbols long, so short waits would keep them talking over each other.
+  p->due_ms = now_ms + (p->lost_msg ? 300 + rnd32(p) % 2200 : 50 + rnd32(p) % 251);
+}
+
+static void answered(proto_t *p, const uint8_t *ans, int len, uint32_t now_ms) {
+  peer_t *q = &p->peer[p->cur];
+  if (p->lost_msg) {
+    p->busy = p->waiting = 0;
+    if (len == 5 && ans[0] == ANS_DONE) {
+      uint32_t s = (uint32_t)ans[1] << 24 | ans[2] << 16 | ans[3] << 8 | ans[4];
+      if (s) {
+        // Their slot, from when they answered: we land somewhere inside it. The time tool sorts out the rest.
+        if (!p->has_clock || proto_slot(p, now_ms) != s) { p->clock_at = now_ms - (s - 1) * PROTO_SLOT_MS - PROTO_SLOT_MS / 2; p->has_clock = 1; }
+        session_key(q->pair, p->rnd, q->sess);
+        q->has_sess = 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0;
+        q->lost_answered++;
+        if (!p->pend_len) { uint8_t b = B_TIME; proto_send(p, p->cur, &b, 1, now_ms); }   // then tighten the clock
+        return;
+      }
+    }
+    if (len >= 1 && ans[0] == ANS_BUSY && p->tx && !p->has_clock) {
+      // Both have lost the time: the TX's wins, counting from now.
+      p->clock_at = now_ms; p->has_clock = 1;
+    }
+    p->due_ms = now_ms + 500 + rnd32(p) % 1000;
+    return;
+  }
+  if (len >= 3 && p->msg[0] == B_TIME && ans[0] == ANS_DONE) {
+    int32_t theirs = ans[1] << 8 | ans[2], d = theirs - (int32_t)p->ms_into_slot_sent;
+    if (d > (int32_t)PROTO_SLOT_MS / 2) d -= PROTO_SLOT_MS;
+    if (d < -(int32_t)PROTO_SLOT_MS / 2) d += PROTO_SLOT_MS;
+    if (!p->tx) p->clock_at -= d;                       // the board that asks gets corrected; a TX keeps the group's time
+  }
+  if (len >= 3 && p->msg[0] == B_SIGNAL && ans[0] == ANS_DONE) { q->dbm_tx = (int16_t)ans[1] - 150; q->snr2_tx = ans[2]; }
+  finish(p, R_ANSWERED, ans, len, now_ms);
+}
+
+// ---- receiving ------------------------------------------------------------------------------------------------------
+static int builtin(proto_t *p, int peer, const uint8_t *msg, int len, uint32_t heard_ms, int snr2, int dbm, uint8_t *ans) {
+  (void)peer;
+  switch (msg[0]) {
+  case B_PING: case B_DUMMY: ans[0] = ANS_DONE; return 1;
+  case B_SIGNAL:
+    ans[0] = ANS_DONE; ans[1] = dbm < -150 ? 0 : dbm > 105 ? 255 : dbm + 150; ans[2] = snr2 < 0 ? 0 : snr2 > 255 ? 255 : snr2;
+    return 3;
+  case B_STATUS: ans[0] = ANS_DONE; ans[1] = (p->status_byte & 31) | (p->restarted ? 32 : 0); p->restarted = 0; return 2;
+  case B_TIME: { uint32_t t = into_slot(p, heard_ms); ans[0] = ANS_DONE; ans[1] = t >> 8; ans[2] = t; return 3; }
+  default: (void)len; return 0;
+  }
+}
+void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, int attempt, uint32_t slot, int answer,
+                 uint32_t now_ms, uint32_t heard_ms, int snr2, int dbm, proto_air_t *air) {
+  air->send = air->expect = 0;
+  if (peer < 0 || peer >= p->npeer || len < 1) return;
+  peer_t *q = &p->peer[peer];
+  q->heard_ms = now_ms | 1;
+  q->snr2_rx = snr2; q->dbm_rx = dbm;
+  p->heard++;
+  if (answer) {
+    if (p->busy && p->waiting && peer == p->cur) answered(p, msg, len, now_ms);
+    return;
+  }
+  uint8_t ans[MAXLEN];
+  int n;
+  if (slot == 0) {                                      // "lost": 4 random bytes as message 0
+    if (len != 4 || number != 0) return;
+    if (!p->has_clock && p->tx) { p->clock_at = now_ms; p->has_clock = 1; }   // both lost: the TX's time wins
+    if (!p->has_clock) { ans[0] = ANS_BUSY; n = 1; }
+    else {
+      uint32_t s = proto_slot(p, now_ms);
+      ans[0] = ANS_DONE; ans[1] = s >> 24; ans[2] = s >> 16; ans[3] = s >> 8; ans[4] = s; n = 5;
+    }
+    // Answered with the pair's key, then the new session starts. The protocol keeps the old session until a message
+    // arrives in the new one; this firmware listens with one key at a time, so it moves at once (see firmware/README.md).
+    air->send = 1; air->peer = peer;
+    air->nsym = proto_symbols(p, peer, "answer", 0, 0, attempt, msg, 4, ans, n, 1, air->spots);
+    if (n == 5) { session_key(q->pair, msg, q->sess); q->has_sess = 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0; }
+    return;
+  }
+  if (!p->has_clock || !q->has_sess) return;            // no clock or no session yet: act on nothing
+  if (slot == q->got_slot && number == q->got_num) {    // the same message again: the same answer, not acted on twice
+    p->repeats++;
+    memcpy(ans, q->got_ans, q->got_ans_len); n = q->got_ans_len;
+  } else if (slot > q->got_slot || (slot == q->got_slot && number > q->got_num)) {
+    n = builtin(p, peer, msg, len, heard_ms, snr2, dbm, ans);
+    if (!n) n = p->act ? p->act(p, peer, msg, len, ans) : 0;
+    if (n <= 0) { ans[0] = ANS_UNKNOWN; n = 1; p->unknown_bytes++; }
+    if (ans[0] == ANS_REFUSED) p->refused++;
+    p->acted++;
+    q->got_slot = slot; q->got_num = number; memcpy(q->got_ans, ans, n); q->got_ans_len = n;
+  } else { p->ignored_old++; return; }                  // older than the last one: played back, or very late
+  air->send = 1; air->peer = peer;
+  air->nsym = proto_symbols(p, peer, "answer", slot, number, attempt, msg, len, ans, n, 0, air->spots);
+}

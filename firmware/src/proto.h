@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The LoRat protocol (docs/PROTOCOL.md), with no radio and no chip in it: the same file runs on a board and on a PC.
+// The radio part (air.c on a board, pc/air.c on a PC) sends the symbols this asks for and tells it what the receiver read.
+#pragma once
+#include <stdint.h>
+#include "rx.h"
+
+#define PROTO_PEERS 4                 // one TX can have up to 4 RXs; an RX has one TX
+#define PROTO_TRIES 5
+#define PROTO_NUMBERS 4               // messages a pair can start in one time slot (the RX's first-byte tables cover 4)
+#define PROTO_SLOT_MS 10000u
+#define PROTO_MAXSYM (1 + MAXLEN)     // a listen-up and 64 bytes
+
+enum { ANS_DONE = 0, ANS_REFUSED = 1, ANS_BUSY = 2, ANS_UNKNOWN = 3 };
+enum { B_RAW = 0, B_OPEN = 1, B_CLOSE = 2, B_STOP = 3, B_ON = 4, B_OFF = 5, B_INPUT = 16, B_TEMP = 32, B_HUMID = 33, B_VIB = 34,
+       B_TEXT = 64, B_YOURS = 128, B_YOURS_END = 239, B_PING = 240, B_SIGNAL = 241, B_STATUS = 242, B_TIME = 243, B_DUMMY = 244 };
+
+// How a message ended, for the board's log and the app.
+enum { R_NONE = 0, R_ANSWERED = 1, R_NO_ANSWER = 2, R_NOT_SENT = 3 };
+
+typedef struct {
+  char name[9];                       // the other board's id: 8 hex digits
+  uint8_t pair[32];                   // the pair's key, made from the group key
+  uint8_t sess[32];                   // the session key, after a lost clock
+  int has_sess;
+  // receiving from this peer
+  uint32_t got_slot; int got_num;     // the last message accepted: never acted on twice
+  uint8_t got_ans[MAXLEN]; int got_ans_len;
+  // sending to this peer
+  uint32_t sent_slot; int sent_num;   // the next number to use in sent_slot
+  // what's known about the link
+  int32_t xtal_hz;                    // the other board's crystal against ours, found when pairing
+  int has_xtal;
+  int8_t snr2_rx, snr2_tx;            // last dB above noise x2: how we heard them, how they heard us
+  int16_t dbm_rx, dbm_tx;             // uncalibrated strength in dBm
+  uint32_t heard_ms;                  // when we last heard anything from it (0 = never)
+  uint32_t first_try, after5, no_answer;   // counts for the tools
+  uint32_t lost_sent, lost_answered;
+} peer_t;
+
+// What the radio should do next.
+typedef struct {
+  int send;                           // 1: send these symbols now
+  int nsym;
+  uint8_t spots[PROTO_MAXSYM][PIPS];
+  int expect;                         // 1: then read an answer, gap_ms after the last symbol ends
+  int peer;                           // which peer this is for
+  uint32_t slot; int number, attempt; // for rx_expect
+  uint8_t msg[MAXLEN]; int len;       // the message an expected answer answers
+} proto_air_t;
+
+// A finished message, for the board and the app.
+typedef struct {
+  int result, peer, tries;
+  uint8_t msg[MAXLEN]; int len;
+  uint8_t ans[MAXLEN]; int ans_len;
+  uint32_t rtt_ms;
+} proto_done_t;
+
+struct proto;
+// The board's part: what to do with a message that came in. Fill ans (first byte DONE, REFUSED, BUSY or UNKNOWN) and return
+// its length. act = 0 for a repeat of the last message: answer the same, do nothing.
+typedef int (*proto_act_fn)(struct proto *p, int peer, const uint8_t *msg, int len, uint8_t *ans);
+
+typedef struct proto {
+  char me[9];
+  int tx;                             // this board is a TX (its clock wins when both have lost theirs)
+  peer_t peer[PROTO_PEERS];
+  int npeer;
+  // the clock
+  int has_clock;
+  uint32_t clock_at;                  // local ms at which our idea of time was zero
+  // the message going out
+  int busy, cur, attempt, lost_msg, lost_wait_set;
+  uint8_t msg[MAXLEN]; int len;
+  uint32_t slot; int number;
+  uint32_t due_ms, started_ms, sent_end_ms;
+  int waiting;                        // sent, now waiting for the answer
+  uint8_t rnd[4];                     // our random bytes while sending "lost"
+  uint32_t ms_into_slot_sent;         // for the time tool
+  uint8_t pend[MAXLEN]; int pend_len, pend_peer;   // a message waiting while "lost" sorts out the clock first
+  // the answer going out
+  proto_done_t done;                  // last finished message
+  int have_done;
+  uint32_t gap_ms;                    // from the end of a message to the start of its answer
+  // dummy messages
+  uint32_t dummy_avg_ms, dummy_next_ms;
+  int dummy_on;
+  // things the board fills in for answers
+  int status_byte;                    // battery | health << 2 | output << 4 (restarted is added here)
+  int restarted;
+  proto_act_fn act;
+  uint32_t (*random32)(void);
+  void *board;
+  // counts
+  uint32_t heard, acted, repeats, ignored_old, refused, unknown_bytes;
+} proto_t;
+
+void proto_init(proto_t *p, const char *me, int tx, uint32_t gap_ms, proto_act_fn act, uint32_t (*random32)(void));
+// A peer, with its pair key made from the group key. Returns its index, or -1.
+int proto_add_peer(proto_t *p, const char *name, const uint8_t group_key[32]);
+void pair_key(const uint8_t group_key[32], const char *a, const char *b, uint8_t out[32]);
+void session_key(const uint8_t pair[32], const uint8_t rnd[4], uint8_t out[32]);
+void hmac_sha256(const uint8_t *key, size_t kn, const void *msg, size_t n, uint8_t out[32]);
+
+uint32_t proto_slot(const proto_t *p, uint32_t now_ms);          // 0 while there's no clock
+void proto_set_time(proto_t *p, uint32_t now_ms, uint64_t epoch_ms);   // from the phone, or the other board
+const uint8_t *proto_key(const proto_t *p, int peer);            // the key its patterns are made with now
+
+// Start a message to a peer: 1 to 64 bytes. Returns 0 if one is already going out.
+int proto_send(proto_t *p, int peer, const uint8_t *msg, int len, uint32_t now_ms);
+// Call often. Says when to send something (a message, a try again, "lost", a dummy).
+void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air);
+// The radio read something from a peer. answer: it was the answer the last proto_air_t asked for. heard_ms: when its
+// listen-up came in. Fills air with an answer to send, if one is due.
+void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, int attempt, uint32_t slot, int answer,
+                 uint32_t now_ms, uint32_t heard_ms, int snr2, int dbm, proto_air_t *air);
+// The expected answer didn't come.
+void proto_no_answer(proto_t *p, uint32_t now_ms);
+// The symbols of a message or an answer, as spots, with the right key.
+int proto_symbols(const proto_t *p, int peer, const char *kind, uint32_t slot, int number, int attempt, const uint8_t *msg,
+                  int len, const uint8_t *ans, int ans_len, int lost, uint8_t (*spots)[PIPS]);

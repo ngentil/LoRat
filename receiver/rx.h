@@ -10,9 +10,12 @@
 #define STEPS 4                       // start times tried in each pip
 #define LANES 16                      // shifts tried at once by the chip's vector unit
 #define SHIFTS (2 * LANES)            // half-spot shifts tried: -16 to 15, about +-3.5 kHz
-#define SLOTS 3
+#define SLOTS 3                       // this time slot and one either side
+#define LOST SLOTS                    // the listen row for "lost", which has no time slot (slot 0)
+#define CALLS (SLOTS + 1)             // listen-ups listened for: three slots and "lost"
 #define FIRST (4 * 5 * 512)           // 4 message numbers x 5 tries x 256 bytes x more or last
 #define NEXT 512
+#define LOSTN (5 * 512)               // the first byte after "lost": message 0, any of 5 tries
 #define MAXLEN 64
 #define BINS (SPOTS + LANES)          // spots, and room to shift
 #define ALIGNED __attribute__((aligned(16)))
@@ -21,12 +24,18 @@ typedef struct { uint32_t h[8]; uint8_t buf[64]; uint32_t len; } sha_t;
 typedef struct { sha_t in, out; } hmac_t;   // the key, already mixed in
 
 void sha_block(uint32_t *h, const uint8_t *p);
+extern void (*rx_sha_block)(uint32_t *h, const uint8_t *p);   // sha_block, or a chip's SHA unit that gives the same answers
 void hmac_key(hmac_t *k, const uint8_t *key, size_t n);
 void pattern(const hmac_t *k, const sha_t *prefix, const char *rest, size_t n, uint8_t *spots);
 
+// The tables live in the extra memory on a board. tab: SLOTS of PIPS x FIRST (640 KB each). next: PIPS x NEXT (32 KB).
+// lost: PIPS x LOSTN (160 KB). Row p of a table holds every pattern's p-th spot.
+typedef struct { uint8_t *tab[SLOTS], *next, *lost; } rx_mem_t;
+
 typedef struct {
-  hmac_t key;
-  char names[24];                     // "tx>rx"
+  hmac_t key;                         // the key messages, answers and listen-ups are made with now (a session key, often)
+  hmac_t lkey;                        // the pair's own key: "lost", the bytes after it, and their answers (slot 0)
+  char names[24];                     // "tx>rx": who sends the messages this receiver hears
   uint32_t slot;                      // this board's time slot
   // sound
   int16_t ring[SAMP * 2][2] ALIGNED;  // the last pip, kept twice so it can be read in one go
@@ -37,21 +46,35 @@ typedef struct {
   uint8_t loud[2][BINS];              // how loud it is now, against that
   uint16_t points[SPOTS];             // score for each spot this pip
   // listening
-  uint8_t call[SLOTS][PIPS];
+  uint8_t call[CALLS][PIPS];
   uint16_t worth[2][BINS + 16] ALIGNED;   // score for every bin
-  uint16_t acc[STEPS][SLOTS][PIPS][2][LANES] ALIGNED;
+  uint16_t acc[STEPS][CALLS][PIPS][2][LANES] ALIGNED;
   int best, bslot, bshift, btick, wait;
   // reading bytes
-  int reading, pip, pos, number, attempt, done;
+  int reading, pip, pos, number, attempt, done, known;
+  int answer;                         // what was read (done bytes in msg) was an answer, not a message
+  uint32_t rslot;                     // the time slot of what's being read (0 after "lost")
+  char kind[8];                       // "data", or "answer" while reading an answer
+  char ctx[2 * MAXLEN + 2];           // answers only: the message they answer, in hex, then "."
   uint8_t msg[MAXLEN];
   uint16_t sum[FIRST];
-  uint8_t *pats;                      // PIPS rows of FIRST spots: 640 KB, in the extra memory
-  int heard_listen, weak;             // for tests: listen-ups heard, bytes not clear enough
+  rx_mem_t mem;
+  uint32_t tabslot[SLOTS];            // which slot each first-byte table holds; 0 = none yet
+  int lost_ready;                     // the table for "lost" has been worked out for this key
+  int heard_listen, heard_lost, weak, notable;   // listen-ups and "lost" heard, bytes not clear enough, first bytes with no table
+  int last_score;                     // the score of the last byte read, for signal reports
 } rx_t;
 
-void rx_init(rx_t *r, uint8_t *pats, const uint8_t *key, size_t n, const char *names, uint32_t slot);
-void rx_first(rx_t *r, uint32_t slot, int from, int to);        // work out the first-byte patterns, a few at a time
-void rx_next(rx_t *r, uint32_t slot);
+void rx_init(rx_t *r, const rx_mem_t *mem, const uint8_t *key, size_t n, const char *names, uint32_t slot);
+void rx_rekey(rx_t *r, const uint8_t *key, size_t n);           // a new key: listen-ups again, first-byte tables marked empty
+void rx_lost_key(rx_t *r, const uint8_t *key, size_t n);        // the pair's key, for "lost" (rx_init sets both to the same)
+void rx_set_slot(rx_t *r, uint32_t slot);                       // the clock moved on: listen-ups for the new slots
+void rx_first(rx_t *r, int t, uint32_t slot, int from, int to); // work out table t for this slot, groups from..to of 20
+void rx_lost(rx_t *r);                                          // the table for the first byte after "lost", once a key
+void rx_next(rx_t *r);
+// Read an answer at a known time: tick is where its first symbol starts, in quarter pips, and shift is the shift found when
+// the message came in. msg is the message it answers. The answer's patterns are worked out here, so call it a little early.
+void rx_expect(rx_t *r, int tick, int shift, uint32_t slot, int number, int attempt, const uint8_t *msg, int len);
 void rx_quarter(rx_t *r, const int16_t (*x)[2]);                // 64 new samples
 void take(rx_t *r, const int16_t (*x)[2]);
 void spectrum(rx_t *r);

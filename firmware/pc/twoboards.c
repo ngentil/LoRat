@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Two pretend boards talking LoRat through simulated noise, on a PC. Each runs the firmware's own protocol (src/proto.c),
+// air layer (src/air.c) and receiver (receiver/rx.c), fed with the radio's own kind of samples: mirrored, 250 kHz, with a DC
+// spike and a crystal error. Only the radio itself is pretend: no walls, echoes or real crystals.
+//
+//   twoboards messages <n> <dB>     n of every kind, at that signal strength: none may be read wrong or acted on twice
+//   twoboards attacks               recordings played back, a played-back "lost", the wrong key, every spot blasted
+//   twoboards powercut              each board loses power in turn; they must find each other again
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "air.h"
+
+#define FS 250000.0
+#define PIP_S (65536.0 / 30e6)
+#define SPOT_HZ (1.0 / PIP_S)
+#define CHUNK 32
+#define MAXTX 64
+
+static const uint8_t GROUP[32] = "example-group-key-not-a-real-1!";   // made up: never a real key
+static uint64_t now;                                                   // raw samples since the start
+
+// ---- the pretend radio ----------------------------------------------------------------------------------------------
+typedef struct { int from; uint64_t start; int n; uint8_t spots[PROTO_MAXSYM][PIPS]; double amp; int blast; } tx_t;
+static tx_t txs[MAXTX];
+static int ntx;
+static double db_now = 8, noise_on = 1;
+static uint64_t rng = 88172645463325252ull;
+static double uni(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return (rng >> 11) * (1.0 / 9007199254740992.0); }
+static double gauss(void) { double u = uni() + 1e-12, v = uni(); return sqrt(-2 * log(u)) * cos(2 * M_PI * v); }
+static uint32_t rand32(void) { return (uint32_t)(uni() * 4294967296.0); }
+
+typedef struct board {
+  const char *name;
+  proto_t p; air_t a; rx_mem_t mem;
+  double xtal;                          // its crystal against the other board's, in Hz at the radio
+  uint64_t deaf_until, deaf_from;
+  int deaf;
+  int acted[65536];                     // how many times each message number was acted on
+  int wrong;
+  int alive;
+} board_t;
+static board_t B[2];
+static int quiet[2];                    // debugging: this board never sends
+
+static double amp_for(double db) { return sqrt(pow(10, db / 10) / (FS * PIP_S)); }
+
+static void transmit(board_t *b, int who) {
+  tx_t *t = &txs[ntx++ % MAXTX];
+  t->from = who; t->start = b->a.tx_at > b->a.ch.raw ? b->a.tx_at : b->a.ch.raw; t->n = b->a.out.nsym; t->amp = amp_for(db_now); t->blast = 0;
+  memcpy(t->spots, b->a.out.spots, sizeof t->spots[0] * t->n);
+  b->deaf = 1; b->deaf_from = t->start;
+  b->deaf_until = t->start + (uint64_t)ceil(t->n * PIPS * PIP_S * FS);
+}
+
+// The samples a board's radio gives for one chunk: noise, its DC spike, and anything the other board is sending.
+static void radio(int who, int16_t (*iq)[2]) {
+  double re[CHUNK], im[CHUNK];
+  for (int i = 0; i < CHUNK; i++) { re[i] = noise_on * gauss() * sqrt(.5) + 3.0; im[i] = noise_on * gauss() * sqrt(.5) + 1.0; }
+  for (int k = 0; k < MAXTX && k < ntx; k++) {
+    tx_t *t = &txs[k];
+    if (t->from == who && !t->blast) continue;
+    double len = t->n * PIPS * PIP_S * FS;
+    if (now + CHUNK <= t->start || now >= t->start + len) continue;
+    for (int i = 0; i < CHUNK; i++) {
+      double s = (double)(now + i - t->start);
+      if (s < 0 || s >= len) continue;
+      int pip = (int)(s / (PIP_S * FS)), sym = pip / PIPS;
+      double ts = s / FS;
+      if (t->blast) {                   // every spot at once, loud
+        for (int sp = 0; sp < SPOTS; sp += 1) {
+          double f = 62500 + (sp - 64) * SPOT_HZ, ph = 2 * M_PI * f * ts + sp * 1.7;
+          re[i] += t->amp * cos(ph); im[i] -= t->amp * sin(ph);
+        }
+        continue;
+      }
+      // the tone, as the other radio hears it: 62.5 kHz above its LO plus the spot, then mirrored (LO minus RF)
+      double f = 62500 + (t->spots[sym][pip % PIPS] - 64) * SPOT_HZ + B[who].xtal, ph = 2 * M_PI * f * ts + pip * 2.1;
+      re[i] += t->amp * cos(ph); im[i] -= t->amp * sin(ph);
+    }
+  }
+  for (int i = 0; i < CHUNK; i++) {
+    double x = re[i] * 300, y = im[i] * 300;
+    iq[i][0] = x > 32767 ? 32767 : x < -32768 ? -32768 : (int16_t)lrint(x);
+    iq[i][1] = y > 32767 ? 32767 : y < -32768 ? -32768 : (int16_t)lrint(y);
+  }
+}
+
+// ---- the boards -----------------------------------------------------------------------------------------------------
+static int act(proto_t *p, int peer, const uint8_t *msg, int len, uint8_t *ans) {
+  board_t *b = p->board;
+  (void)peer;
+  if (msg[0] >= B_YOURS && msg[0] <= B_YOURS_END && len == 3) {
+    int id = msg[1] << 8 | msg[2];
+    b->acted[id]++;
+    ans[0] = ANS_DONE; return 1;
+  }
+  if (msg[0] == B_INPUT || (msg[0] >= B_OPEN && msg[0] <= B_OFF)) { ans[0] = ANS_REFUSED; return 1; }   // outputs not allowed yet
+  if (msg[0] == B_TEXT || msg[0] == B_RAW || msg[0] == B_TEMP || msg[0] == B_HUMID || msg[0] == B_VIB) { ans[0] = ANS_DONE; return 1; }
+  b->wrong += msg[0] >= B_YOURS && msg[0] <= B_YOURS_END;   // one of ours, but not the shape we sent
+  return 0;
+}
+static void boot(int who, const char *name, const char *other, int tx) {
+  board_t *b = &B[who];
+  b->name = name;
+  if (!b->mem.next) {
+    for (int t = 0; t < SLOTS; t++) b->mem.tab[t] = malloc(PIPS * FIRST);
+    b->mem.next = malloc(PIPS * NEXT); b->mem.lost = malloc(PIPS * LOSTN);
+  }
+  int32_t xtal = b->p.peer[0].xtal_hz; int has = b->p.peer[0].has_xtal;   // kept in the board's settings
+  proto_init(&b->p, name, tx, 60, act, rand32);
+  b->p.board = b;
+  proto_add_peer(&b->p, other, GROUP);
+  b->p.peer[0].xtal_hz = xtal; b->p.peer[0].has_xtal = has;
+  air_init(&b->a, &b->p, &b->mem);
+  b->a.ch.raw = b->a.ch.tick_raw = b->a.ch.phase = now;   // the board's timeline is the same clock as everyone's
+  b->alive = 1; b->deaf = 0;
+}
+static void step(int who) {
+  board_t *b = &B[who];
+  if (!b->alive) return;
+  int16_t iq[CHUNK][2];
+  radio(who, iq);
+  if (b->deaf) {
+    if (now >= b->deaf_until) {
+      b->deaf = 0;
+      chain_gap(&b->a.ch, now - b->a.ch.raw);            // the radio was off until now
+      air_sent(&b->a, b->deaf_from, b->deaf_until);
+    }
+    return;
+  }
+  air_samples(&b->a, (const int16_t (*)[2])iq, CHUNK);
+  if (air_poll(&b->a, now, 1000) && !b->deaf && !quiet[who]) transmit(b, who);
+}
+static void run_for(double seconds) {
+  uint64_t end = now + (uint64_t)(seconds * FS);
+  for (; now < end; now += CHUNK) { step(0); step(1); }
+}
+static int wait_done(int who, double limit) {
+  uint64_t end = now + (uint64_t)(limit * FS);
+  B[who].p.have_done = 0;
+  for (; now < end; now += CHUNK) {
+    step(0); step(1);
+    if (B[who].p.have_done) return B[who].p.done.result;
+  }
+  return -1;
+}
+static void start(double xtal) {
+  boot(0, "1a2b3c4d", "5e6f7081", 1);
+  boot(1, "5e6f7081", "1a2b3c4d", 0);
+  B[0].xtal = 0; B[1].xtal = xtal;
+  // the phone set the TX's clock; the RX gets the time from the TX after "lost"
+  proto_set_time(&B[0].p, raw_ms(now), 1767225600000ull);
+  run_for(12);                           // the receivers settle, then "lost" and the time check go through
+}
+
+// ---- tests ----------------------------------------------------------------------------------------------------------
+static int sessions_up(void) { return B[0].p.peer[0].has_sess && B[1].p.peer[0].has_sess && B[1].p.has_clock; }
+
+static int messages(int n, double db) {
+  static const char *kinds[] = {"command", "input", "temperature", "text", "raw 16", "yours", "ping", "signal", "status", "time", "dummy"};
+  int bad = 0;
+  db_now = 10;
+  start(-1700);
+  if (!sessions_up()) {
+    for (int w = 0; w < 2; w++) {
+      air_t *a = &B[w].a; rx_t *r = &a->ch.rx;
+      printf("board %d: clock %d sess %d sent %u answers %u heard_listen %d lost %d weak %d notable %d read %u missed %u tick %d tabs %u %u %u lost_ready %d busy %d lost_msg %d\n", w,
+             B[w].p.has_clock, B[w].p.peer[0].has_sess, a->sent_msgs, a->sent_answers, r->heard_listen, r->heard_lost, r->weak, r->notable,
+             a->answers_read, a->answers_missed, r->tick, r->tabslot[0], r->tabslot[1], r->tabslot[2], r->lost_ready, B[w].p.busy, B[w].p.lost_msg);
+    }
+    printf("sessions never started\n"); return 1;
+  }
+  db_now = db;
+  int id = 0;
+  printf("{\"db\": %.1f, \"per_kind\": %d, \"kinds\": {", db, n);
+  for (int k = 0; k < 11; k++) {
+    int answered = 0, first = 0, none = 0, wrongans = 0;
+    for (int i = 0; i < n; i++) {
+      uint8_t m[20]; int len = 1;
+      switch (k) {
+      case 0: m[0] = B_OPEN; break;
+      case 1: m[0] = B_INPUT; m[1] = 2 * (i % 16) + (i & 1); len = 2; break;
+      case 2: m[0] = B_TEMP; m[1] = 0; m[2] = 215; len = 3; break;
+      case 3: m[0] = B_TEXT; memcpy(m + 1, "hello", 5); len = 6; break;
+      case 4: m[0] = B_RAW; for (int j = 1; j <= 16; j++) m[j] = (uint8_t)(i * 7 + j); len = 17; break;
+      case 5: m[0] = B_YOURS + (i % 112); m[1] = (uint8_t)(id >> 8); m[2] = (uint8_t)id; len = 3; id++; break;
+      case 6: m[0] = B_PING; break;
+      case 7: m[0] = B_SIGNAL; break;
+      case 8: m[0] = B_STATUS; break;
+      case 9: m[0] = B_TIME; break;
+      default: m[0] = B_DUMMY; break;
+      }
+      while (B[0].p.busy) run_for(0.05);
+      proto_send(&B[0].p, 0, m, len, raw_ms(now));
+      int r = wait_done(0, 20);
+      if (r == R_ANSWERED) {
+        answered++; first += B[0].p.done.tries == 1;
+        int a0 = B[0].p.done.ans[0];
+        int want = (k == 0 || k == 1) ? ANS_REFUSED : ANS_DONE;
+        if (a0 != want) wrongans++;
+      } else none++;
+      run_for(0.1 + uni() * 0.4);
+    }
+    printf("%s\"%s\": {\"answered\": %d, \"first_try\": %d, \"no_answer\": %d, \"wrong_answer\": %d}", k ? ", " : "", kinds[k], answered, first, none, wrongans);
+    bad += wrongans;
+    fflush(stdout);
+  }
+  int twice = 0, missing = 0;
+  for (int i = 0; i < id; i++) { twice += B[1].acted[i] > 1; missing += B[1].acted[i] == 0; }
+  printf("}, \"acted_twice\": %d, \"never_acted\": %d, \"read_wrong\": %d, \"ignored_old\": %u, \"repeats\": %u}\n", twice, missing, B[1].wrong,
+         B[1].p.ignored_old, B[1].p.repeats);
+  return bad || twice || B[1].wrong;
+}
+
+static void replay(const tx_t *t, uint64_t at) {
+  tx_t *c = &txs[ntx++ % MAXTX];
+  *c = *t; c->start = at; c->from = 2;  // from nobody: both boards hear it
+}
+static int attacks(void) {
+  int fails = 0;
+  db_now = 10;
+  start(800);
+  if (!sessions_up()) { printf("sessions never started\n"); return 1; }
+  // a real message, recorded
+  uint8_t m[3] = {B_YOURS, 0, 1};
+  int k0 = ntx;
+  proto_send(&B[0].p, 0, m, 3, raw_ms(now));
+  if (wait_done(0, 20) != R_ANSWERED) { printf("the real message didn't get through\n"); return 1; }
+  tx_t rec = txs[k0 % MAXTX];
+  int n = B[1].acted[1];
+  // 1. played back straight away  2. a slot later  3. after a power cut on the RX  4. after a power cut on the TX
+  replay(&rec, now + FS / 2); run_for(3);
+  fails += B[1].acted[1] != n; printf("replayed at once: acted %d time(s) in all\n", B[1].acted[1]);
+  run_for(10.5); replay(&rec, now); run_for(3);
+  fails += B[1].acted[1] != n; printf("replayed a slot later: acted %d time(s)\n", B[1].acted[1]);
+  boot(1, "5e6f7081", "1a2b3c4d", 0); B[1].xtal = 800; B[1].acted[1] = 0; run_for(1.0); replay(&rec, now); run_for(3);
+  fails += B[1].acted[1] != 0; printf("replayed after the RX lost power: acted %d time(s)\n", B[1].acted[1]);
+  run_for(15);
+  boot(0, "1a2b3c4d", "5e6f7081", 1); run_for(1.0); replay(&rec, now); run_for(3);
+  fails += B[1].acted[1] != 0; printf("replayed after the TX lost power: acted %d time(s)\n", B[1].acted[1]);
+  // 5. a played-back "lost": the RX answers it and moves to a session nobody else has; the real TX must win it back
+  run_for(20);
+  int k1 = -1;
+  for (int k = 0; k < ntx && k < MAXTX; k++) if (txs[k].from == 0 && txs[k].n == 5) k1 = k;   // a "lost" from the TX
+  if (k1 >= 0) {
+    replay(&txs[k1], now); run_for(25);
+    uint8_t m2[3] = {B_YOURS, 0, 2};
+    while (B[0].p.busy) run_for(0.05);
+    proto_send(&B[0].p, 0, m2, 3, raw_ms(now));
+    int r = wait_done(0, 60);
+    if (r != R_ANSWERED) { r = (proto_send(&B[0].p, 0, m2, 3, raw_ms(now)), wait_done(0, 60)); }
+    printf("after a played-back lost the pair %s\n", r == R_ANSWERED ? "found each other again" : "did NOT recover");
+    fails += r != R_ANSWERED;
+  }
+  // 6. the wrong key: a third board with another group's key tries to switch something
+  {
+    proto_t evil; uint8_t other[32]; memcpy(other, GROUP, 32); other[0] ^= 1;
+    proto_init(&evil, "1a2b3c4d", 1, 60, 0, rand32);
+    proto_add_peer(&evil, "5e6f7081", other);
+    evil.has_clock = 1; evil.clock_at = B[0].p.clock_at; evil.peer[0].has_sess = 0;
+    uint8_t m3[3] = {B_YOURS, 0, 3}, sp[PROTO_MAXSYM][PIPS];
+    tx_t *t = &txs[ntx++ % MAXTX];
+    t->n = proto_symbols(&evil, 0, "message", proto_slot(&evil, raw_ms(now)), 0, 0, m3, 3, 0, 0, 0, sp);
+    memcpy(t->spots, sp, sizeof sp[0] * t->n); t->from = 2; t->start = now; t->amp = amp_for(12); t->blast = 0;
+    run_for(3);
+    fails += B[1].acted[3] != 0; printf("the wrong key: acted %d time(s)\n", B[1].acted[3]);
+  }
+  // 7. every spot blasted for 5 seconds
+  {
+    tx_t *t = &txs[ntx++ % MAXTX];
+    t->n = 36; t->from = 2; t->start = now; t->amp = amp_for(15); t->blast = 1;
+    unsigned before = B[1].p.acted;
+    run_for(6);
+    fails += B[1].p.acted != before; printf("every spot blasted: %u message(s) acted on\n", B[1].p.acted - before);
+  }
+  printf("attacks %s\n", fails ? "FAILED" : "passed");
+  return fails;
+}
+
+static int powercut(void) {
+  int fails = 0;
+  db_now = 10;
+  start(-2500);
+  for (int who = 1; who >= 0; who--) {
+    if (who) boot(1, "5e6f7081", "1a2b3c4d", 0); else boot(0, "1a2b3c4d", "5e6f7081", 1);
+    if (who) B[1].xtal = -2500;
+    run_for(20);
+    uint8_t m[1] = {B_PING};
+    while (B[0].p.busy) run_for(0.05);
+    proto_send(&B[0].p, 0, m, 1, raw_ms(now));
+    int r = wait_done(0, 40);
+    printf("after the %s lost power: %s\n", who ? "RX" : "TX", r == R_ANSWERED ? "found each other" : "NOT found");
+    if (r != R_ANSWERED) for (int w = 0; w < 2; w++) {
+      air_t *a = &B[w].a; rx_t *rr = &a->ch.rx;
+      printf("  board %d: clock %d sess %d sent %u answers %u heard_listen %d lost %d weak %d notable %d read %u missed %u lostsent %u lostans %u busy %d lostmsg %d listen %d\n", w,
+             B[w].p.has_clock, B[w].p.peer[0].has_sess, a->sent_msgs, a->sent_answers, rr->heard_listen, rr->heard_lost, rr->weak, rr->notable,
+             a->answers_read, a->answers_missed, B[w].p.peer[0].lost_sent, B[w].p.peer[0].lost_answered, B[w].p.busy, B[w].p.lost_msg, a->listen);
+    }
+    fails += r != R_ANSWERED;
+  }
+  return fails;
+}
+
+int main(int argc, char **argv) {
+  if (argc < 2) { fprintf(stderr, "usage: twoboards messages <n> <dB> | attacks | powercut\n"); return 2; }
+  if (argc > 4) rng ^= strtoull(argv[4], 0, 10) * 0x9E3779B97F4A7C15ull;
+  if (!strcmp(argv[1], "messages")) return messages(argc > 2 ? atoi(argv[2]) : 20, argc > 3 ? atof(argv[3]) : 5);
+  if (!strcmp(argv[1], "attacks")) return attacks();
+  if (!strcmp(argv[1], "powercut")) return powercut();
+  if (!strcmp(argv[1], "one")) {         // debugging: only the RX sends ("lost"); does the TX hear it?
+    quiet[0] = 1; db_now = 10; start(0);
+    rx_t *r = &B[0].a.ch.rx;
+    printf("TX heard lost %d listen %d weak %d notable %d; RX sent %u\n", r->heard_lost, r->heard_listen, r->weak, r->notable, B[1].a.sent_msgs);
+    return 0;
+  }
+  return 2;
+}

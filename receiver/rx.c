@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// LoRat receiver, draft: listens for "listen up", then reads bytes. See docs/PROTOCOL.md. Not run on a real radio.
+// LoRat receiver, draft: listens for "listen up" and "lost", reads bytes, and reads answers at a known time. See docs/PROTOCOL.md.
+// Not run on a real radio.
 #include "rx.h"
 #include <math.h>
 #include <string.h>
@@ -27,6 +28,7 @@ void sha_block(uint32_t *h, const uint8_t *p) {
   }
   h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += i;
 }
+void (*rx_sha_block)(uint32_t *h, const uint8_t *p) = sha_block;
 static void sha_start(sha_t *s) {
   static const uint32_t H[8] = {0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
   memcpy(s->h, H, 32); s->len = 0;
@@ -38,17 +40,17 @@ static void sha_add(sha_t *s, const void *d, size_t n) {
   while (n) {
     size_t k = 64 - have < n ? 64 - have : n;
     memcpy(s->buf + have, p, k); p += k; n -= k; have += k;
-    if (have == 64) { sha_block(s->h, s->buf); have = 0; }
+    if (have == 64) { rx_sha_block(s->h, s->buf); have = 0; }
   }
 }
 static void sha_end(sha_t *s, uint8_t *out) {
   size_t have = s->len & 63;
   uint32_t bits = s->len * 8;
   s->buf[have++] = 0x80;
-  if (have > 56) { memset(s->buf + have, 0, 64 - have); sha_block(s->h, s->buf); have = 0; }
+  if (have > 56) { memset(s->buf + have, 0, 64 - have); rx_sha_block(s->h, s->buf); have = 0; }
   memset(s->buf + have, 0, 60 - have);
   for (int i = 0; i < 4; i++) s->buf[60 + i] = bits >> (24 - 8 * i);
-  sha_block(s->h, s->buf);
+  rx_sha_block(s->h, s->buf);
   for (int i = 0; i < 8; i++) { uint32_t v = s->h[i]; out[0] = v >> 24; out[1] = v >> 16; out[2] = v >> 8; out[3] = v; out += 4; }
 }
 void hmac_key(hmac_t *k, const uint8_t *key, size_t n) {
@@ -174,7 +176,7 @@ void rank_all(rx_t *r, int half) { rank_(r->loud[half], BINS, r->worth[half]); }
 // ---- listening ----------------------------------------------------------------------------------------------------
 void add_listen(rx_t *r, int step, int pip) {
   int from = pip & 63, k = (from + 1) & 63;
-  for (int s = 0; s < SLOTS; s++) {                  // a listen-up that began j pips ago is at its j-th pip now
+  for (int s = 0; s < CALLS; s++) {                  // a listen-up that began j pips ago is at its j-th pip now
     v_add_rows(r->acc[step][s][from][0], r->call[s], r->worth[0], from + 1);
     if (from < 63) v_add_rows(r->acc[step][s][63][0], r->call[s] + from + 1, r->worth[0], 63 - from);
     uint16_t *a = r->acc[step][s][k][0];             // this one has had all 64
@@ -195,40 +197,85 @@ void add_bytes(uint16_t *sum, const uint8_t *row, const uint16_t *points, int n)
   }
 }
 static char *upto(rx_t *r, char *p, int number, int attempt, int pos) {
-  p = put(p, "v1/"); p = put(p, r->names); p = put(p, "/data/"); p = num(p, number); *p++ = '/'; p = num(p, attempt); *p++ = '/'; p = num(p, pos); *p++ = '/';
+  p = put(p, "v1/"); p = put(p, r->names); *p++ = '/'; p = put(p, r->kind); *p++ = '/';
+  p = num(p, number); *p++ = '/'; p = num(p, attempt); *p++ = '/'; p = num(p, pos); *p++ = '/';
+  p = put(p, r->ctx);
   for (int i = 0; i < pos; i++) p = hex(p, r->msg[i]);
   *p++ = '/';
   return p;
 }
-static void group(rx_t *r, uint32_t slot, int number, int attempt, int pos, int at, int from, int to) {
-  char m[200], e[40];
+// Patterns for bytes from..to (each byte twice: more, last) into a table: row p, column at + b, rows `stride` apart.
+static void group(rx_t *r, uint32_t slot, int number, int attempt, int pos, uint8_t *table, int stride, int at, int from, int to) {
+  char m[340], e[40];
   uint8_t s[PIPS];
-  sha_t pre = r->key.in;
+  const hmac_t *k = slot ? &r->key : &r->lkey;              // slot 0 is "lost": the pair's own key
+  sha_t pre = k->in;
   sha_add(&pre, m, upto(r, m, number, attempt, pos) - m);
   for (int b = from; b < to; b++) {
     char *p = put(hex(e, b >> 1), b & 1 ? "/last|" : "/more|");
     p = num(p, slot); *p++ = '|';
-    pattern(&r->key, &pre, e, p - e, s);
-    for (int i = 0; i < PIPS; i++) r->pats[i * FIRST + at + b] = s[i];
+    pattern(k, &pre, e, p - e, s);
+    for (int i = 0; i < PIPS; i++) table[i * stride + at + b] = s[i];
   }
 }
-void rx_first(rx_t *r, uint32_t slot, int from, int to) {
-  for (int g = from; g < to; g++) group(r, slot, g / 5, g % 5, 0, g * NEXT, 0, NEXT);
+void rx_first(rx_t *r, int t, uint32_t slot, int from, int to) {
+  if (from == 0) r->tabslot[t] = 0;                        // not ready until the last group is in
+  for (int g = from; g < to; g++) group(r, slot, g / 5, g % 5, 0, r->mem.tab[t], FIRST, g * NEXT, 0, NEXT);
+  if (to >= 20) r->tabslot[t] = slot;
 }
-void rx_next(rx_t *r, uint32_t slot) { group(r, slot, r->number, r->attempt, r->pos, 0, 0, NEXT); }
+void rx_lost(rx_t *r) {
+  for (int a = 0; a < 5; a++) group(r, 0, 0, a, 0, r->mem.lost, LOSTN, a * NEXT, 0, NEXT);
+  r->lost_ready = 1;
+}
+void rx_next(rx_t *r) { group(r, r->rslot, r->number, r->attempt, r->pos, r->mem.next, NEXT, 0, 0, NEXT); }
 
 static int pick(const uint16_t *s, int n) { int b = 0; for (int i = 1; i < n; i++) if (s[i] > s[b]) b = i; return b; }
 
-void rx_init(rx_t *r, uint8_t *pats, const uint8_t *key, size_t n, const char *names, uint32_t slot) {
-  if (!ready) setup();
-  memset(r, 0, sizeof *r);
-  r->pats = pats; r->slot = slot; strncpy(r->names, names, sizeof r->names - 1);
-  hmac_key(&r->key, key, n);
+static void calls(rx_t *r) {
+  char m[60];
   for (int s = 0; s < SLOTS; s++) {
-    char m[60]; char *p = put(put(put(m, "v1/"), names), "/listen up|");
-    p = num(p, slot + s - 1); *p++ = '|';
+    char *p = put(put(put(m, "v1/"), r->names), "/listen up|");
+    p = num(p, r->slot + s - 1); *p++ = '|';
     pattern(&r->key, &r->key.in, m, p - m, r->call[s]);
   }
+  char *p = put(put(put(m, "v1/"), r->names), "/lost|0|");
+  pattern(&r->lkey, &r->lkey.in, m, p - m, r->call[LOST]);
+}
+void rx_set_slot(rx_t *r, uint32_t slot) { r->slot = slot; calls(r); }
+void rx_rekey(rx_t *r, const uint8_t *key, size_t n) {
+  hmac_key(&r->key, key, n);
+  for (int t = 0; t < SLOTS; t++) r->tabslot[t] = 0;
+  r->lost_ready = 0;
+  calls(r);
+}
+void rx_lost_key(rx_t *r, const uint8_t *key, size_t n) {
+  hmac_key(&r->lkey, key, n);
+  r->lost_ready = 0;
+  calls(r);
+}
+void rx_init(rx_t *r, const rx_mem_t *mem, const uint8_t *key, size_t n, const char *names, uint32_t slot) {
+  if (!ready) setup();
+  memset(r, 0, sizeof *r);
+  r->mem = *mem; r->slot = slot; strncpy(r->names, names, sizeof r->names - 1);
+  strcpy(r->kind, "data");
+  hmac_key(&r->lkey, key, n);
+  rx_rekey(r, key, n);
+}
+static void stop_reading(rx_t *r) {
+  r->reading = r->known = 0; r->best = r->wait = 0;
+  strcpy(r->kind, "data"); r->ctx[0] = 0;
+  memset(r->acc, 0, sizeof r->acc);
+}
+void rx_expect(rx_t *r, int tick, int shift, uint32_t slot, int number, int attempt, const uint8_t *msg, int len) {
+  char *p = r->ctx;
+  for (int i = 0; i < len; i++) p = hex(p, msg[i]);
+  *p++ = '.'; *p = 0;
+  strcpy(r->kind, "answer");
+  r->known = 1; r->number = number; r->attempt = attempt; r->rslot = slot; r->bslot = 1;
+  r->pos = r->pip = r->done = 0; r->btick = tick; r->bshift = shift;
+  memset(r->sum, 0, sizeof r->sum);
+  rx_next(r);
+  r->reading = 1;
 }
 
 void rx_quarter(rx_t *r, const int16_t (*x)[2]) {
@@ -239,26 +286,40 @@ void rx_quarter(rx_t *r, const int16_t (*x)[2]) {
     rank_all(r, 0); rank_all(r, 1);
     add_listen(r, r->tick & 3, r->tick >> 2);
     if (r->wait && !--r->wait) {                          // looked a little further for a better fit
-      r->heard_listen++; r->reading = 1; r->pos = r->pip = 0;
+      int t = -1;
+      if (r->bslot == LOST) { if (r->lost_ready) t = LOST; }
+      else for (int i = 0; i < SLOTS; i++) if (r->tabslot[i] && r->tabslot[i] == r->slot + r->bslot - 1) t = i;
+      if (t < 0) { r->notable++; stop_reading(r); return; }
+      if (t == LOST) r->heard_lost++; else r->heard_listen++;
+      r->rslot = t == LOST ? 0 : r->slot + r->bslot - 1;
+      r->reading = 1; r->pos = r->pip = 0;
       memset(r->sum, 0, sizeof r->sum);
     }
     return;
   }
+  if (r->tick <= r->btick) { spectrum(r); return; }       // an answer not due yet: keep "usual" up to date
   if ((r->tick - r->btick) & 3) return;
   spectrum(r);
   rank_spots(r, r->bshift);
-  int n = r->pos ? NEXT : FIRST;
-  add_bytes(r->sum, r->pats + r->pip * FIRST, r->points, n);
+  const int lost = r->bslot == LOST, later = r->pos || r->known;
+  int n = later ? NEXT : lost ? LOSTN : FIRST, stride = n;
+  const uint8_t *table = later ? r->mem.next : lost ? r->mem.lost : 0;
+  if (!table) for (int i = 0; i < SLOTS; i++) if (r->tabslot[i] == r->rslot) table = r->mem.tab[i];
+  if (!table) { r->notable++; stop_reading(r); return; }   // the table was replaced while reading
+  add_bytes(r->sum, table + r->pip * stride, r->points, n);
   if (++r->pip < PIPS) return;
   int b = pick(r->sum, n);
-  if (r->sum[b] < (r->pos ? MARK_NEXT : MARK_FIRST)) { r->weak++; r->reading = 0; }
+  r->last_score = r->sum[b];
+  if (r->sum[b] < (later ? MARK_NEXT : MARK_FIRST)) { r->weak++; stop_reading(r); }
   else {
-    if (!r->pos) { r->number = b / (5 * NEXT); r->attempt = b / NEXT % 5; }
+    if (!later) {
+      if (lost) { r->number = 0; r->attempt = b / NEXT; }
+      else { r->number = b / (5 * NEXT); r->attempt = b / NEXT % 5; }
+    }
     r->msg[r->pos++] = (b & 511) >> 1;
-    if (b & 1) { r->done = r->pos; r->reading = 0; }
-    else if (r->pos == MAXLEN) r->reading = 0;
-    else rx_next(r, r->slot + r->bslot - 1);
+    if (b & 1) { r->done = r->pos; r->answer = r->known; stop_reading(r); }
+    else if (r->pos == MAXLEN) stop_reading(r);
+    else rx_next(r);
   }
   r->pip = 0; memset(r->sum, 0, sizeof r->sum);
-  if (!r->reading) { r->best = r->wait = 0; memset(r->acc, 0, sizeof r->acc); }
 }

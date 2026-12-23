@@ -2,45 +2,45 @@
  "symbol_ms": 139.8,
  "symbols_per_second": 7.15,
  "bits_per_second": 57.2,
- "listen_up_checks_per_second": 101493,
+ "listen_up_checks_per_second": 135324,
  "first_byte_patterns": 10240,
  "next_byte_patterns": 512,
  "pass_marks": {
-  "listen up": 11307,
+  "listen up": 11354,
   "first byte": 13575,
   "next byte": 12746,
   "answer": 12746
  },
  "by_db": {
   "2.0": {
-   "listen up": 0.9443,
+   "listen up": 0.9373,
    "first byte": 0.3267,
    "next byte": 0.598,
    "answer": 0.598,
-   "one byte and answer, one try": 0.1845,
-   "one byte and answer, up to 5 tries": 0.6393,
-   "hello and answer, one try": 0.0141,
-   "hello and answer, up to 5 tries": 0.0686
+   "one byte and answer, one try": 0.1831,
+   "one byte and answer, up to 5 tries": 0.6363,
+   "hello and answer, one try": 0.014,
+   "hello and answer, up to 5 tries": 0.0681
   },
   "2.5": {
-   "listen up": 0.9845,
+   "listen up": 0.9835,
    "first byte": 0.5727,
    "next byte": 0.8073,
    "answer": 0.8073,
-   "one byte and answer, one try": 0.4552,
-   "one byte and answer, up to 5 tries": 0.952,
-   "hello and answer, one try": 0.156,
-   "hello and answer, up to 5 tries": 0.5718
+   "one byte and answer, one try": 0.4547,
+   "one byte and answer, up to 5 tries": 0.9518,
+   "hello and answer, one try": 0.1559,
+   "hello and answer, up to 5 tries": 0.5714
   },
   "3.0": {
-   "listen up": 0.999,
+   "listen up": 0.9985,
    "first byte": 0.7973,
    "next byte": 0.9363,
    "answer": 0.9363,
-   "one byte and answer, one try": 0.7457,
+   "one byte and answer, one try": 0.7453,
    "one byte and answer, up to 5 tries": 0.9989,
-   "hello and answer, one try": 0.5364,
-   "hello and answer, up to 5 tries": 0.9786
+   "hello and answer, one try": 0.5362,
+   "hello and answer, up to 5 tries": 0.9785
   },
   "3.5": {
    "listen up": 1.0,
