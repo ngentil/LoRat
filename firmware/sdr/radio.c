@@ -24,6 +24,7 @@
 #include "hal/clk_gate_ll.h"
 #include "phy_init_data.h"
 #include "platform.h"
+#include "start.h" /* LoRat */
 #include "soc/rtc_cntl_reg.h"
 #include "soc/sens_struct.h"
 #include "soc/syscon_reg.h"
@@ -366,11 +367,16 @@ static unsigned reconfigure(bool retune)
 
 unsigned radio_init(void)
 {
+    start_step(1); /* LoRat: how far it got, for the crash report */
     power_up_modem();
+    start_step(2);
     if (!calibrate_phy())
         receiver.status = ESP_RADIO_PHY_FAILED;
-    else
+    else {
+        start_step(3);
         receiver.status = reconfigure(true);
+        start_step(4);
+    }
     return receiver.status;
 }
 

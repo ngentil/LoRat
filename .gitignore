@@ -1,7 +1,7 @@
 *.pyc
 .pytest_cache/
 __pycache__/
-firmware/build-qemu/
+firmware/build-qemu*/
 firmware/build/
 firmware/pc/*.o
 firmware/pc/console_test

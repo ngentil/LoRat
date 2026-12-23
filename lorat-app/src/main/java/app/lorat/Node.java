@@ -249,7 +249,7 @@ class Node {
                 String s = l.toString().trim();
                 l.setLength(0);
                 int at = s.indexOf("#ratcomms {");
-                if (at < 0) continue;
+                if (at < 0) { if (!s.isEmpty()) Trace.log("←", s); continue; }   // start-up text, or a crash report
                 try {
                     JSONObject r = new JSONObject(new String(s.substring(at + 10).getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8));
                     Trace.log("←", s.substring(at));
@@ -257,6 +257,7 @@ class Node {
                 } catch (Exception ignored) {}
             }
         }
+        if (l.length() > 0) Trace.log("←", l + " (unfinished line)");
         return null;
     }
 

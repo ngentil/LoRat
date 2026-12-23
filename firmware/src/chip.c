@@ -9,6 +9,7 @@
 #include "hw.h"
 #include "platform.h"
 #include "rx.h"
+#include "start.h"
 
 #include "esp32s3/rom/cache.h"
 #include "esp32s3/rom/spi_flash.h"
@@ -185,13 +186,16 @@ int sha_unit_start(void) {
 #include "soc/ext_mem_defs.h"
 uint32_t psram_bytes;
 uint8_t *psram_start(void) {
+  start_step(1);
   if (esp_psram_impl_enable() != 0) return 0;
+  start_step(2);
   uint32_t size = 0;
   if (esp_psram_impl_get_available_size(&size) != 0 || size < 8u * 1024 * 1024) return 0;
   // 64 KB pages, from MMU entry 128 (0x3C800000) up, clear of the image's own flash pages
   if (Cache_Dbus_MMU_Set(SOC_MMU_ACCESS_SPIRAM, PSRAM_BASE, 0, 64, size / 65536, 0)) return 0;
   REG(EXTMEM_DCACHE_CTRL1_REG) &= ~(EXTMEM_DCACHE_SHUT_CORE0_BUS | EXTMEM_DCACHE_SHUT_CORE1_BUS);
   Cache_Invalidate_DCache_All();
+  start_step(3);
   // check it holds what's written, at both ends
   volatile uint32_t *p = (volatile uint32_t *)PSRAM_BASE;
   uint32_t n = size / 4;
@@ -199,6 +203,7 @@ uint8_t *psram_start(void) {
   Cache_WriteBack_All();
   Cache_Invalidate_DCache_All();
   for (uint32_t i = 0; i < 4096; i++) if (p[i] != i * 2654435761u || p[n - 1 - i] != ~(i * 2654435761u)) return 0;
+  start_step(4);
   psram_bytes = size;
   return (uint8_t *)PSRAM_BASE;
 }

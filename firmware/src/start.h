@@ -10,6 +10,7 @@ enum { ST_BOOT = 1, ST_PSRAM, ST_RADIO, ST_SETTINGS, ST_LISTEN, ST_RUNNING };
 void start_begin(void);          // reads what the last start left, and starts the watchdog
 void start_stage(int stage);     // now doing this
 int start_skipped(int stage);    // it stopped here last time: leave it out
+void start_step(int step);        // how far into it: a small number, for the report
 void start_done(void);           // up and running: the watchdog is off
 const char *start_note(void);    // what happened last time, for the app and the log. "" if nothing did
 #ifdef __cplusplus

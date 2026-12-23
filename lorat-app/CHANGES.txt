@@ -2,6 +2,10 @@
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
 # Nothing here has been tried on a board yet. Only the owner marks something as tested.
 
+If the board crashes or hangs while starting, it now restarts without the part that failed, so the app can still connect. It says where it stopped, and the app shows that and puts it in the log. Restart in the app, or unplugging the board, tries everything again
+The code that starts the board's PSRAM now runs from fast memory, as its maker asks. That may be what stopped boards starting. Not tried on a board
+The log now has everything a board says as it starts
+
 Fixed: the app closed itself when an install started, if installer mode was off
 
 After an install the app now stops and waits. Save the log if you want it, then tap Restart to start the board. The log is always kept during an install, even with installer mode off

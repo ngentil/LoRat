@@ -112,12 +112,25 @@ extern void (*__init_array_start[])(void), (*__init_array_end[])(void);
 void app_main(void) {
   for (uint32_t *p = &_bss2_start; p < &_bss2_end; p++) *p = 0;
   for (void (**f)(void) = __init_array_start; f < __init_array_end; f++) (*f)();   // C++ objects (Ratcomms' router)
+  start_begin();       // before anything that could fail
+  if (start_skipped(ST_BOOT)) {
+    // Even the first steps failed last time: touch nothing more, and say so once a second until it's unplugged or restarted.
+    start_done();
+    for (;;) {
+      serial_write("\n", 1); serial_write(start_note(), strlen(start_note())); serial_write("\n", 1);
+      esp_rom_printf("%s\n", start_note());
+      delay_us(1000000);
+    }
+  }
   platform_init();
-  start_begin();
+  start_stage(ST_BOOT);   // platform_init turned the watchdog off
+  start_step(1);
   hw_led(0, 0, 0);
   esp_rom_printf("LoRat %s starting\n", LORAT_VERSION);
   if (*start_note()) esp_rom_printf("%s\n", start_note());
+#ifndef LORAT_CRASH_AT   // the emulator doesn't reset core 1 on a restart, so its crash tests leave it out
   start_core1();
+#endif
   start_stage(ST_PSRAM);
 #ifdef LORAT_NO_RADIO
   uint8_t *ps = 0;   // the emulator's build: QEMU has no octal PSRAM either

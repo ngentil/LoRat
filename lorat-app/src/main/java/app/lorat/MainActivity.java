@@ -628,6 +628,7 @@ public class MainActivity extends Activity {
                 else if (info != null) {
                     arrived();
                     if (m != null) moment("WRITTEN", m);
+                    if (!info.optString("start").isEmpty()) toastPage(info.optString("start"));   // it crashed starting up, and left that part out
                 }
                 else if (rejoin) replugPage();
                 else notAnsweringPage(fh);

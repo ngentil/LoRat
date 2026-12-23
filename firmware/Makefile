@@ -91,6 +91,8 @@ BOOTLOADER ?= flash/bootloader.bin
 qemu-test:
 	$(MAKE) BUILD=build-qemu EXTRA_CFLAGS=-DLORAT_NO_RADIO=1 build-qemu/lorat.bin build-qemu/partitions.bin
 	python3 tools/qemu_check.py $(QEMU) $(BOOTLOADER) build-qemu
+	for n in 1 2 3 5; do $(MAKE) BUILD=build-qemu-$$n EXTRA_CFLAGS="-DLORAT_NO_RADIO=1 -DLORAT_CRASH_AT=$$n" build-qemu-$$n/lorat.bin build-qemu-$$n/partitions.bin && \
+	  python3 tools/qemu_crash.py $(QEMU) $(BOOTLOADER) build-qemu-$$n $$n || exit 1; done
 
 .PHONY: all clean flash-image size qemu-test
 .DEFAULT_GOAL := all

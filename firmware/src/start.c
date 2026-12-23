@@ -12,19 +12,19 @@
 #include "soc/rtc_cntl_reg.h"
 
 #define WDT_KEY 0x50D83AA1u
-#define WDT_SECONDS 12u
+#define WDT_SECONDS 8u
 #define RESET_POWER_ON 1
 #define RESET_USB_UART 0x15      // the app's Restart button and the end of an install come in on these two
 #define RESET_USB_JTAG 0x16
 #define MAGIC 0x4C525354u        // "LRST"
 
 typedef struct {
-  uint32_t magic, stage, skip, late;
+  uint32_t magic, stage, step, skip, late;
   uint32_t crashed, core, cause, pc, addr, from;
   uint32_t check;
 } rec_t;
 #define REC ((volatile rec_t *)0x50001000u)   // RTC slow memory: kept through every reset but a power cut
-static char note[200];
+static char note[260];
 static uint32_t skip;
 
 static inline __attribute__((always_inline)) uint32_t sum(void) {
@@ -71,6 +71,7 @@ void start_begin(void) {
     if (st != ST_RUNNING || REC->crashed) {
       char *o = put(note, "The last start stopped at: ");
       o = put(o, NAMES[st]);
+      o = put(o, ", step "); o = put_num(o, REC->step);
       if (REC->crashed) {
         o = put(o, ". Crash "); o = put_num(o, REC->cause);
         o = put(o, " on core "); o = put_num(o, REC->core);
@@ -92,12 +93,14 @@ void start_begin(void) {
 }
 void start_stage(int stage) {
   REC->stage = (uint32_t)stage;
+  REC->step = 0;
   REC->check = sum();
   wdt(1);
 #ifdef LORAT_CRASH_AT   // the emulator's tests
   if (stage == LORAT_CRASH_AT && !start_skipped(stage)) *(volatile uint32_t *)4 = 1;
 #endif
 }
+void start_step(int step) { REC->step = (uint32_t)step; REC->check = sum(); }
 int start_skipped(int stage) { return (skip >> stage) & 1; }
 void start_done(void) {
   REC->stage = ST_RUNNING;
