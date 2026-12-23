@@ -90,7 +90,7 @@ work through it after: say which it's doing. The radio gives its spectrum mirror
 - **Wrong key check:** the same recording scored against a different key. It must never pass.
 - **Save recording** (I/Q, 10 seconds) and **Share results**, so a failed test can be worked on.
 - Step-by-step, one thing at a time. Power the sender from its other USB port, so it stays on when the phone is unplugged.
-- Says clearly: experimental, bench only, doesn't open anything.
+- Says clearly: experimental, bench only, doesn't switch anything.
 
 **5. A walk test:** the share heard at each spot, next to an ESP-NOW result taken at the same places with the ordinary Link test.
 
@@ -110,9 +110,9 @@ work through it after: say which it's doing. The radio gives its spectrum mirror
 4. Turn the power up a step at a time, and write down signal over noise next to ESP-NOW's. See "Getting more power".
 5. Other end of the house, then outside, beside ESP-NOW.
 
-One of the projects behind this warns that this kind of thing may change a radio for good. **Spare boards only, never one from a working gate.** Harmonics haven't been measured. Keep tests short,
+One of the projects behind this warns that this kind of thing may change a radio for good. **Spare boards only, never one that's in use.** Harmonics haven't been measured. Keep tests short,
 don't add an amplifier, and check the ACMA rules before using it outside the bench.
 
 ## Not in this job
 
-ESP-NOW and LoRat on one board at once, real keys and time slots, the gate answering, relays, picking LoRat as a link, detection on the board itself.
+ESP-NOW and LoRat on one board at once, real keys and time slots, the RX answering, relays, picking LoRat as a link, detection on the board itself.

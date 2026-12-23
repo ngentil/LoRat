@@ -43,7 +43,7 @@ TCP makes sure messages arrive, in order, once, and that the sender knows. It do
 | **Symbol** | 64 pips in a row, 140 ms on the ESP32-S3. One symbol carries one byte |
 | **Byte** | A number from 0 to 255 |
 | **Message** | A listen-up, then 1 to 64 bytes |
-| **Command** | A byte with a name, such as "open" |
+| **Command** | A byte with a name, such as "on" |
 | **Baud** | Symbols per second. LoRat is about 7 baud, which is 57 bits a second |
 
 ## Bytes underneath, names on top
@@ -86,7 +86,7 @@ The first byte says what kind of message it is. This list is public and still a 
 ## Sending a message
 
 ```
-Command:      TX [listen up][open]                          RX [done]      0.43 s
+Command:      TX [listen up][on]                            RX [done]      0.43 s
 Yours:        TX [listen up][pump on]                       RX [done]      0.43 s
 Temperature:  TX [listen up][temperature][0][215]           RX [done]      0.71 s
 Text:         TX [listen up][text][h][e][l][l][o]           RX [done]      1.13 s
@@ -219,7 +219,7 @@ About 1.3 seconds in all, once both are listening. **This is the part most in ne
 3. **First meeting.** Finding a new board's crystal error means a much wider search. Do it once, when pairing, and remember it.
 4. **How fast the radio turns round** from sending to listening.
 5. **Two TXs at once.** Not simulated.
-6. **Outside review** of the security, before it opens anything real.
+6. **Outside review** of the security, before it controls anything real.
 
 ## Order to build it
 

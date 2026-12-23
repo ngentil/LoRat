@@ -9,11 +9,11 @@ One step at a time. Each has a pass mark. If a step fails, stop and rethink befo
 LoRat has its own firmware and its own app: see [the build](FIRMWARE-BUILD.md).
 
 - [ ] **1. Walk test ESP-NOW long range, outside.** Pass: a real distance to beat.
-- [x] **2. Simulate it.** Pass: false openings rare enough to trust. First pass done. Still to add: echoes, and two remotes at once.
+- [x] **2. Simulate it.** Pass: false triggers rare enough to trust. First pass done. Still to add: echoes, and two TX boards at once.
 - [ ] **2a. How strong is the tone?** [Experiment 1](experiments/01-tone-power.md), before building anything else. Pass: no more than 20 dB weaker than the same board's Wi-Fi.
 - [ ] **3. One tone from an S3.** Pass: it stays inside 2400 to 2483.5 MHz, and its power is known. Needs a receiver that reaches 2.4 GHz.
 - [ ] **4. Fixed pattern, S3 to S3.** Pass: the second board finds the pips by itself, with no PC. [By our estimate](S3-SPEED.md) an S3 can just keep up.
-- [ ] **5. The real HMAC pattern.** Pass: right key opens; wrong keys, old recordings and flooding never do.
+- [ ] **5. The real HMAC pattern.** Pass: the RX acts on the right key; wrong keys, old recordings and flooding never work.
 - [ ] **6. Range test.** Pass: 3 times as far as ESP-NOW outside and twice as far indoors, same spot and day, with 99 in 100 commands landing within five tries for both. Set 23 December 2026, before any test.
 
 ## LR2021, 915 to 928 MHz
@@ -28,14 +28,14 @@ LoRat has its own firmware and its own app: see [the build](FIRMWARE-BUILD.md).
 
 The [draft protocol](PROTOCOL.md) proposes answers to most of these. They stay here until they're agreed.
 
-- **Time slot length.** Longer than the worst clock difference between boards. The gate checks one slot either side.
+- **Time slot length.** Longer than the worst clock difference between boards. The RX checks one slot either side.
 - **Each slot used once per command.** Without this, a recording works until its slot runs out.
-- **The answer.** The gate's "done" is a pattern of its own, and needs its own key or command name.
+- **The answer.** The RX's "done" is a pattern of its own, and needs its own key or command name.
 - **Lost clocks.** A safe way to get back in step after a power cut.
 - **Finding the crystal error quickly.** Listening within 3.5 kHz [fits on a plain S3, on paper](S3-SPEED.md). Heat may move the crystals further than that.
 
 ## Rules
 
 - Each device has its own key. The key is never sent, and real keys never go in this repo.
-- Commands set a state ("open"), never swap it.
+- Commands set a state ("on"), never swap it.
 - Stay in the licence-free bands. Check the local rules before using an antenna.
