@@ -334,8 +334,11 @@ ALWAYS_INLINE void lane_loop(const unsigned lane, void (*const transmit)(tx_desc
                 break;
             }
 #ifdef ESPDR_NARROWBAND
-            if (lane == 0) /* LoRat: the receiver works in the time left before the bank fills */
-                stream_poll(LINK_THRESHOLD_PAIRS - ((write_index - ring.start[b]) & RING_MASK));
+            if (lane == 0) { /* LoRat: the receiver works in the time left before the bank fills. None once it's full: switch now */
+                unsigned left = stream_pairs_left((write_index - ring.start[b]) & RING_MASK, LINK_THRESHOLD_PAIRS);
+                if (left)
+                    stream_poll(left);
+            }
 #endif
         } while (((write_index - ring.start[b]) & RING_MASK) < LINK_THRESHOLD_PAIRS);
         if (ring.stopped)

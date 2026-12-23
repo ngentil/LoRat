@@ -2,6 +2,10 @@
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
 # Nothing here has been tried on a board yet. Only the owner marks something as tested.
 
+Fixed, we think: every try at listening stopped early. Core 0 started a piece of work just when it should have swapped memory, because a sum went below zero. Not tried on a board
+Fixed: one slow moment could have left the receiver switched off until a restart
+Fixed: when a board couldn't keep up, it read muddled samples. Now it skips them and carries on
+The stats now show core 0's real load. Over 100% means it can't keep up
 Compare with ESP-NOW is gone from Tools
 Vehicle is gone from the setup pages. It was left over from Ratcomms
 A new message takes the place of the last one, instead of stacking up on the page

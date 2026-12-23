@@ -4,7 +4,7 @@ R = ../../receiver
 CFLAGS = -O2 -g -Wall -Wextra -I$(R) -I../src -I../sdr
 CXXFLAGS = -O2 -g -Wall -Wextra -std=c++17 -I$(R) -I../src -I../ratcomms
 COMMON = ../src/proto.c ../src/air.c $(R)/rx.c $(R)/plain.c
-all: twoboards console_test test_json test_vectors
+all: twoboards console_test test_json test_vectors test_feed
 ../src/vectors_gen.h: ../../tests/protocol-vectors.json ../tools/make_vectors_h.py
 	python3 ../tools/make_vectors_h.py $< $@
 test_vectors: test_vectors.c ../src/selftest.c ../src/json.c $(COMMON) ../src/vectors_gen.h
@@ -15,6 +15,9 @@ console_test: console_test.c fakehw.c ../src/json.c $(COMMON) ../src/lorat.cpp .
 	$(CC) $(CFLAGS) -c console_test.c fakehw.c ../src/json.c $(COMMON)
 	$(CXX) $(CXXFLAGS) -c ../src/lorat.cpp ../ratcomms/router.cpp ../ratcomms/missing.cpp
 	$(CXX) -o $@ console_test.o fakehw.o json.o proto.o air.o rx.o plain.o lorat.o router.o missing.o -lm
+# feed.c itself, with a pretend clock and receiver (fake/platform.h takes the place of sdr/platform.h)
+test_feed: test_feed.c ../src/feed.c ../src/feed.h ../sdr/stream.h fake/platform.h
+	$(CC) -O2 -g -Wall -Wextra -Ifake -I$(R) -I../src -I../sdr -o $@ test_feed.c ../src/feed.c
 test_json: test_json.c ../src/json.c
 	$(CC) $(CFLAGS) -o $@ $^
 ratcomms_tests:
@@ -25,10 +28,11 @@ ratcomms_tests:
 test: all ratcomms_tests
 	./test_json
 	./test_vectors
+	./test_feed
 	./console_test
 	./twoboards messages 10 6
 	TB_SLOW=1 ./twoboards messages 2 3
 	./twoboards powercut
 	./twoboards attacks
 clean:
-	rm -f twoboards console_test test_json test_vectors t_router t_rules t_timekeep t_missing *.o
+	rm -f twoboards console_test test_json test_vectors test_feed t_router t_rules t_timekeep t_missing *.o

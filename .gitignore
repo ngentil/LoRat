@@ -6,6 +6,7 @@ firmware/build/
 firmware/pc/*.o
 firmware/pc/console_test
 firmware/pc/t_*
+firmware/pc/test_feed
 firmware/pc/test_json
 firmware/pc/test_vectors
 firmware/pc/twoboards

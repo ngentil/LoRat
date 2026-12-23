@@ -8,7 +8,12 @@
 #include "stream.h"
 
 #define CYCLES_PER_PAIR 15u             // 240 MHz / 16 Msps
+#define CYCLES_PER_RAW 960u             // 240 MHz / 250 kHz
 #define STAGING (DSP_MAX_OUTPUTS)
+#define FIRST_COST 72000u               // cycles to allow for a quarter before one has been timed (300 us)
+// Never allow more than this, or a single slow quarter would leave no gap long enough and the receiver would never run again.
+// It must fit in the half bank capture.c offers while core 1's bank fills.
+#define MOST_COST 110000u
 
 dsp_config stream_cfg = {.r2 = 4, .format = 0, .shift = 4};   // 250 kHz, 16-bit I and Q
 volatile uint32_t stream_slips, stream_abort;
@@ -25,6 +30,7 @@ static int16_t staging[2][STAGING][2] DRAM1;
 
 void stream_begin(void) {
   feed.head = feed.tail = 0; feed.commit_seq = 0;
+  feed.lost_taken = feed.lost;       // the last run's drops: main.c adds all the time since as one gap
   stream_abort = 0; stream_slips = 0;
   memory_barrier();
 }
@@ -39,7 +45,8 @@ static inline __attribute__((always_inline)) void unit_body(const unsigned core1
   while (feed.commit_seq != sequence && !stream_abort) {}   // samples go in in order
   if (stream_abort) return;
   uint32_t h = feed.head, room = FEED_RING - (h - feed.tail);
-  if (room < n) { feed.lost += n; h += n; feed.head = h; }  // full: keep the timeline, drop the samples (counted)
+  // Full: drop the samples, and keep dropping until core 0 has emptied the ring and put the gap on its timeline (stream_poll)
+  if (room < n || feed.lost != feed.lost_taken) feed.lost += n;
   else {
     for (unsigned i = 0; i < n; i++) { ring_[(h + i) & (FEED_RING - 1)][0] = buf[i][0]; ring_[(h + i) & (FEED_RING - 1)][1] = buf[i][1]; }
     memory_barrier();
@@ -59,7 +66,13 @@ void CORE1_CODE stream_unit_core1(uint32_t sequence, const uint32_t *cur, const 
   unit_body(1, sequence, cur, prev, first, count, start);
 }
 
-uint32_t feed_quarter_cost(void) { return feed.quarter_cycles_max ? feed.quarter_cycles_max : 60000; }
+uint32_t feed_quarter_cost(void) {
+  uint32_t c = feed.quarter_cycles_max ? feed.quarter_cycles_max : FIRST_COST;
+  return c > MOST_COST ? MOST_COST : c;
+}
+uint32_t feed_receiver_pct(void) {
+  return feed.busy_samples0 ? (uint32_t)((uint64_t)feed.busy_cycles0 * 100 / ((uint64_t)feed.busy_samples0 * CYCLES_PER_RAW)) : 0;
+}
 
 // Core 0, between its capture duties. Takes up to one quarter pip (137 samples) at a time, and only when that fits.
 void stream_poll(unsigned pairs_left) {
@@ -72,10 +85,19 @@ void stream_poll(unsigned pairs_left) {
     need_gap = 0;
     if ((int64_t)(run_base_raw - a->ch.raw) > 0) chain_gap(&a->ch, run_base_raw - a->ch.raw);
   }
+  // Read lost before head: once samples have been dropped the lanes leave head alone until lost_taken catches up
+  uint32_t lost = feed.lost;
+  memory_barrier();
   uint32_t avail = feed.head - feed.tail;
-  if (!a || !avail) { feed.wait_cycles0 += 40; return; }
+  if (!a) return;
   if (pairs_left * CYCLES_PER_PAIR < feed_quarter_cost() + 2000) { feed.skipped_polls++; return; }
-  // Samples the ring dropped are a gap on the timeline: the receiver hears silence there.
+  if (!avail) {
+    if (lost == feed.lost_taken) return;
+    chain_gap(&a->ch, lost - feed.lost_taken);   // samples the ring dropped came next: a gap on the timeline
+    memory_barrier();
+    feed.lost_taken = lost;
+    return;
+  }
   uint32_t n = avail > 137 ? 137 : avail, at = feed.tail & (FEED_RING - 1);
   if (at + n > FEED_RING) n = FEED_RING - at;
   int before = a->ch.rx.tick;
@@ -83,8 +105,10 @@ void stream_poll(unsigned pairs_left) {
   memory_barrier();
   feed.tail += n;
   uint32_t dt = cpu_cycles() - t0;
-  feed.busy_cycles0 += dt;
+  if (feed.busy_cycles0 > 1u << 31) { feed.busy_cycles0 /= 2; feed.busy_samples0 /= 2; }   // before they wrap, 18 s in
+  feed.busy_cycles0 += dt; feed.busy_samples0 += n;
   if (a->ch.rx.tick != before) {
+    if (feed.quarter_cycles_sum > 1u << 31) { feed.quarter_cycles_sum /= 2; feed.quarters /= 2; }
     feed.quarters++;
     feed.quarter_cycles_sum += dt;
     if (dt > feed.quarter_cycles_max) feed.quarter_cycles_max = dt;

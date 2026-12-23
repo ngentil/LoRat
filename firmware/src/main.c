@@ -61,8 +61,8 @@ int hw_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor) { return
 int hw_temp_x10(void) { return lorat_temp_x10(); }
 void hw_stats(hw_stats_t *s) {
   memset(s, 0, sizeof *s);
-  uint32_t busy = feed.busy_cycles0, wait = feed.wait_cycles0;
-  s->core0_busy_pct = busy + wait ? (uint32_t)((uint64_t)busy * 100 / (busy + wait)) : 0;
+  // Core 0 catches samples and runs the receiver. Over 100 means it can't keep up, and samples are being lost
+  s->core0_busy_pct = capture_stat(ESP_STAT_SERVICE_MAX0) / 4608u + feed_receiver_pct();
   s->quarter_us_max = feed.quarter_cycles_max / 240;
   s->quarter_us_avg = feed.quarters ? feed.quarter_cycles_sum / feed.quarters / 240 : 0;
   s->lost_samples = feed.lost;
@@ -142,6 +142,7 @@ static void listen_test(air_t *a) {
     unsigned good = 0;
     uint32_t units = 0, busy0 = 0, busy1 = 0;
     last_fail.why = 0;
+    feed.lost = 0;                           // the parts without a receiver drop everything: not the board's fault
     for (int k = 0; k < 8; k++) {
       feed_mode = modes[m];
       feed_air = modes[m] == FEED_ALL ? a : 0;
@@ -157,6 +158,7 @@ static void listen_test(air_t *a) {
     if (m) o = say(o, "; ");
     o = say(o, names[m]); o = say(o, " "); o = say_n(o, good); o = say(o, "/8, "); o = say_n(o, units); o = say(o, " units, busy ");
     o = say_n(o, busy0 / 240); o = say(o, " "); o = say_n(o, busy1 / 240); o = say(o, " us");
+    if (modes[m] == FEED_ALL) { o = say(o, ", lost "); o = say_n(o, feed.lost); o = say(o, ", receiver "); o = say_n(o, feed_receiver_pct()); o = say(o, "%"); }
     if (last_fail.why) {
       o = say(o, ", stop "); o = say_n(o, last_fail.why); o = say(o, " lane "); o = say_n(o, last_fail.lane);
       o = say(o, " after "); o = say_n(o, last_fail.units); o = say(o, " at "); o = say_n(o, last_fail.detail & 0xFFFF);
