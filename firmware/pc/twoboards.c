@@ -265,9 +265,11 @@ static int attacks(void) {
   if (!sessions_up()) { printf("sessions never started\n"); return 1; }
   // a real message, recorded
   uint8_t m[3] = {B_YOURS, 0, 1};
-  int k0 = ntx;
+  while (B[0].p.busy || B[1].p.busy) run_for(0.05);
   proto_send(&B[0].p, 0, m, 3, raw_ms(now));
-  if (wait_done(0, 20) != R_ANSWERED) { printf("the real message didn't get through\n"); return 1; }
+  if (wait_done(0, 20) != R_ANSWERED || B[1].acted[1] != 1) { printf("the real message didn't get through\n"); return 1; }
+  int k0 = ntx - 1;
+  while (txs[k0 % MAXTX].from != 0) k0--;                  // the try that was answered
   tx_t rec = txs[k0 % MAXTX];
   int n = B[1].acted[1];
   // 1. played back straight away  2. a slot later  3. after a power cut on the RX  4. after a power cut on the TX
