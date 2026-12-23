@@ -5,7 +5,8 @@
 
 /* Settings at boot. */
 #define RADIO_LO_HZ 2440000000u /* LO frequency; the stream covers LO +-40 MHz */
-#define RADIO_GAIN 24           /* receive gain selector (not dB) */
+#define RADIO_GAIN 60           /* receive gain selector (not dB). LoRat: esp32-sdr-trx has 24 here, for its own test
+                                 * bench, but its receiver runs at 60. At 24 the noise is only 2 counts: nearly deaf */
 
 /*
  * Calibrates the PHY, tunes the RF PLL and routes baseband IQ to the sample

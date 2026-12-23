@@ -50,6 +50,16 @@ That doesn't explain the whole gap. The rest is either its set-up or its estimat
 
 **All of it is in the firmware.** "Find the strongest setting" steps through 21 settings and reads the detector for each. The best one can then be used for messages.
 
+**Listening matters as much as sending.** The first LoRat firmware listened at gain 24, left over from esp32-sdr-trx's bench settings. Its own receiver runs at 60, which has about ten times (20 dB) more noise on its samples, so the radio's noise is what limits it and not the converter. LoRat now uses 60, and it can be set from 35 to 76.
+That project also found its receiver 16 to 20 dB less sensitive than a PlutoSDR at a gain of about 70, so there may be more to find here.
+
+**Other ways in, if the tone stays weak.** None of these are built.
+
+1. **Go slower.** Pips four times longer put four times the energy into each spot: about 6 dB on paper. It needs no help from the chip, but messages take four times as long.
+2. **Steer a real packet.** Start a Bluetooth LE packet full of the same bit, which goes out as a steady tone through the normal calibrated power path, and step the PLL while it plays. This could give the full rated power. Nobody has shown it.
+3. **Espressif's Bluetooth tone.** Its test forces the transmitter on without the calibration mode, so it takes its gain a different way. Worth comparing.
+4. **The I/Q engine.** It plays any waveform from memory. esp32-sdr-trx has it working, at about the same strength as the tone.
+
 **So measure power first, before building anything else:** [test 1](experiments/01-tone-power.md) says how. Things to try, in this order:
 
 1. **Espressif's own tone test**, unchanged, against ESP-NOW or `esp_tx` packets from the same board. It shows what the chip gives when its maker sets it up. That set-up is the one to copy.

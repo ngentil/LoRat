@@ -44,6 +44,7 @@ struct Cfg {
   uint32_t khz;                  // spot 64, asked for (the radio picks the nearest that fits)
   int dbm;                       // by the maker's scale
   int boost;                     // steps past the maker's setting for its tone (0 to 10), for messages too
+  int gain;                      // how hard the radio listens, 35 to 76. 0 = the usual 60
   bool sw;                       // Let LoRat switch outputs
   uint32_t dummyS;               // dummy messages: average gap in seconds, 0 = off
   int missingMin;
@@ -254,6 +255,7 @@ static const char *configFrom(const jdoc_t *d, int o, Cfg &c, bool wipeLists) {
     if ((t = json_get(d, lo, "dummy_s")) >= 0) c.dummyS = (uint32_t)json_int(d, t, 0);
     if ((t = json_get(d, lo, "dbm")) >= 0) c.dbm = (int)json_int(d, t, 0);
     if ((t = json_get(d, lo, "boost")) >= 0) c.boost = (int)json_int(d, t, 0);
+    if ((t = json_get(d, lo, "gain")) >= 0) c.gain = (int)json_int(d, t, 0);
     if ((t = json_get(d, lo, "xtal")) >= 0)   // kept by the board itself
       for (int i = 0; i < d->t[t].size && i < PROTO_PEERS; i++) {
         int e = json_at(d, t, i);
@@ -267,6 +269,7 @@ static const char *configFrom(const jdoc_t *d, int o, Cfg &c, bool wipeLists) {
     return "LoRat stays inside 2402 to 2449 MHz, and 1 MHz away from 2440 MHz";
   if (c.dbm < 0 || c.dbm > 20) return "power is 0 to 20 dBm by the maker's scale";
   if (c.boost < 0 || c.boost > 10) return "boost is 0 to 10";
+  if (c.gain && (c.gain < 35 || c.gain > 76)) return "listening gain is 35 to 76";
   if (c.dummyS && (c.dummyS < 5 || c.dummyS > 86400)) return "dummy messages: every 5 seconds to every 24 hours";
   return nullptr;
 }
@@ -339,6 +342,7 @@ static void configTo(jw_t *w, const Cfg &c, bool withKey) {
   if (c.khz) jw_uint(w, "khz", c.khz);
   jw_int(w, "dbm", c.dbm);
   if (c.boost) jw_int(w, "boost", c.boost);
+  if (c.gain) jw_int(w, "gain", c.gain);
   jw_bool(w, "switch", c.sw);
   jw_uint(w, "dummy_s", c.dummyS);
   if (withKey) {
@@ -408,6 +412,7 @@ static void applyConfig() {
   } else radioUp = false;
   uint32_t want = cfg.khz ? cfg.khz * 1000u : 2425000000u;
   if (radioUp && !hw_set_channel(want, &fcHz)) radioUp = false;
+  if (radioUp && !hw_set_gain(cfg.gain ? cfg.gain : 60)) radioUp = false;
   if (timeKeep.known()) proto_set_time(&P, hw_ms(), ((uint64_t)timeKeep.local(hw_ms()) + 1577836800ull) * 1000ull);
   uint32_t nodes[PROTO_PEERS];
   for (int i = 0; i < cfg.nPeers; i++) nodes[i] = idOf(cfg.peers[i]);
@@ -577,7 +582,7 @@ static void linkJson(jw_t *w, uint32_t now) {
   char h[9];
   jw_key_obj(w, "lorat");
   jw_bool(w, "radio", radioUp); jw_bool(w, "psram", hw_psram_ok()); jw_bool(w, "set_up", linkUp);
-  jw_uint(w, "khz", fcHz / 1000); jw_int(w, "dbm", cfg.dbm); jw_int(w, "boost", cfg.boost); jw_bool(w, "switch", cfg.sw);
+  jw_uint(w, "khz", fcHz / 1000); jw_int(w, "dbm", cfg.dbm); jw_int(w, "boost", cfg.boost); jw_int(w, "gain", cfg.gain ? cfg.gain : 60); jw_bool(w, "switch", cfg.sw);
   jw_uint(w, "dummy_s", cfg.dummyS); jw_bool(w, "clock", P.has_clock); jw_uint(w, "slot", proto_slot(&P, now));
   jw_bool(w, "too_hot", tooHot); jw_int(w, "temp_x10", lastTemp);
   jw_uint(w, "would_have_switched", wouldCount);
@@ -680,12 +685,13 @@ static void handleLine(const char *line, int n) {
     int bo = json_get(&d, t, "boost");
     if (bo >= 0 && json_int(&d, bo, 0) > cfg.boost + 1 && json_int(&d, bo, 0) > triedBoost) return replyError("Go up one boost step at a time");
     if (json_get(&d, t, "peers") >= 0) return replyError("Partners are set with the group's setup");
-    uint32_t oldKhz = cfg.khz;
+    uint32_t oldKhz = cfg.khz; int oldGain = cfg.gain;
     const char *err = configFrom(&d, 0, cfg, false);
     if (err) { loadSaved(); return replyError(err); }
     bool channel = oldKhz != cfg.khz;
     if (!saveConfig()) return replyError("couldn't save the settings");
     if (channel) applyConfig();
+    else if (oldGain != cfg.gain && radioUp) hw_set_gain(cfg.gain ? cfg.gain : 60);
     P.dummy_on = cfg.dummyS > 0; P.dummy_avg_ms = cfg.dummyS * 1000;
     if (!cfg.sw) allOutputsOff();
     startOk(&w); linkJson(&w, now); jw_end_obj(&w); return send(&w);
@@ -874,7 +880,7 @@ static void handleLine(const char *line, int n) {
       if (!radioUp) return replyError("The radio didn't start");
       // the loudest steady sound since the last time this was asked, so it can be read after the tone has stopped
       startOk(&w);
-      jw_int(&w, "loudest", A.loudest); jw_uint(&w, "over_ms", (unsigned long)((uint64_t)A.loud_quarters * 8192u / 15000u));
+      jw_int(&w, "gain", cfg.gain ? cfg.gain : 60); jw_int(&w, "loudest", A.loudest); jw_uint(&w, "over_ms", (unsigned long)((uint64_t)A.loud_quarters * 8192u / 15000u));
       A.loudest = 0; A.loud_quarters = 0;
       jw_end_obj(&w); return send(&w);
     }

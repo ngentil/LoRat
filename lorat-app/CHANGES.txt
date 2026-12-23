@@ -3,6 +3,7 @@
 # Nothing here has been tried on a board yet. Only the owner marks something as tested.
 
 The loudness test's listening board now remembers the loudest tone until you read it. Before, it only showed the last few thousandths of a second, so it missed the tone
+Fixed: boards were listening with the gain set far too low, close to deaf. They now start at 60, the setting that receiver was made to run at. Listening gain is a new setting, so you can turn it up for range or down for boards close together
 Find the strongest setting, in the loudness test: the board steps through 21 power settings by itself, reads its own power sensor for each, and says which is strongest. Spare boards only
 You can then use that setting for messages. The top steps, called boost, turn the amplifier up past what Espressif's own test uses. It's off until you pick it
 LoRat now tunes the amplifier for the channel it's on, the way Espressif's test does. Before, it stayed tuned for Wi-Fi channel 11

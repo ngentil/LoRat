@@ -47,6 +47,10 @@ int hw_set_channel(uint32_t want_hz, uint32_t *fc_hz) {
   uint32_t eff;
   return radio_set(ESP_SET_LO, lorat_rx_lo(), &eff) == CTL_OK;
 }
+int hw_set_gain(int gain) {
+  uint32_t eff;
+  return radio_set(ESP_SET_GAIN, (uint32_t)gain, &eff) == CTL_OK;
+}
 int hw_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor) { return lorat_tone(spot, dbm, ms, boost, sensor); }
 int hw_temp_x10(void) { return lorat_temp_x10(); }
 void hw_stats(hw_stats_t *s) {

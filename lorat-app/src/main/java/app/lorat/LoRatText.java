@@ -60,7 +60,7 @@ final class LoRatText {
         else {
             int dbm = r.optInt("best_dbm"), boost = r.optInt("best_boost"), at = boost > 0 ? 10 + boost : dbm / 2;
             b.append("Strongest worth using: ").append(power(dbm, boost)).append("\n");
-            double top = v.optDouble(10, 0), best = v.optDouble(at, 0);
+            double top = v.optInt(10), best = v.optInt(at);
             if (boost > 0 && top > 0) b.append(String.format(Locale.US, "The sensor reads %.1f times what it does at Espressif's own top setting\n", best / top));
         }
         for (int i = 0; i < v.length(); i++)

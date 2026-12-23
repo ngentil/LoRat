@@ -110,6 +110,11 @@ int main(void) {
   CHECK(has("\"ok\":true") && lorat_tx_boost() == 0);
   cmd("{\"cmd\":\"lorat\",\"do\":\"strongest\"}");
   CHECK(has("\"ok\":false"));      // no radio on a pretend board
+  // how hard it listens
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"gain\":20}}");
+  CHECK(has("\"ok\":false"));
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"gain\":70}}");
+  CHECK(has("\"ok\":true") && has("\"gain\":70"));
   // the clock
   cmd("{\"cmd\":\"time\",\"local\":220000000}");
   CHECK(has("\"known\":true"));

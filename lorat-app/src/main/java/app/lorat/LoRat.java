@@ -174,6 +174,7 @@ final class LoRat extends LivePage {
         a.sub("Settings");
         LinearLayout set = a.list();
         a.row(set, "Power", "Starts low. Goes up 2 dB at a time, with a warning", v -> powerPage());
+        a.row(set, "Listening gain", "How hard this board listens. Turn it down if the boards are close together", v -> gainPage());
         a.row(set, "Channel", "2402 to 2449 MHz, not near 2440", v -> channelPage());
         a.row(set, "Dummy messages", "Sends now and then when there's nothing to say, so quiet times don't stand out", v -> dummyPage());
         a.row(set, "Let LoRat switch outputs", "Off until you turn it on for this RX", v -> {
@@ -262,6 +263,14 @@ final class LoRat extends LivePage {
             else if (to > now + LoRatText.STEP_DBM) a.toastPage("Go up one step at a time: " + (now + LoRatText.STEP_DBM) + " dBm next");
             else a.confirm("Turn the power up?", LoRatText.powerUp(now, to), () -> setLoRat("dbm", to, null));
         }).show();
+    }
+
+    private void gainPage() {
+        int now = link == null ? 60 : link.optInt("gain", 60);
+        int[] g = {40, 50, 60, 70, 76};
+        String[] items = {"40: boards in the same room", "50", "60: normal", "70", "76: the most, for long range"};
+        for (int i = 0; i < g.length; i++) if (g[i] == now) items[i] += " (now)";
+        new android.app.AlertDialog.Builder(a).setTitle("Listening gain (now " + now + ")").setItems(items, (d, w) -> setLoRat("gain", g[w], null)).show();
     }
 
     private void channelPage() {
@@ -498,7 +507,7 @@ final class LoRat extends LivePage {
         LinearLayout c = a.card();
         a.text(c, "Bench test 1, step by step: how loud LoRat's tone is. The full method is in docs/experiments/01-tone-power.md. "
                 + "Results stay on this phone until you share them. They aren't written into the test page: that's for you to do.", 14, false);
-        a.text(c, "1. Put two boards 2 m apart and don't move them.\n"
+        a.text(c, "1. Put two boards 2 m apart and don't move them. Set Listening gain to 40 on the one that listens, and leave it there.\n"
                 + "2. Plug in the board that listens. Tap Read the noise with nothing sending.\n"
                 + "3. Plug in the board that sends. Tap Find the strongest setting, then Use it. Then send a 2-second tone.\n"
                 + "4. The listener remembers the loudest steady sound since you last read it. So read it once to clear it, send one tone, then read it again. It needs its own power, or a second phone on it.\n"
