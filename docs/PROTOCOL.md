@@ -21,49 +21,52 @@ what it means all go into the pattern of tones. If any part is wrong, the patter
 
 Everything is made of **blocks**: 64 tones over 128 spots, 140 ms long on the ESP32-S3. A block is one pattern from `lorat/pattern.py`, with these words in place of the command:
 
+`tx` and `rx` stand for the two boards' names. TX is the one sending the command, RX the one acting on it.
+
 | Block | What goes into the pattern, as well as the key and the time slot |
 |---|---|
-| Call | `v1/remote>gate/call` |
-| Command | `v1/remote>gate/do/number/try/open` |
-| Text starts | `v1/remote>gate/do/number/try/text` |
-| Letter | `v1/remote>gate/text/number/try/position/everything before it/this byte/more or last` |
-| Answer | `v1/gate>remote/answer/number/try/done` |
+| Call | `v1/tx>rx/call` |
+| Command | `v1/tx>rx/do/number/try/open` |
+| Text starts | `v1/tx>rx/do/number/try/text` |
+| Letter | `v1/tx>rx/text/number/try/position/everything before it/this byte/more or last` |
+| Answer | `v1/rx>tx/answer/number/try/done` |
 
 - **Number** counts messages within a time slot, from 0. **Try** goes from 0 to 4.
 - Text is UTF-8, 1 to 64 bytes, written in hex inside the pattern. An emoji is 4 bytes, so 4 blocks.
 - The direction is baked in, so one side's blocks can't be bounced back at it.
+- After a power cut, the RX's random bytes go in as well: see [lost clocks](#lost-clocks).
 - Names and commands can't contain `/` or `|`.
 
 ## Sending a command
 
 ```
-Remote:  [call][open]            listen
-Gate:                    [done]
+TX:  [call][open]  listen
+RX:                [done]
 ```
 
-1. The remote sends a **call**, then the command straight after it.
-2. The gate only ever listens for calls. When it hears one, it knows the exact timing and how far apart the two crystals are, so it only has to look in one place for the command.
-3. The gate acts, then sends its answer: **done**, **refused**, **busy** or **unknown**. Those are the only four.
-4. No answer: the remote waits 50 to 300 ms, picked at random, and tries again with the next try number. Five tries, then it stops.
-5. The gate remembers the last number it accepted. The same number again gets the same answer again, but **it doesn't act twice**. Lower numbers and older slots are ignored.
+1. The TX sends a **call**, then the command straight after it.
+2. The RX only ever listens for calls. When it hears one, it knows the exact timing and how far apart the two crystals are, so it only has to look in one place for the command.
+3. The RX acts, then sends its answer: **done**, **refused**, **busy** or **unknown**. Those are the only four.
+4. No answer: the TX waits 50 to 300 ms, picked at random, and tries again with the next try number. Five tries, then it stops.
+5. The RX remembers the last number it accepted. The same number again gets the same answer again, but **it doesn't act twice**. Lower numbers and older slots are ignored.
 
-**No answer doesn't mean it didn't happen.** The answer can be the part that got lost. The remote says "No answer. It may have worked", never "Failed". A "what state are you in?" command settles it.
+**No answer doesn't mean it didn't happen.** The answer can be the part that got lost. The TX says "No answer. It may have worked", never "Failed". A "what state are you in?" command settles it.
 
 ## Sending text
 
 ```
-Remote:  [call][text][h][e][l][l][o, last]    listen
-Gate:                                          [done]
+TX:  [call][text][h][e][l][l][o, last]  listen
+RX:                                      [done]
 ```
 
-- Each letter is one block. The gate tries all 256 bytes, each as "more" or "last", and takes the one that fits.
+- Each letter is one block. The RX tries all 256 bytes, each as "more" or "last", and takes the one that fits.
 - Each letter's pattern depends on every letter before it. Nobody can swap, drop or add one, and the last block proves the whole message.
-- If a letter isn't clear enough, the gate throws the message away and stays quiet. The remote sends it all again.
+- If a letter isn't clear enough, the RX throws the message away and stays quiet. The TX sends it all again.
 - Someone without the key can't read it. They can still see that something was sent, when, and how long it was.
 
 ## Why there's a call block
 
-On its own, every extra thing baked in means more patterns to check, at every start time and frequency. The call fixes that: the gate listens for **3 patterns** (this time slot and one either side) instead of hundreds.
+On its own, every extra thing baked in means more patterns to check, at every start time and frequency. The call fixes that: the RX listens for **3 patterns** (this time slot and one either side) instead of hundreds.
 Everything after it is checked in one known place. The call opens nothing, so its pass mark can be lower.
 
 ## What the simulation says
@@ -94,20 +97,26 @@ These treat each try as a fresh chance. In real life a bad spot stays bad, so mo
 |---|---|
 | Making something up, or blasting every frequency | Pure luck, at the odds above |
 | Playing a recording back | Ignored: that number has been used, or its slot has passed |
-| Recording a command the gate never heard, and playing it later | **Works until the slot runs out**, unless a newer command got through first. Short slots limit it. Not solved |
-| Playing back a call | Wakes the gate for a moment. Opens nothing |
+| Recording a command the RX never heard, and playing it later | **Works until the slot runs out**, unless a newer command got through first. Short slots limit it. Not solved |
+| Playing back a call | Wakes the RX for a moment. Opens nothing |
 | Faking "done" | One in a billion |
-| Jamming | Always possible with any radio. The remote says it got no answer |
+| Jamming | Always possible with any radio. The TX says it got no answer |
 
 ## Lost clocks
 
-A gate that has lost the time can't check slots, so it must not open. It asks instead:
+An RX that loses power forgets the time and which numbers it has already used. Until it knows the time again it must not act on anything.
 
-1. The gate sends a "lost" call, which has no time slot in it, then **4 bytes picked at random**.
-2. The remote answers with the time slot, as 4 bytes. The gate's 4 random bytes are baked into those patterns, so an old answer doesn't fit.
-3. The gate takes the time only if everything fits. It ignores commands until two more slots have passed, so nothing recorded before the power cut works.
+1. After power-up, the RX picks **4 random bytes** and sends them after a "lost" call. That call has no time slot in it, so it works without a clock.
+2. The TX answers with the time slot, as 4 bytes. The RX's random bytes are baked into those patterns, so an old answer doesn't fit.
+3. The RX takes the time only if everything fits.
+4. From then on, those random bytes are baked into **every** command and letter between the two, until the RX next loses power.
 
-About 1.3 seconds in all. **This is the part most in need of someone else's eyes.**
+A TX that was asleep misses step 1. So when a TX gets no answer after its five tries, it sends a "lost" call of its own, and an RX without a clock starts again from step 1.
+
+**Why step 4:** without it, a command recorded just before the power cut would still fit its time slot, and the RX has forgotten it was used. An earlier draft had the RX ignore commands for up to 30 seconds, until old slots had
+passed. With new random bytes after every power-up, old recordings don't fit, so there's no wait.
+
+About 1.3 seconds in all, once both are listening. **This is the part most in need of someone else's eyes.**
 
 ## To decide or measure
 
@@ -115,7 +124,7 @@ About 1.3 seconds in all. **This is the part most in need of someone else's eyes
 2. **Can an S3 keep up?** Listening for calls is about 100,000 checks a second, plus the frequency sums. Not measured.
 3. **First meeting.** Finding a new board's crystal error means a much wider search. Do it once, when pairing, and remember it.
 4. **How fast the radio turns round** from sending to listening.
-5. **Two remotes at once.** Not simulated.
+5. **Two TXs at once.** Not simulated.
 6. **Outside review** of the security, before it opens anything real.
 
 ## Order to build it
