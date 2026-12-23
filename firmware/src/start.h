@@ -11,6 +11,10 @@ void start_begin(void);          // reads what the last start left, and starts t
 void start_stage(int stage);     // now doing this
 int start_skipped(int stage);    // it stopped here last time: leave it out
 void start_step(int step);        // how far into it: a small number, for the report
+void start_remark(const char *what);   // something failed, without crashing
+enum { PSRAM_SETUPS = 3 };
+int start_setup(void);           // which PSRAM set-up to begin with: the ones before it hung
+void start_setup_is(int setup);
 void start_done(void);           // up and running: the watchdog is off
 const char *start_note(void);    // what happened last time, for the app and the log. "" if nothing did
 #ifdef __cplusplus

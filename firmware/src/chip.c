@@ -13,6 +13,8 @@
 
 #include "esp32s3/rom/cache.h"
 #include "esp32s3/rom/spi_flash.h"
+#include "esp32s3/rom/opi_flash.h"
+#include "hal/mspi_ll.h"
 #include "soc/extmem_reg.h"
 #include "soc/gpio_reg.h"
 #include "soc/gpio_sig_map.h"
@@ -93,7 +95,7 @@ static int __attribute__((noinline)) flash_write_sector(uint32_t addr, const uin
   esp_rom_spiflash_unlock();
   int ok = esp_rom_spiflash_erase_sector(addr / 4096) == ESP_ROM_SPIFLASH_RESULT_OK &&
            esp_rom_spiflash_write(addr, data, (len + 3) & ~3) == ESP_ROM_SPIFLASH_RESULT_OK;
-  Cache_Invalidate_DCache_All();
+  // The data cache is not emptied: it holds the PSRAM's newest words, and nothing in it comes from the settings.
   Cache_Resume_DCache(dc);
   Cache_Resume_ICache(ic);
   return ok;
@@ -185,32 +187,44 @@ int sha_unit_start(void) {
 #include "esp_private/esp_psram_impl.h"
 #include "soc/ext_mem_defs.h"
 uint32_t psram_bytes;
-uint8_t *psram_start(void) {
+static uint32_t psram_div = 2;    // of 80 MHz
+// setup: 0 is 40 MHz, 1 is 20 MHz, 2 is 20 MHz with the pins driven gently. The board goes to the next one if one fails or hangs
+// (start.h). Steps, for the report: 1 pins, 2 the chip itself, 3 its size, 4 mapping, 5 writing, 6 reading back.
+uint8_t *psram_start(int setup) {
+  psram_div = setup ? 4 : 2;
   start_step(1);
-  if (esp_psram_impl_enable() != 0) return 0;
+  // The octal PSRAM's own data pins (33 to 36) and its strobe (37). ESP-IDF does this first, in esp_mspi_pin_init(). The bootloader
+  // doesn't, as this board's flash is quad. Without the strobe the bus can wait for ever.
+  esp_rom_opiflash_pin_config();
+  mspi_timing_ll_set_all_pin_drive(0, setup == 2 ? 1 : 3);
   start_step(2);
-  uint32_t size = 0;
-  if (esp_psram_impl_get_available_size(&size) != 0 || size < 8u * 1024 * 1024) return 0;
-  // 64 KB pages, from MMU entry 128 (0x3C800000) up, clear of the image's own flash pages
-  if (Cache_Dbus_MMU_Set(SOC_MMU_ACCESS_SPIRAM, PSRAM_BASE, 0, 64, size / 65536, 0)) return 0;
-  REG(EXTMEM_DCACHE_CTRL1_REG) &= ~(EXTMEM_DCACHE_SHUT_CORE0_BUS | EXTMEM_DCACHE_SHUT_CORE1_BUS);
-  Cache_Invalidate_DCache_All();
+  if (esp_psram_impl_enable() != 0) { start_remark("The PSRAM didn't answer"); return 0; }
   start_step(3);
-  // check it holds what's written, at both ends
-  volatile uint32_t *p = (volatile uint32_t *)PSRAM_BASE;
-  uint32_t n = size / 4;
-  for (uint32_t i = 0; i < 4096; i++) { p[i] = i * 2654435761u; p[n - 1 - i] = ~(i * 2654435761u); }
-  Cache_WriteBack_All();
-  Cache_Invalidate_DCache_All();
-  for (uint32_t i = 0; i < 4096; i++) if (p[i] != i * 2654435761u || p[n - 1 - i] != ~(i * 2654435761u)) return 0;
+  uint32_t size = 0;
+  if (esp_psram_impl_get_available_size(&size) != 0 || size < 8u * 1024 * 1024) { start_remark("The PSRAM isn't 8 MB"); return 0; }
   start_step(4);
+  // 64 KB pages, from MMU entry 128 (0x3C800000) up, clear of the image's own flash pages
+  Cache_Suspend_DCache();
+  int bad = Cache_Dbus_MMU_Set(SOC_MMU_ACCESS_SPIRAM, PSRAM_BASE, 0, 64, size / 65536, 0);
+  REG(EXTMEM_DCACHE_CTRL1_REG) &= ~(EXTMEM_DCACHE_SHUT_CORE0_BUS | EXTMEM_DCACHE_SHUT_CORE1_BUS);
+  Cache_Invalidate_DCache_All();      // nothing in it but constants from flash
+  Cache_Resume_DCache(0);
+  if (bad) { start_remark("The PSRAM couldn't be mapped"); return 0; }
+  // check it holds what's written: 128 KB at both ends, so the 32 KB cache can't be what answers
+  volatile uint32_t *p = (volatile uint32_t *)PSRAM_BASE;
+  uint32_t n = size / 4, wrong = 0;
+  start_step(5);
+  for (uint32_t i = 0; i < 32768; i++) { p[i] = i * 2654435761u; p[n - 1 - i] = ~(i * 2654435761u); }
+  start_step(6);
+  for (uint32_t i = 0; i < 32768; i++) wrong += (p[i] != i * 2654435761u) + (p[n - 1 - i] != ~(i * 2654435761u));
+  if (wrong) { start_remark("The PSRAM doesn't hold what's written to it"); return 0; }
+  start_step(7);
   psram_bytes = size;
   return (uint8_t *)PSRAM_BASE;
 }
 // What esp_psram_impl_octal.c asks of the rest of ESP-IDF, here with no RTOS.
 // Its commands go out on SPI1, which the bootloader leaves at 80 MHz: too fast before any tuning, so 20 MHz while it starts, as ESP-IDF
 // does. Then the PSRAM at 40 MHz. The flash's own clock (SPI0) isn't touched, so code can go on running from it.
-#include "hal/mspi_ll.h"
 static uint32_t spi1_clock;
 void mspi_timing_enter_low_speed_early(void) {
   spi1_clock = REG(SPI_MEM_CLOCK_REG(1));
@@ -219,7 +233,7 @@ void mspi_timing_enter_low_speed_early(void) {
 }
 void mspi_timing_enter_high_speed_early(void) {
   REG(SPI_MEM_CLOCK_REG(1)) = spi1_clock;
-  mspi_timing_ll_set_psram_clock(0, 2);
+  mspi_timing_ll_set_psram_clock(0, psram_div);
 }
 void mspi_timing_psram_tuning(void) {}           // not needed at 40 MHz
 uint64_t esp_gpio_reserve(uint64_t mask) { (void)mask; return 0; }

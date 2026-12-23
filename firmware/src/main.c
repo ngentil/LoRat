@@ -135,7 +135,8 @@ void app_main(void) {
 #ifdef LORAT_NO_RADIO
   uint8_t *ps = 0;   // the emulator's build: QEMU has no octal PSRAM either
 #else
-  uint8_t *ps = start_skipped(ST_PSRAM) ? 0 : psram_start();
+  uint8_t *ps = 0;
+  for (int k = start_setup(); k < PSRAM_SETUPS && !ps && !start_skipped(ST_PSRAM); k++) { start_setup_is(k); ps = psram_start(k); }
 #endif
   esp_rom_printf("psram %d\n", ps != 0);
   psram_ok = ps != 0;

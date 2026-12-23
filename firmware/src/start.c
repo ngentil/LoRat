@@ -18,13 +18,15 @@
 #define RESET_USB_JTAG 0x16
 #define MAGIC 0x4C525354u        // "LRST"
 
+#define STOPS 6
 typedef struct {
-  uint32_t magic, stage, step, skip, late;
+  uint32_t magic, stage, step, skip, late, setup, stops;
+  uint32_t stop[STOPS][3];   // every stop since the power came on or Restart: stage, step, set-up and cause, then where
   uint32_t crashed, core, cause, pc, addr, from;
   uint32_t check;
 } rec_t;
 #define REC ((volatile rec_t *)0x50001000u)   // RTC slow memory: kept through every reset but a power cut
-static char note[260];
+static char note[640];
 static uint32_t skip;
 
 static inline __attribute__((always_inline)) uint32_t sum(void) {
@@ -33,11 +35,11 @@ static inline __attribute__((always_inline)) uint32_t sum(void) {
   for (unsigned i = 0; i < sizeof(rec_t) / 4 - 1; i++) s = (s ^ p[i]) * 16777619u;
   return s;
 }
-static void wdt(int on) {
+static void wdt(uint32_t seconds) {
   REG(RTC_CNTL_WDTWPROTECT_REG) = WDT_KEY;
   REG(RTC_CNTL_WDTFEED_REG) = RTC_CNTL_WDT_FEED;
-  if (on) {
-    REG(RTC_CNTL_WDTCONFIG1_REG) = WDT_SECONDS * 136000u / 2u;    // the slow clock is about 136 kHz, and the count is doubled in hardware
+  if (seconds) {
+    REG(RTC_CNTL_WDTCONFIG1_REG) = seconds * 136000u / 2u;    // the slow clock is about 136 kHz, and the count is doubled in hardware
     REG(RTC_CNTL_WDTCONFIG0_REG) = RTC_CNTL_WDT_EN | (3u << RTC_CNTL_WDT_STG0_S) | (1u << RTC_CNTL_WDT_CPU_RESET_LENGTH_S) |
                                    (7u << RTC_CNTL_WDT_SYS_RESET_LENGTH_S);   // 3: the whole chip but the RTC part
   } else REG(RTC_CNTL_WDTCONFIG0_REG) &= ~RTC_CNTL_WDT_EN;
@@ -63,29 +65,40 @@ void start_begin(void) {
   int by_hand = why == RESET_POWER_ON || why == RESET_USB_UART || why == RESET_USB_JTAG;
   if (REC->magic == MAGIC && REC->check == sum() && REC->stage && REC->stage <= ST_RUNNING) {
     uint32_t st = REC->stage;
-    if (!by_hand) {
+    if (by_hand) { REC->late = 0; REC->setup = 0; REC->stops = 0; }   // a clean start: everything gets another go
+    else {
       skip = REC->skip;
-      if (st != ST_RUNNING) skip |= 1u << st;
+      if (st == ST_PSRAM && REC->setup + 1 < PSRAM_SETUPS) REC->setup++;     // the next set-up
+      else if (st != ST_RUNNING) skip |= 1u << st;
       else if (REC->crashed && ++REC->late >= 3) skip |= 1u << ST_LISTEN;
-    } else REC->late = 0;
-    if (st != ST_RUNNING || REC->crashed) {
+      if ((st != ST_RUNNING || REC->crashed) && REC->stops < STOPS) {
+        volatile uint32_t *s = REC->stop[REC->stops++];
+        s[0] = st << 24 | (REC->step & 0xFF) << 16 | (REC->crashed ? 0x100u | (REC->cause & 0xFF) : 0) | (REC->core & 1) << 9 | (why & 0x3F) << 10;
+        s[1] = REC->crashed ? REC->pc : 0;
+        s[2] = REC->crashed ? REC->addr : 0;
+      }
+    }
+    if (REC->stops && REC->stops <= STOPS) {
       char *o = put(note, "The last start stopped at: ");
-      o = put(o, NAMES[st]);
-      o = put(o, ", step "); o = put_num(o, REC->step);
-      if (REC->crashed) {
-        o = put(o, ". Crash "); o = put_num(o, REC->cause);
-        o = put(o, " on core "); o = put_num(o, REC->core);
-        o = put(o, ", at "); o = put_hex(o, REC->pc);
-        o = put(o, ", address "); o = put_hex(o, REC->addr);
-        o = put(o, ", from "); o = put_hex(o, REC->from);
-      } else o = put(o, ", with no crash report");
-      o = put(o, ". Restart cause "); o = put_num(o, why);
+      for (uint32_t i = 0; i < REC->stops; i++) {
+        uint32_t s = REC->stop[i][0];
+        if (i) o = put(o, "; then ");
+        o = put(o, NAMES[(s >> 24) % 7]);
+        o = put(o, " step "); o = put_num(o, (s >> 16) & 0xFF);
+        if (s & 0x100) {
+          o = put(o, " crash "); o = put_num(o, s & 0xFF);
+          o = put(o, " core "); o = put_num(o, (s >> 9) & 1);
+          o = put(o, " at "); o = put_hex(o, REC->stop[i][1]);
+          o = put(o, " address "); o = put_hex(o, REC->stop[i][2]);
+        } else { o = put(o, " froze, reset "); o = put_num(o, (s >> 10) & 0x3F); }
+      }
       if (skip) {
         o = put(o, ". Left out:");
         for (int i = ST_BOOT; i < ST_RUNNING; i++) if (skip & (1u << i)) { o = put(o, " "); o = put(o, NAMES[i]); }
       }
+      if (REC->setup) { o = put(o, ". PSRAM set-up "); o = put_num(o, REC->setup + 1); }
     }
-  } else REC->late = 0;
+  } else { REC->late = 0; REC->setup = 0; REC->stops = 0; }
   REC->magic = MAGIC;
   REC->skip = skip;
   REC->crashed = 0;
@@ -95,7 +108,7 @@ void start_stage(int stage) {
   REC->stage = (uint32_t)stage;
   REC->step = 0;
   REC->check = sum();
-  wdt(1);
+  wdt(stage == ST_PSRAM ? 2 : WDT_SECONDS);   // the PSRAM takes a few milliseconds, or for ever
 #ifdef LORAT_CRASH_AT   // the emulator's tests
   if (stage == LORAT_CRASH_AT && !start_skipped(stage)) *(volatile uint32_t *)4 = 1;
 #endif
@@ -106,6 +119,14 @@ void start_done(void) {
   REC->stage = ST_RUNNING;
   REC->check = sum();
   wdt(0);
+}
+int start_setup(void) { return (int)REC->setup; }
+void start_setup_is(int setup) { REC->setup = (uint32_t)setup; REC->check = sum(); }
+void start_remark(const char *what) {
+  char *o = note;
+  while (*o) o++;
+  if (o != note) o = put(o, ". ");
+  put(o, what);
 }
 const char *start_note(void) { return note; }
 

@@ -2,6 +2,10 @@
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
 # Nothing here has been tried on a board yet. Only the owner marks something as tested.
 
+Fixed: the app said a board wasn't answering when it was. It was waiting for an "@" that LoRat boards don't send
+PSRAM start-up now sets up the PSRAM's own pins first, as Espressif's does. If it still freezes, the board tries two gentler set-ups by itself, then carries on without
+The board lists every place it stopped, not just the last
+
 Fixed, we think: boards crashed on the first instruction they read from flash. LoRat now sets up the chip's code cache first, as Espressif's own start-up does. Not tried on a board
 The board checks it can read its own code before running it, and puts the result in the log as "LoRat flash check"
 
