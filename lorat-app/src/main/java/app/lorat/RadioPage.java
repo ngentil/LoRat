@@ -405,7 +405,7 @@ final class RadioPage extends LivePage {
         }
     }
 
-    /** "Gate RX, -61 dBm" for the partner heard best. */
+    /** "Shed RX, -61 dBm" for the partner heard best. */
     private String strongest() {
         long now = System.currentTimeMillis();
         String best = null;

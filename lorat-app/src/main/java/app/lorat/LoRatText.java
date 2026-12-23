@@ -48,6 +48,26 @@ final class LoRatText {
                 + "and in some places it's more than you're allowed to send. The board stops sending if it gets too hot.";
     }
 
+    /** "20 dBm + boost 3". */
+    static String power(int dbm, int boost) { return dbm + " dBm" + (boost > 0 ? " + boost " + boost : ""); }
+
+    /** What the search for the strongest setting found: the answer first, then every step's reading. */
+    static String strongest(org.json.JSONObject r) {
+        org.json.JSONArray v = r.optJSONArray("sensor");
+        if (v == null) return "";
+        StringBuilder b = new StringBuilder();
+        if (!r.has("best_dbm")) b.append("The power sensor didn't give a reading, so use a second board to compare.\n");
+        else {
+            int dbm = r.optInt("best_dbm"), boost = r.optInt("best_boost"), at = boost > 0 ? 10 + boost : dbm / 2;
+            b.append("Strongest worth using: ").append(power(dbm, boost)).append("\n");
+            double top = v.optDouble(10, 0), best = v.optDouble(at, 0);
+            if (boost > 0 && top > 0) b.append(String.format(Locale.US, "The sensor reads %.1f times what it does at Espressif's own top setting\n", best / top));
+        }
+        for (int i = 0; i < v.length(); i++)
+            b.append(power(i <= 10 ? i * 2 : 20, i <= 10 ? 0 : i - 10)).append(": ").append(v.optInt(i) < 0 ? "no reading" : String.valueOf(v.optInt(i))).append("\n");
+        return b.toString();
+    }
+
     static String snr(int x2) { return String.format(Locale.ROOT, "%.1f dB", x2 / 2.0); }
 
     /** One line for a finished message: {"result","answered","tries","rtt_ms","answer",...} from {"cmd":"lorat","do":"result"}. */

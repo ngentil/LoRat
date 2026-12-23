@@ -188,9 +188,9 @@ class Setup extends LivePage {
     }
 
     static final String[] NAME_HINTS = {
-        "Where it is + what it controls, like Front gate or Shed roller door",
+        "Where it is + what it controls, like Front lights or Shed pump",
         "Name it so you'd know it in a list of jobs, like Back shed lights",
-        "Add the site if you have more than one, like Farm main gate or Depot roller door",
+        "Add the site if you have more than one, like Farm main pump or Depot lights",
         "Keep it short: this name shows on every board in the job",
     };
 
@@ -863,7 +863,7 @@ class Setup extends LivePage {
         LinearLayout c = a.card();
         a.text(c, "Name this job", 15, true);
         // Item 44: starts empty (an empty name falls back to the job type's name), with hints on what makes a good name.
-        final EditText e = a.edit(c, jobName.equals(Job.typeName(type)) ? "" : jobName, "e.g. Front gate");
+        final EditText e = a.edit(c, jobName.equals(Job.typeName(type)) ? "" : jobName, "e.g. Front lights");
         for (String h : NAME_HINTS) dim(c, h).setTextSize(13);
         for (Job.In i : ins) dim(c, wiredLine(i));
         a.button(c, "Press anything: which input is it?", v -> go(this::testAny));
@@ -898,7 +898,7 @@ class Setup extends LivePage {
         if (Job.vehicle(type)) return new String[]{"Front", "Rear", "Cab", "Tray"};
         switch (type) {
             case "gate": return new String[]{"Gate", "House", "Shed"};
-            case "alarm": return new String[]{"House", "Shed", "Garage", "Front gate"};
+            case "alarm": return new String[]{"House", "Shed", "Garage", "Front door"};
             case "pump": return new String[]{"Pump", "Generator", "Shed"};
             default: return new String[]{"House", "Shed", "Garage"};
         }

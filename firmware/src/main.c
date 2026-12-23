@@ -90,7 +90,7 @@ static void send_due(air_t *a) {
   uint64_t start_raw = (int64_t)(a->tx_at - now) > 0 ? a->tx_at : now + prep_guess_raw;
   uint32_t start_cycle = c_now + (uint32_t)(start_raw - now) * CYCLES_PER_RAW;
   uint32_t end_cycle = 0;
-  int r = lorat_send((const uint8_t (*)[64])a->out.spots, a->out.nsym, lorat_tx_dbm(), start_cycle, &end_cycle);
+  int r = lorat_send((const uint8_t (*)[64])a->out.spots, a->out.nsym, lorat_tx_dbm(), lorat_tx_boost(), start_cycle, &end_cycle);
   if (r == 1) late_sends++;
   uint32_t prep_us, back_us, prep_max, back_max;
   lorat_turnround(&prep_us, &back_us, &prep_max, &back_max);

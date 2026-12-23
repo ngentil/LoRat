@@ -190,7 +190,7 @@ final class LoRat extends LivePage {
             result.setText(said);
             if (l == null) return;
             String s = (l.optBoolean("radio") ? "Radio on" : l.optBoolean("psram") ? "The radio didn't start" : "No PSRAM: LoRat needs an ESP32-S3 N16R8")
-                    + ". " + l.optLong("khz") / 1000.0 + " MHz, " + l.optInt("dbm") + " dBm. Chip " + l.optInt("temp_x10") / 10.0 + " °C"
+                    + ". " + l.optLong("khz") / 1000.0 + " MHz, " + l.optInt("dbm") + " dBm" + (l.optInt("boost") > 0 ? " + boost " + l.optInt("boost") : "") + ". Chip " + l.optInt("temp_x10") / 10.0 + " °C"
                     + (l.optBoolean("too_hot") ? ", too hot to send" : "") + ".\nSwitch outputs: " + (l.optBoolean("switch") ? "on" : "off")
                     + (l.optInt("would_have_switched") > 0 ? " (it would have switched " + l.optInt("would_have_switched") + " times)" : "")
                     + ". Dummy messages: " + (l.optInt("dummy_s") > 0 ? "every " + l.optInt("dummy_s") + " s or so" : "off") + ".";
@@ -500,23 +500,28 @@ final class LoRat extends LivePage {
                 + "Results stay on this phone until you share them. They aren't written into the test page: that's for you to do.", 14, false);
         a.text(c, "1. Put two boards 2 m apart and don't move them.\n"
                 + "2. Plug in the board that listens. Tap Read the noise with nothing sending.\n"
-                + "3. Plug in the board that sends. Send a 2-second tone at 0, 2 and 4 dBm.\n"
+                + "3. Plug in the board that sends. Tap Find the strongest setting, then Use it. Then send a 2-second tone.\n"
                 + "4. The listener remembers the loudest steady sound since you last read it. So read it once to clear it, send one tone, then read it again. It needs its own power, or a second phone on it.\n"
                 + "5. Wi-Fi packets: LoRat can't send them. Use Espressif's cert_test for that step, as the test page says.\n"
                 + "6. Do it ten times, swapping which goes first. Then swap the boards' jobs.", 14, false);
         TextView out = mono(c);
         a.button(c, "Read the noise", v -> loudStep("noise", () -> ask(cmdQuiet("measure"), 3000)));
         a.button(c, "Read loudness", v -> loudStep("loudness", () -> ask(cmdQuiet("measure"), 3000)));
-        a.button(c, "Send a 2-second tone", v -> loudStep("tone", () -> tone(0)));
+        a.button(c, "Send a 2-second tone", v -> loudStep("tone", () -> { readLink(); return tone(); }));
         LinearLayout b = a.card();
-        a.text(b, "If the tone is weak: boost. This turns the chip's amplifier up past Espressif's setting for its test tone, one step at a time. "
-                + "It's only for this test: messages don't use it.\n\n"
-                + "By Espressif's own table the steps add about 6, 8, 10, 12 and 14 dB. The answer's \"sensor\" is the chip's own power reading: "
-                + "bigger is stronger, but it isn't milliwatts. Stop when it stops going up.\n\n"
-                + "Spare board only. It could wear out or change the radio for good.", 14, false);
-        a.button(b, "Boost up a step and send 1 second", v -> { if (boost < 5) boost++; int n = boost; loudStep("tone boost " + n, () -> { JSONObject r = tone(n); if (r == null || !err(r).isEmpty()) boost = n - 1; return r; }); });
-        a.button(b, "Same boost again", v -> { int n = boost; loudStep("tone boost " + n, () -> tone(n)); });
-        a.button(b, "Boost off", v -> { boost = 0; loudStep("tone boost 0", () -> tone(0)); });
+        a.text(b, "Find the strongest setting. The board sends 21 short tones, each a step stronger than the last, and reads its own power sensor for each one. It takes a few seconds.\n\n"
+                + "Steps 0 to 20 dBm are what Espressif's own test can do. Boost 1 to 10 goes past that: first the amplifier, then driving it harder. "
+                + "The sensor shows which is stronger, not milliwatts.\n\n"
+                + "Spare board only. Boost could wear out the radio or change it for good.", 14, false);
+        a.button(b, "Find the strongest setting", v -> a.confirm("Send 21 tones, up to full boost?", "Only do this on a spare board. Boost could wear out the radio or change it for good.",
+                () -> loudStep("strongest", () -> { JSONObject r = null; try { r = ask(new JSONObject().put("cmd", "lorat").put("do", "strongest"), 20000); } catch (Exception ignored) {} strongest = r; return r; })));
+        a.button(b, "Use it for tones and messages", v -> {
+            JSONObject r = strongest;
+            if (r == null || !r.has("best_dbm")) { a.toastPage("Find the strongest setting first"); return; }
+            a.confirm("Use " + LoRatText.power(r.optInt("best_dbm"), r.optInt("best_boost")) + "?", "Every message this board sends will use it, until you change it. Watch the chip's temperature on the LoRat page.",
+                    () -> usePower(r.optInt("best_dbm"), r.optInt("best_boost")));
+        });
+        a.button(b, "Back to low power, boost off", v -> usePower(0, 0));
         a.button(c, "Share the readings", v -> {
             Map<String, byte[]> f = new LinkedHashMap<>();
             f.put("lorat-loudness.csv", ("time_ms,step,answer\n" + String.join("\n", loud) + "\n").getBytes(StandardCharsets.UTF_8));
@@ -526,10 +531,23 @@ final class LoRat extends LivePage {
         every(500, () -> out.setText(said));
     }
 
-    private volatile int boost = 0;   // the loudness test's amplifier steps past Espressif's setting, 0 to 5
+    private volatile JSONObject strongest;   // what the last search found
 
-    private JSONObject tone(int boost) {
-        try { return ask(new JSONObject().put("cmd", "lorat").put("do", "tone").put("ms", boost > 0 ? 1000 : 2000).put("boost", boost), 5000); } catch (Exception e) { return null; }
+    private void usePower(int dbm, int boost) {
+        bg(() -> {
+            try {
+                JSONObject r = ask(new JSONObject().put("cmd", "set").put("lorat", new JSONObject().put("dbm", dbm).put("boost", boost)), 5000);
+                String e = err(r);
+                if (r != null && r.optJSONObject("lorat") != null) link = r.optJSONObject("lorat");
+                ui.post(() -> { if (!e.isEmpty()) a.failed(e); else a.toastPage("This board now sends at " + LoRatText.power(dbm, boost)); });
+            } catch (Exception e) { ui.post(() -> a.failed(String.valueOf(e.getMessage()))); }
+        });
+    }
+
+    /** A 2-second tone at the power this board is set to. */
+    private JSONObject tone() {
+        JSONObject l = link;
+        try { return ask(new JSONObject().put("cmd", "lorat").put("do", "tone").put("ms", 2000).put("boost", l == null ? 0 : l.optInt("boost")), 6000); } catch (Exception e) { return null; }
     }
 
     private JSONObject cmdQuiet(String what) {
@@ -545,6 +563,7 @@ final class LoRat extends LivePage {
             loud.add(line);
             int lv = r == null ? 0 : r.optInt("loudest", 0);
             String db = lv > 0 ? String.format(java.util.Locale.US, "%.1f dB (only for comparing readings on this board)\n", 20 * Math.log10(lv)) : "";
+            if (r != null && r.optJSONArray("sensor") != null) db = LoRatText.strongest(r);
             said = db + what + ": " + (r == null ? "no answer" : !err(r).isEmpty() ? err(r) : r.toString()) + "\n" + loud.size() + " readings kept";
         });
     }

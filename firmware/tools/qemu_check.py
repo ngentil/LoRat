@@ -63,7 +63,7 @@ try:
     check(r.get("ok") is False and "pin" in r.get("error", ""), "a forbidden pin is refused")
     r = cmd({"cmd": "ble_keep"})
     check(r.get("ok") is False and "Bluetooth" in r.get("error", ""), "Bluetooth commands say why not")
-    good = {"cmd": "config", "config": {"name": "Example gate", "role": "RX", "group": "0a0b0c0d",
+    good = {"cmd": "config", "config": {"name": "Example pump", "role": "RX", "group": "0a0b0c0d",
             "key": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
             "outputs": [{"ch": 1, "pin": 5, "name": "Relay 1"}], "lorat": {"peers": ["11111111"]}}}
     r = cmd(good)
@@ -76,7 +76,7 @@ try:
     boot = read_until("vectors", 60)
     check(boot is not None, "starts again after a power cut")
     r = cmd({"cmd": "info"})
-    check(r.get("config", {}).get("name") == "Example gate", "the settings are still there after the restart")
+    check(r.get("config", {}).get("name") == "Example pump", "the settings are still there after the restart")
     check("00112233" not in json.dumps(r), "and the key never comes back")
 finally:
     q.kill()

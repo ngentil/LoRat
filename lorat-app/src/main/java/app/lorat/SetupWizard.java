@@ -364,7 +364,7 @@ class SetupWizard {
             a.text(row, (ex.isEmpty() ? "" : "can also do " + ex) + (!ex.isEmpty() && !st.isEmpty() ? " · " : "") + st, 12, false).setAlpha(0.7f);
         Spinner s = a.spinner(row, kinds, sel);
         String nm = pinName.get(pin);
-        EditText e = a.edit(row, nm == null ? "" : nm, "Name (optional), e.g. Gate button");
+        EditText e = a.edit(row, nm == null ? "" : nm, "Name (optional), e.g. Light button");
         e.setVisibility(sel > 0 ? View.VISIBLE : View.GONE);
         s.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(android.widget.AdapterView<?> av, View v, int pos, long id) {
@@ -386,7 +386,7 @@ class SetupWizard {
 
     private void reader() {
         header("Card reader or keypad?", "Optional. A Wiegand reader or keypad wired to two pins. An allowed card or PIN "
-                + "works like pressing input IN" + (inKind.size() + 1) + ", so receivers can open a gate or lock with it.");
+                + "works like pressing input IN" + (inKind.size() + 1) + ", so an RX can switch something with it.");
         LinearLayout c = a.card();
         final CheckBox on = a.check(c, "This board has a card reader / keypad", wgOn);
         final List<Integer> pins = new ArrayList<>();
@@ -449,7 +449,7 @@ class SetupWizard {
         }
         names.add("New group…");
         final Spinner gsp = a.spinner(g, names, groupSel < 0 ? gs.length() : groupSel);
-        final EditText gname = a.edit(g, newGroupName.isEmpty() ? "Group " + (gs.length() + 1) : newGroupName, "Group name, e.g. Front gate");
+        final EditText gname = a.edit(g, newGroupName.isEmpty() ? "Group " + (gs.length() + 1) : newGroupName, "Group name, e.g. Front lights");
 
         // how the group talks (chosen once, when the group is made)
         final LinearLayout how = new LinearLayout(a);
@@ -535,7 +535,7 @@ class SetupWizard {
 
         LinearLayout n = a.card();
         a.text(n, "Module name", 15, true);
-        final EditText bn = a.edit(n, boardName.isEmpty() ? ROLE_SHOWN[role] + " " + nodeId.substring(4) : boardName, "e.g. Gate keypad");
+        final EditText bn = a.edit(n, boardName.isEmpty() ? ROLE_SHOWN[role] + " " + nodeId.substring(4) : boardName, "e.g. Front keypad");
 
         nav("Next", () -> {
             int sel = gsp.getSelectedItemPosition();

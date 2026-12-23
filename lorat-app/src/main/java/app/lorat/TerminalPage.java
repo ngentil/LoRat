@@ -20,7 +20,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Serial terminal for service ports (gate controllers, alarm panels, inverters): pick the speed,
+ * Serial terminal for service ports (controllers, alarm panels, inverters): pick the speed,
  * type or tap saved commands, see what comes back as text or hex. Sends only when you tap.
  */
 class TerminalPage extends LivePage {
@@ -82,7 +82,7 @@ class TerminalPage extends LivePage {
             final String text = in.getText().toString();
             if (text.isEmpty()) { a.toastPage("Type the command first."); return; }
             final EditText nm = new EditText(a);
-            nm.setHint("Button name, e.g. Open gate");
+            nm.setHint("Button name, e.g. Turn on");
             new AlertDialog.Builder(a).setTitle("Save command").setView(nm)
                     .setPositiveButton("Save", (d, w) -> {
                         try {

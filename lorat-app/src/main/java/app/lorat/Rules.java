@@ -94,7 +94,7 @@ final class Rules {
 
     // ---------------- words ----------------
 
-    /** "When Gate button is pressed and Gate closed is on, between 6:00 PM and 11:00 PM, then Gate light runs for 30 s." */
+    /** "When Light button is pressed and Door closed is on, between 6:00 PM and 11:00 PM, then Path light runs for 30 s." */
     static String words(JSONObject e, Names n) {
         StringBuilder s = new StringBuilder("When ");
         String src = e.optString("src");

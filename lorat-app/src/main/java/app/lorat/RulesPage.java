@@ -143,7 +143,7 @@ final class RulesPage extends LivePage {
         final CheckBox timed = a.check(c1, "Only works between set times", lim != null);
         final EditText from = a.edit(c1, lim != null ? Rules.clock(lim[0]) : "6:00 PM", "From (like 6:00 PM)");
         final EditText until = a.edit(c1, lim != null ? Rules.clock(lim[1]) : "6:00 AM", "To (like 6:00 AM)");
-        dim(c1, "Like a gate light that only works at night. Outside those times its buttons do nothing.");
+        dim(c1, "Like a light that only works at night. Outside those times its buttons do nothing.");
 
         // 2. Wait time
         LinearLayout c2 = a.card();

@@ -239,10 +239,10 @@ class BoardHome extends LivePage {
                         .setItems(names, (d, w) -> {
                             String node = nodes[w], name = m.get(node);
                             if (node.equalsIgnoreCase(me)) a.confirm("Restart " + name + "?",
-                                    "Are you sure? Its outputs go off for a few seconds while it starts up again, so a gate relay drops."
+                                    "Are you sure? Its outputs go off for a few seconds while it starts up again, so anything it holds on will drop."
                                             + (a.viaBle() ? " Bluetooth disconnects, and you connect again once it's started." : " The app waits for it to come back."),
                                     a::restartThis);
-                            else a.confirm("Restart " + name + "?", "Are you sure? Its outputs go off for a few seconds while it starts up again, so a gate relay drops.", () -> {
+                            else a.confirm("Restart " + name + "?", "Are you sure? Its outputs go off for a few seconds while it starts up again, so anything it holds on will drop.", () -> {
                                 a.toastPage("Asking " + name + " to restart…");
                                 a.bg.execute(() -> {
                                     String msg;

@@ -56,7 +56,7 @@ int main(void) {
   cmd("{\"cmd\":\"config\",\"config\":{\"name\":\"rx\",\"role\":\"RX\",\"lorat\":{\"peers\":[\"11111111\",\"22222222\"]}}}");
   CHECK(has("one TX"));
   // a good RX setup
-  const char *good = "{\"cmd\":\"config\",\"config\":{\"name\":\"Back gate\",\"role\":\"RX\",\"group\":\"0a0b0c0d\","
+  const char *good = "{\"cmd\":\"config\",\"config\":{\"name\":\"Back pump\",\"role\":\"RX\",\"group\":\"0a0b0c0d\","
     "\"key\":\"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\","
     "\"outputs\":[{\"ch\":1,\"pin\":5,\"active_low\":true,\"name\":\"Relay 1\"},{\"ch\":2,\"pin\":6}],"
     "\"map\":[{\"src\":\"11111111\",\"in\":1,\"out\":1,\"mode\":\"pulse\",\"ms\":1000,\"invert\":false}],"
@@ -67,7 +67,7 @@ int main(void) {
   cmd("{\"cmd\":\"info\"}");
   CHECK(has("\"switch\":false"));
   CHECK(!has("00112233"));          // the key never comes back
-  CHECK(has("\"name\":\"Back gate\""));
+  CHECK(has("\"name\":\"Back pump\""));
   // outputs are at their off level: active low = high
   CHECK(fake_pin_mode[5] == 2 && fake_pin_level[5] == 1);
   CHECK(fake_pin_mode[6] == 2 && fake_pin_level[6] == 0);
@@ -90,13 +90,26 @@ int main(void) {
   lorat_init(0);
   CHECK(fake_pin_level[5] == 1);
   cmd("{\"cmd\":\"info\"}");
-  CHECK(has("\"name\":\"Back gate\"") && has("\"switch\":true") && has("\"dbm\":2"));
+  CHECK(has("\"name\":\"Back pump\"") && has("\"switch\":true") && has("\"dbm\":2"));
   CHECK(strstr(fake_settings, "00112233") != 0);
   // the link tools say why they can't run on a board with no PSRAM
   cmd("{\"cmd\":\"lorat\",\"do\":\"ping\"}");
   CHECK(has("\"ok\":false") && has("PSRAM"));
   cmd("{\"cmd\":\"lorat\",\"do\":\"tone\"}");
   CHECK(has("\"ok\":false"));
+  // boost: a step at a time, kept through a power cut, and never past 10
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"boost\":2}}");
+  CHECK(has("\"ok\":false") && has("one boost step"));
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"boost\":1}}");
+  CHECK(has("\"ok\":true") && has("\"boost\":1"));
+  lorat_init(0);
+  CHECK(lorat_tx_boost() == 1);
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"boost\":11}}");
+  CHECK(has("\"ok\":false"));
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"boost\":0}}");
+  CHECK(has("\"ok\":true") && lorat_tx_boost() == 0);
+  cmd("{\"cmd\":\"lorat\",\"do\":\"strongest\"}");
+  CHECK(has("\"ok\":false"));      // no radio on a pretend board
   // the clock
   cmd("{\"cmd\":\"time\",\"local\":220000000}");
   CHECK(has("\"known\":true"));
@@ -105,7 +118,7 @@ int main(void) {
   CHECK(fake_restarts == 1);
   lorat_init(0);
   cmd("{\"cmd\":\"info\"}");
-  CHECK(!has("Back gate"));
+  CHECK(!has("Back pump"));
   if (!fails) printf("console tests passed\n");
   return fails != 0;
 }

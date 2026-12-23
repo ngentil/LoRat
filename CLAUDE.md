@@ -17,7 +17,7 @@ Simulation and reference code for a new radio format. Read `README.md`, then `do
 
 - `firmware/` and `lorat-app/` are copies of Ratcomms (ngentil/RATCOMMS), not shared code. Never change RATCOMMS from here.
 - ESP32-S3 N16R8 only, USB only. No other radio chip, no Bluetooth, ESP-NOW, LoRa, cable link, gateway or vehicles. Leave no dead buttons.
-- Keep the safety rules in `docs/FIRMWARE-BUILD.md`: transmitting off at power-up, start low, 2402 to 2449 MHz kept 1 MHz from 2440,
+- Keep the safety rules: transmitting off at power-up, start low, 2402 to 2449 MHz kept 1 MHz from 2440,
   test tones 2 s at most, test runs 10 minutes at most, outputs untouched until "Let LoRat switch outputs" is on for that RX.
 - `firmware/sdr` is esp32-sdr-trx (0BSD): keep its `LICENSE` and `NOTICE`, and mark LoRat's changes.
 - Checks: `python -m pytest`, `make -C firmware/pc test`, `sh lorat-app/pctest/run.sh`, and `make -C firmware qemu-test` (needs

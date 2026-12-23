@@ -2,7 +2,7 @@
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
 
-> **Replaced, 23 December 2026.** The build is now [the LoRat firmware](FIRMWARE-BUILD.md). Kept for its evidence on [transmit power](#getting-more-power), which still stands.
+> **Replaced, 23 December 2026.** The build is now [the LoRat firmware](../firmware/README.md). Kept for its evidence on [transmit power](#getting-more-power), which still stands.
 
 The job: send LoRat's tones from one plain ESP32-S3 (N16R8), hear them on another, and run it all from the Ratcomms app.
 This answers one question: **does it work on real radios, and how far?** It doesn't control anything.
@@ -38,14 +38,17 @@ That doesn't explain the whole gap. The rest is either its set-up or its estimat
 
 **Read again, 23 December 2026.** We went through what that test really does, call by call. None of this has been tried on a board.
 
-- **Setting the channel isn't the missing piece.** The library's own start-up, which LoRat and esp32-sdr-trx both run in full, already sets channel 11 and loads the transmit gains. So LoRat's tone should come out about as strong as Espressif's.
+- **Setting the channel does one thing that matters here: it tunes the output stage.** There's one setting for low channels, one for middle and one for high, found by the start-up calibration. LoRat and esp32-sdr-trx both stayed on the one for channel 11, where the library starts. LoRat now picks the right one for its own frequency. The transmit gains are already loaded at start-up.
 - **The amplifier isn't turned right up, even in Espressif's test.** The library has a table of 18 gain steps, strongest first. The tone uses the ninth: amplifier code 119, no extra gain before it. By that table the top step is 13.75 dB stronger. Turning the amplifier alone to 127 is 5.75 dB of that, and esp32-sdr-trx saw its power sensor read about five times higher when it did.
 - **esp32-sdr-trx stopped at 64, and LoRat goes to 40:** about 6.5 dB more.
 - **The chip can check itself.** It has a power detector on the transmit side, and the library uses this same tone to calibrate Wi-Fi's power with it. It gives a number to compare, not milliwatts.
 - **esp32-sdr-trx measured at 2350 MHz,** below the Wi-Fi band the chip is tuned for. That may have cost it some power too.
 
-By those sums the most this could add to the 2.5 microwatts is about 20 dB, or 250 microwatts. Reaching 1 milliwatt still needs the first estimate to be low, which it could be.
-LoRat's loudness test can now step through the stronger gains and show the detector's reading. Messages still use the normal setting until a board shows it helps.
+- **The level goes further too.** Espressif's test stops at 40, but the library's own calibration goes down to 0. That's 10 dB more, if the signal doesn't clip first.
+
+**Adding it up, on paper:** 2.5 microwatts, plus 6.5 dB, 13.75 dB and 10 dB, is about 2.6 milliwatts. That's past the 1 milliwatt we need, but it assumes nothing runs out of room on the way, and the amplifier probably will. The 2.5 microwatts could itself be 10 times too high or too low.
+
+**All of it is in the firmware.** "Find the strongest setting" steps through 21 settings and reads the detector for each. The best one can then be used for messages.
 
 **So measure power first, before building anything else:** [test 1](experiments/01-tone-power.md) says how. Things to try, in this order:
 

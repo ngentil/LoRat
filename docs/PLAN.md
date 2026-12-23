@@ -6,7 +6,7 @@ One step at a time. Each has a pass mark. If a step fails, stop and rethink befo
 
 ## Plain ESP32-S3, 2.4 GHz
 
-LoRat has its own firmware and its own app: see [the build](FIRMWARE-BUILD.md).
+LoRat has its own firmware and its own app: see [`firmware`](../firmware/README.md).
 
 - [ ] **1. Walk test ESP-NOW long range, outside.** Pass: a real distance to beat.
 - [x] **2. Simulate it.** Pass: false triggers rare enough to trust. First pass done. Still to add: echoes, and two TX boards at once.

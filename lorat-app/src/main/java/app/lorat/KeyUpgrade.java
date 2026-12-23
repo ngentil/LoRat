@@ -32,7 +32,7 @@ final class KeyUpgrade extends LivePage implements MainActivity.Guide {
     /** The card's approved words. `left` is how many boards in the job still need it, this one included. */
     static String cardText(int left) {
         return "Each board keeps a digital key inside it that lets it talk to the others. Right now every board in this job has the same key, like "
-                + "one key that opens every door in the house. Upgrading gives each pair of boards its own key, so if someone steals the gate board, they "
+                + "one key that opens every door in the house. Upgrading gives each pair of boards its own key, so if someone steals one board, they "
                 + "can't use its key to control the shed. Nothing else changes." + (left > 1 ? " " + left + " boards still to upgrade." : "");
     }
 

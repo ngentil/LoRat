@@ -49,6 +49,12 @@ public class LoRatTextTest {
         assert LoRatText.compareLine(new JSONObject().put("r0", "300"), new JSONObject(), 0).equals("Furthest it answered (m): ESP-NOW 300, LoRat -");
         assert LoRatText.partners(new JSONObject().put("partners", new org.json.JSONArray().put(p))).length == 1;
         assert LoRatText.powerUp(4, 6).contains("4 to 6 dBm");
+        assert LoRatText.power(4, 0).equals("4 dBm") && LoRatText.power(20, 3).equals("20 dBm + boost 3");
+        org.json.JSONArray v = new org.json.JSONArray();
+        for (int n = 0; n < 21; n++) v.put(n < 11 ? 100 : 400);
+        String st = LoRatText.strongest(new org.json.JSONObject().put("sensor", v).put("best_dbm", 20).put("best_boost", 1));
+        assert st.startsWith("Strongest worth using: 20 dBm + boost 1\nThe sensor reads 4.0 times") && st.contains("20 dBm + boost 10: 400") : st;
+        assert LoRatText.strongest(new org.json.JSONObject().put("sensor", new org.json.JSONArray().put(-1))).startsWith("The power sensor didn't") : "no reading";
         System.out.println("LoRatText ok");
     }
 }

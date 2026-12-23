@@ -495,6 +495,7 @@ extern void txcal_work_mode(void);
 extern void start_tx_tone_step(int a, int i, int g, int b, int q, int h);
 extern int txtone_linear_pwr(void);
 extern uint8_t phy_param[];
+extern void ram_set_txcap_reg(const uint8_t *table, unsigned channel);
 
 #define LORAT_STEP_MHZ 457763  /* one PLL low-byte step, in thousandths of a hertz: 30 MHz / 65536 */
 
@@ -502,8 +503,8 @@ static struct {
     uint32_t fc_hz, word;      /* spot 64's frequency and its PLL word (low byte 128) */
     int ready;
     uint32_t prep_cycles, restore_cycles, prep_max, restore_max;
-    int boost;                 /* the test tone only: always 0 for messages */
-    int32_t *sensor;
+    int32_t *sensor;           /* the test tone only: where to put the power detector's reading */
+    int steady;                /* the test tone only: play the first symbol's spots for every symbol */
 } lt;
 
 /* txcal_debuge_mode() takes the analog transmit gain for the tone from a table of 18 steps in phy_param, strongest first.
@@ -511,6 +512,7 @@ static struct {
  * uses when it's louder: 4 is code 0x7F, and 3 to 0 add baseband gain. Read from libphy.a (tx_gain_set). */
 #define PHY_TONE_ENTRY 0x20C
 #define PHY_GAIN_CODES 14
+#define PHY_TX_CAP 0x158        /* the output stage's tuning for low, middle and high channels, found by the start-up calibration */
 static const uint8_t known_codes[9] = {0x7F, 0x7F, 0x7F, 0x7F, 0x7F, 0x6F, 0x5F, 0x6B, 0x77};
 
 static bool gain_table_known(void)
@@ -519,6 +521,13 @@ static bool gain_table_known(void)
         if (phy_param[PHY_GAIN_CODES + k] != known_codes[k])
             return false;
     return phy_param[PHY_TONE_ENTRY] == 8;
+}
+
+/* The Wi-Fi channel, 1 to 13, nearest a frequency. */
+static unsigned nearest_channel(uint32_t hz)
+{
+    int ch = ((int)(hz / 1000u) - 2407000 + 2500) / 5000;
+    return ch < 1 ? 1 : ch > 13 ? 13 : (unsigned)ch;
 }
 
 /* The transmit power detector. The library waits for its converter with no time limit, so try one conversion first: a hang
@@ -573,18 +582,27 @@ static int lorat_att(int dbm)
     return att < 0 ? 0 : att > 127 ? 127 : att;
 }
 
-int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, uint32_t start_cycle, uint32_t *ended_cycle)
+int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, int boost, uint32_t start_cycle, uint32_t *ended_cycle)
 {
-    if (!lt.ready || nsym <= 0 || dbm < LORAT_MIN_DBM || dbm > LORAT_MAX_DBM || receiver.status != ESP_RADIO_OK)
+    if (!lt.ready || nsym <= 0 || dbm < LORAT_MIN_DBM || dbm > LORAT_MAX_DBM || receiver.status != ESP_RADIO_OK ||
+        boost < 0 || boost > LORAT_BOOST_MAX)
         return -1;
+    bool known = gain_table_known();
+    if (boost && !known)
+        return -3;
+    int amp = boost > 5 ? 5 : boost;
     uint32_t t = cpu_cycles();
     bool ok = release_receiver() && tune_pll(lt.fc_hz);
     if (ok) {
         uint8_t entry = phy_param[PHY_TONE_ENTRY];
-        if (lt.boost)
-            phy_param[PHY_TONE_ENTRY] = (uint8_t)(5 - lt.boost);
+        if (amp)
+            phy_param[PHY_TONE_ENTRY] = (uint8_t)(5 - amp);
         txcal_debuge_mode();  /* the PHY's own transmit test mode; it may move the PLL, so tune again */
         phy_param[PHY_TONE_ENTRY] = entry;
+        /* Setting a Wi-Fi channel also tunes the output stage for it, and the library starts up on channel 11. Tune it for
+         * ours, as the maker's tone test does through rftest_set_chan(). */
+        if (known)
+            ram_set_txcap_reg(phy_param + PHY_TX_CAP, nearest_channel(lt.fc_hz));
         ok = tune_pll(lt.fc_hz);
     }
     lt.prep_cycles = cpu_cycles() - t;
@@ -600,13 +618,14 @@ int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, uint32_t start_cyc
             start_cycle = cpu_cycles();
         }
         while ((int32_t)(cpu_cycles() - start_cycle) < 0) {}
-        start_tx_tone_step(1, 0, lorat_att(dbm), 0, 0, 0);
+        int att = lorat_att(dbm) - (boost - amp) * 8;     /* quarter dB: 0 is as hard as the library ever drives it */
+        start_tx_tone_step(1, 0, att < 0 ? 0 : att, 0, 0, 0);
         /* each pip's start is worked out from the beginning, so rounding never adds up */
         for (int s = 0; s < nsym; s++)
             for (int k = 0; k < 64; k++) {
                 uint32_t at = start_cycle + (uint32_t)(s * 64 + k) * LORAT_PIP_CYCLES;
                 while ((int32_t)(cpu_cycles() - at) < 0) {}
-                analog_write(I2C_SDM, 5, (uint8_t)(64 + (spots[s][k] & 127)));
+                analog_write(I2C_SDM, 5, (uint8_t)(64 + (spots[lt.steady ? 0 : s][k] & 127)));
             }
         uint32_t end = start_cycle + (uint32_t)nsym * 64u * LORAT_PIP_CYCLES;
         while ((int32_t)(cpu_cycles() - end) < 0) {}
@@ -631,10 +650,6 @@ int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, uint32_t start_cyc
 int lorat_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor)
 {
     *sensor = -1;
-    if (boost < 0 || boost > LORAT_BOOST_MAX)
-        return -1;
-    if (boost && !gain_table_known())
-        return -3;
     if (ms > LORAT_TONE_MS)
         ms = LORAT_TONE_MS;
     static uint8_t one[1][64];
@@ -644,11 +659,11 @@ int lorat_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor)
     if (left < 1)
         left = 1;
     uint32_t end;
-    lt.boost = boost;
     lt.sensor = sensor;
-    int r = lorat_send(one, left, dbm, cpu_cycles() + 2400000u, &end);   /* whole symbols of one spot */
-    lt.boost = 0;
+    lt.steady = 1;
+    int r = lorat_send(one, left, dbm, boost, cpu_cycles() + 2400000u, &end);   /* whole symbols of one spot */
     lt.sensor = 0;
+    lt.steady = 0;
     return r;
 }
 

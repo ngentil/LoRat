@@ -9,3 +9,4 @@ void lorat_serial_byte(int c);          // a byte from the app
 int lorat_line_waiting(void);
 air_t *lorat_air(void);                 // 0 while the radio can't be used
 int lorat_tx_dbm(void);
+int lorat_tx_boost(void);         // steps past the maker's setting for its tone, 0 unless turned on
