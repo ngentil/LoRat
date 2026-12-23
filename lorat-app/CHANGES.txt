@@ -2,6 +2,8 @@
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
 # Nothing here has been tried on a board yet. Only the owner marks something as tested.
 
+Fixed: the app closed itself when an install started, if installer mode was off
+
 After an install the app now stops and waits. Save the log if you want it, then tap Restart to start the board. The log is always kept during an install, even with installer mode off
 
 The loudness test's listening board now remembers the loudest tone until you read it. Before, it only showed the last few thousandths of a second, so it missed the tone

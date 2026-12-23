@@ -10,6 +10,7 @@ public class TraceTest {
         String m = Trace.mask(esc);
         assert m.length() < 120 && m.contains("01234567…") && m.endsWith(" characters\\\"}\"}") : m;
         assert Trace.mask("\"b64\":\"short\"").equals("\"b64\":\"short\"") && Trace.mask("b64").equals("b64");
+        assert Trace.tail(8).isEmpty();   // nothing logged yet: the install screen asks before the first line
         Trace.on = true;
         for (int i = 0; i < 50; i++) Trace.log("app", "line " + i);
         assert Trace.tail(3).trim().split("\n").length == 3 && Trace.tail(3).contains("line 49") : Trace.tail(3);

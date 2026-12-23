@@ -90,6 +90,7 @@ final class Trace {
     static String tail(int n) {
         String a;
         synchronized (all) { a = all.substring(Math.max(0, all.length() - 1000 * Math.max(1, n))); }   // not the whole session, which can be megabytes
+        if (a.isEmpty()) return "";
         int i = a.length();
         for (int k = 0; k <= n && i > 0; k++) i = a.lastIndexOf('\n', i - 1);
         return a.substring(Math.max(0, i + 1));
