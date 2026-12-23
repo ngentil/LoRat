@@ -42,6 +42,9 @@ and fixed areas of fast memory, so it's built with ESP-IDF 5.5 (`espressif/idf:v
 - It never offers its firmware as an update to a Ratcomms board without that warning.
 
 - The console over USB stays the same JSON one, so the app's screens keep working. `info` says `"link":"lorat"`. A command it can't do answers with a plain reason, not silence.
+- **Pins work the same way as in Ratcomms:** the same setup screens, inputs, outputs and active high or low. An N16R8 can't use GPIO 19 and 20 (USB) or 26 to 37 (flash and extra memory). Ratcomms keeps that list in `platformio.ini` (`RC_FORBIDDEN_PINS`), so carry
+  it over, and refuse those pins in the app and the firmware. Outputs stay off while the board starts, as in Ratcomms.
+- **esp32-sdr-trx drives some pins of its own** to send samples to other hardware. Take that out, so it can't switch anything wired to the board.
 - Keep Ratcomms' tests with the code they test, and keep them passing.
 
 **Send and receive in one image.** esp32-sdr-trx keeps them apart. LoRat has to answer within about 10 ms, so it needs both. Measure the real turn-round time and use that.
