@@ -6,16 +6,18 @@
 
 ## The idea
 
-A normal radio puts a command inside a message. LoRat has no message. **The pattern of tones is the command.**
+A normal radio puts a command inside a message, with the protocol and the security added on top. LoRat has no message, and nothing sits on top. **The pattern of tones is the command.**
 
 A secret key, the command and the time go into HMAC-SHA256. What comes out picks 64 spots out of 128 frequencies, and the
 radio plays them one after another. The gate works out the same pattern and opens only if it hears it.
 
 ![Three patterns: the same command in two time slots, and with the wrong key](docs/img/pattern.png)
 
+Securing the signal itself like this is called **transmission security**.
+
 Change the time, the command or the key, and the whole pattern changes. An old recording doesn't fit any more.
 
-**[Read the design brief (PDF, 12 pages)](docs/LoRat-design-brief.pdf)** for how it works, with pictures, and how it compares with LoRa.
+**[Read the design brief (PDF, 15 pages)](docs/LoRat-design-brief.pdf)** for how it works, with pictures, and how it compares with LoRa.
 
 ## What the simulation says
 

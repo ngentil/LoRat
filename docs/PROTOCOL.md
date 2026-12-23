@@ -4,8 +4,23 @@
 
 ## The idea
 
-TCP makes sure messages arrive, in order, once, and that the sender knows. It does that with a header on every packet. LoRat does the same jobs with **no header**: who it's from, who it's for, which message it is and
-what it means all go into the pattern of tones. If any part is wrong, the pattern doesn't fit.
+**The protocol doesn't sit on top of the signal. It's baked into it.**
+
+Most radios work in layers. The signal carries bits and doesn't know what they mean. The addresses, message numbers, "got it" and security are more bits, packed around the message. The receiver takes in the packet, then checks it.
+
+LoRat has no layers. Who it's from, who it's for, which message it is, what it means and the proof that it's real all go into HMAC with the key, and **what comes out is the pattern of tones**. If the RX recognises the pattern, all of that is
+true at once. If any of it is wrong, the pattern doesn't fit. There's nothing to unpack and nothing separate to attack.
+
+It's still a protocol: it has rules for who talks, when, and what counts as an answer. Radio people call a signal and its rules together an **air interface**.
+
+This kind of security is called **transmission security (TRANSEC)**: protecting the signal itself, not just the words inside it. Military radios do it by letting a secret key choose their frequencies. That isn't new, and neither is HMAC.
+LoRat's part is putting the whole conversation into the pattern, so the pattern also proves who sent it and what it says.
+
+There's a version with drawings in [the design brief](LoRat-design-brief.pdf), pages 6 to 8.
+
+### Compared with TCP
+
+TCP makes sure messages arrive, in order, once, and that the sender knows. It does that with a header on every packet. LoRat does the same jobs with **no header**.
 
 | Job | TCP | LoRat |
 |---|---|---|
