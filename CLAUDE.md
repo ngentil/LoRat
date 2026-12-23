@@ -13,6 +13,7 @@ Simulation and reference code for a new radio format. Read `README.md`, then `do
 - **The detector must stay blind to the pattern** until it ranks. Anything done to the signal before that can't depend on which spots are expected, or the false trigger odds no longer hold.
 - After changing `lorat` or `sim`: run the tests, `python -m sim.simulate`, `python -m sim.figures`, then update the numbers in the README and the brief.
 - `receiver/rx.c` must agree with `lorat`. After changing the pass marks: `python -m receiver.tables`, `python -m sim.receiver`, then the bench (`docs/S3-SPEED.md`). `s3.S` and `plain.c` must give identical answers: the bench checks.
+- The brief is the design only: what and why. No test status in it, as that goes out of date. It points to the README and `docs/CHALLENGES.md`.
 - The brief is built by `docs/brief/make.py` (needs reportlab). Look at the pages after rebuilding.
 - The boards are called TX and RX. The example command is "on".
 - This repo is public: no real keys, places, names or addresses. Plain words, short sentences.

@@ -21,7 +21,7 @@ pg=[0]
 def page(title,sub):
     if pg[0]: c.showPage()
     pg[0]+=1
-    c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 10'); c.drawRightString(W-M,26,f'{pg[0]} of 21')
+    c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 11'); c.drawRightString(W-M,26,f'{pg[0]} of 21')
     y=para(title,M,H-40,CW,25,font='Helvetica-Bold',lead=30); return para(sub,M,y-6,CW,13.5,MUT)
 def grid(x,y,w,h,pips,col=GO,ph=4,rings=None,noise=(),axes=True):
     """y = bottom. pips: list of spot or None."""
@@ -53,8 +53,8 @@ c.setFillColor(GO); c.rect(0,H-190,W,190,fill=1,stroke=0)
 WH=C('#ffffff'); c.setFillColor(C('#2f8a70'))
 for i,q in enumerate(A): c.roundRect(i*W/64+1,H-190+(q+.5)/128*190-2,W/64-2,4,1,fill=1,stroke=0)
 c.setFillColor(GO); c.rect(M-10,H-152,330,104,fill=1,stroke=0)
-c.setFillColor(WH); c.setFont('Helvetica-Bold',44); c.drawString(M,H-92,'LoRat'); c.setFont('Helvetica',15); c.drawString(M,H-116,'Low Rate Authenticated Tones'); c.setFont('Helvetica-Bold',13); c.drawString(M,H-140,'Design brief, draft 10. December 2026')
-c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 10'); c.drawRightString(W-M,26,'1 of 21')
+c.setFillColor(WH); c.setFont('Helvetica-Bold',44); c.drawString(M,H-92,'LoRat'); c.setFont('Helvetica',15); c.drawString(M,H-116,'Low Rate Authenticated Tones'); c.setFont('Helvetica-Bold',13); c.drawString(M,H-140,'Design brief, draft 11. December 2026')
+c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 11'); c.drawRightString(W-M,26,'1 of 21')
 y=H-206
 for t,b in [('What we\'re making','A new radio format for one job: sending short, secure commands like "turn on", and knowing they landed.'),
 ('Why','ESP-NOW is quick but doesn\'t go far through a house. LoRa goes far, but it was built to carry any data, with security and answers added on top. Neither was made just for commands.'),
@@ -67,7 +67,7 @@ y-=80
 y=para('<b>Limits we\'ve set</b>',M,y-8,CW,15)
 y=para('Start with a plain ESP32-S3 at each end, on the 2.4 GHz band. Look into the LR2021 chip at 915 MHz alongside it. Stay inside the licence-free bands. Not for updates or big data.',M,y-2,CW,12.5)
 y=para('<b>Where it\'s up to</b>',M,y-8,CW,15)
-y=para('An idea with sums and a first simulation behind it. Nothing has been sent on air. Next job: measure how strong a tone the plain S3 can send.',M,y-2,CW,12.5)
+y=para('This brief is the design: what LoRat is, and why. It doesn\'t track testing. For that, see <link href="https://github.com/ngentil/LoRat#roadmap" color="#0f6e56"><u>the status and roadmap</u></link> and <link href="https://github.com/ngentil/LoRat/blob/main/docs/CHALLENGES.md" color="#0f6e56"><u>the challenges thus far</u></link>.',M,y-2,CW,12.5)
 y=para('<b>Inside:</b> how it works, pages 2 to 5. The protocol, 6 to 14, with the security on 11 to 13. Against LoRa, 15 to 18. The numbers, rules and build order, 19 and 20. The LR2021, 21.',M,y-10,CW,11.5,MUT)
 y=para('<b>Disclaimer.</b> LoRa is a trademark of Semtech Corporation. LoRat isn\'t LoRa. It isn\'t made, approved or supported by Semtech or the LoRa Alliance, and has no connection with either. It doesn\'t use LoRa\'s modulation or chips, and can\'t talk to LoRa devices. LoRa is only mentioned here to compare the two. No confusion or infringement is meant.',M,y-9,CW,9.5,MUT); print('brief',y)
 # 1
@@ -126,8 +126,8 @@ for i,r in enumerate(rows):
         c.setFillColor(INK if i==0 or k<2 else (GO if r[2]=='Acts' else BAD)); c.setFont('Helvetica-Bold' if i==0 or k==2 else 'Helvetica',12.5); c.drawString(M+xx,y-16,r[k])
     y-=rh
 y=para('A random pip has a 1 in 128 chance of landing right, so a wrong tune averages half a pip out of 64.',M,y-8,CW,12,MUT)
-y=para('<b>Still to prove</b>',M,y-10,CW,13)
-for t in ['Nothing has been sent on air yet. These patterns are worked out by computer, and the noise is made up.','The pass mark works in simulation, set for one false trigger in 100 years. It needs proving on real radios.',"Two boards' crystals never match exactly, which shifts every tone. The RX has to find and correct that first.",'The real range on a plain ESP32-S3, inside the 2.4 GHz band.']:
+y=para('<b>What the design has to prove</b>',M,y-10,CW,13)
+for t in ['That it works on air. The patterns in this brief are worked out by computer, and the noise is made up.','The pass mark works in simulation, set for one false trigger in 100 years. It needs proving on real radios.',"Two boards' crystals never match exactly, which shifts every tone. The RX has to find and correct that first.",'The real range on a plain ESP32-S3, inside the 2.4 GHz band.']:
     y=para('&bull;&nbsp; '+t,M+6,y-3,CW-6,12)
 
 # 5-8: against LoRa
@@ -234,7 +234,7 @@ y=step(y,4,'The TX hears it.','The light goes green. If it hears nothing, it sta
 y=para('<b>The RX doesn\'t store patterns.</b> It works them out fresh for each time slot, from the key, the time and the byte.',M,y-6,CW,12.5)
 y=para('<b>Why 10,240?</b> The byte could be any of 256, and it could be the last one or not. It could also be any of the next 4 message numbers and any of 5 tries, and every one of those looks different: 256 x 2 x 4 x 5.',M,y-8,CW,12.5)
 y=para('<b>After the first byte it gets easy.</b> The message number and the try are settled by then, so each byte after that is only 512.',M,y-8,CW,12.5)
-y=para('<b>Can the chip keep up?</b> We ran the code on an emulated S3. It fits, but only just: about 84% of the chip while listening, and up to 94% while reading. That includes the work of catching the radio signal. It hasn\'t been tried on a real board. See docs/S3-SPEED.md.',M,y-8,CW,12.5); print('step',y)
+y=para('<b>Can the chip keep up?</b> This is the tightest part of the design. By estimate, listening and reading take most of both cores, with the work of catching the radio signal included. The sums are in docs/S3-SPEED.md.',M,y-8,CW,12.5); print('step',y)
 
 y=page('Bytes underneath, names on top','LoRat carries bytes and doesn\'t care what they mean. Commands are just names for some of them, so anyone can add more.')
 y-=14; h=36
@@ -307,7 +307,7 @@ for i,(t,a_,b_,body) in enumerate([
 y=para('<b>Waking up.</b> Until the RX has the time back, it refuses everything. Getting it back takes about 1.3 seconds once both boards are listening. If the TX was asleep, the first press takes a few seconds longer.',M,y-4,CW,12.5)
 y=para('<b>Still open</b>',M,y-11,CW,14)
 for t in ['<b>A recording the RX never heard.</b> If someone blocks the RX while they tape the command, they can play it back until its time slot runs out, unless a newer message got through first. Short slots limit it. It isn\'t solved.',
- '<b>Speed.</b> A plain S3 can just keep up, by our estimate. It hasn\'t been tried on a real board.',
+ '<b>Speed.</b> It leaves a plain S3 very little to spare. See docs/S3-SPEED.md.',
  '<b>A second opinion.</b> The security needs checking by someone outside the project before it controls anything real.']: y=para('&bull;&nbsp; '+t,M+6,y-4,CW-6,12)
 print('replay',y)
 
@@ -394,7 +394,7 @@ y=para('Sums: 64 tones added up without phase, 99 in 100 heard, one false trigge
 print('range',y)
 
 y=page('Scoreboard, and what could sink it','LoRa is very good. This is where each one should come out ahead, if the tests agree.')
-y-=12; cx=[0,120,310]; rows=[('','LoRa','LoRat (the plan)',0),('Any kind of data','Yes, that\'s what it\'s for','Yes, but only about 7 bytes a second',1),('Proven','Millions of devices','Nothing sent yet',1),('Range','Kilometres in the open','Could match it at 915 MHz, less on a plain S3',0),('Interference','Handles it well','Handles it well: tones can be lost',0),('Security','Added on top (LoRaWAN has it, plain LoRa doesn\'t)','Built into the signal',2),('Hard to spot','No, the sweep is easy to see','Harder without the key',2),('Confirmation','Possible, but often skipped to save airtime','Every command gets an answer',2),('Time on air','0.05 to 1.2 seconds','0.06 to 1 second, each way',0)]
+y-=12; cx=[0,120,310]; rows=[('','LoRa','LoRat (the plan)',0),('Any kind of data','Yes, that\'s what it\'s for','Yes, but only about 7 bytes a second',1),('Proven','Millions of devices','Experimental',1),('Range','Kilometres in the open','Could match it at 915 MHz, less on a plain S3',0),('Interference','Handles it well','Handles it well: tones can be lost',0),('Security','Added on top (LoRaWAN has it, plain LoRa doesn\'t)','Built into the signal',2),('Hard to spot','No, the sweep is easy to see','Harder without the key',2),('Confirmation','Possible, but often skipped to save airtime','Every command gets an answer',2),('Time on air','0.05 to 1.2 seconds','0.06 to 1 second, each way',0)]
 for i,(a_,b_,d_,win) in enumerate(rows):
     P=lambda t,b=False,k=INK:Paragraph(t,ParagraphStyle('q',fontName='Helvetica-Bold' if b else 'Helvetica',fontSize=11.5,leading=15,textColor=k))
     p=[P(a_,True),P(b_,i==0,BLU if i==0 else INK),P(d_,i==0,GO if i==0 else INK)]; ws=(112,178,CW-318); h=max(q.wrap(w_,900)[1] for q,w_ in zip(p,ws))+11
@@ -433,11 +433,11 @@ y=table(y,[('Pips','64 make a symbol. 1 ms each in the sums. The S3\'s steps mak
 ('Frequency spots','128. Spaced 1 kHz apart in the sums, about 458 Hz on the S3.','Starting'),
 ('Band','Everything stays inside 2400 to 2483.5 MHz. Which part of it is still to pick.','Agreed'),
 ('Pattern','HMAC-SHA256 of key, message and time slot, mod 128. One symbol carries one byte.','Starting'),
-('Transmit power','The S3 can make its own waveforms, but how much power that gives isn\'t measured yet. The evidence so far looks good.','Open')])
+('Transmit power','The S3 can make its own waveforms, but how much power that gives decides if this chip is up to it.','Open')])
 y=head('The receiver',y)
 y=table(y,[('Listening window','250,000 samples a second. Shown working on ESP32s, but sent to a PC to be worked out.','Starting'),
 ('Crystal error','Up to about 48 kHz between two boards (10 parts per million each). The receiver must search for it.','Starting'),
-('On-board detection','Works in code, and just fits an S3 on paper.','Open')])
+('On-board detection','The S3 does all of it by itself, with no PC.','Open')])
 print('p5',y)
 y=page('Rules, limits and build order','What has to be true before this goes anywhere near a real job.')
 y=head('Security rules',y+4)
@@ -450,7 +450,7 @@ y=head('Known limits',y)
 for t in ["<b>One radio, one job.</b> While it does LoRat it can't do ESP-NOW, Wi-Fi or Bluetooth, so a board has to switch or be a spare.",'<b>It needs the time.</b> A board that has lost its clock can\'t work out the tune.',"<b>It could hurt a board.</b> One of the projects this builds on warns it may change the radio for good. Use spares."]:
     y=para('&bull;&nbsp; '+t,M+6,y-4,CW-6,12)
 y=head('Build order, and what counts as a pass',y)
-for i,(a,b) in enumerate([('Walk test ESP-NOW outside, and measure the S3\'s tone','A distance to beat, and a strong enough tone.'),('Simulate it','False triggers low enough to trust. First pass done, code in the repo.'),('One tone from an S3','It stays in the band, checked with an SDR that reaches 2.4 GHz.'),('Fixed pattern, S3 to S3','The second board finds the pips by itself.'),('The real protocol','Right key works. Wrong key and old recordings never do.'),('Range test','3 times ESP-NOW outside, twice indoors. If not, the LR2021 is next.')]):
+for i,(a,b) in enumerate([('Walk test ESP-NOW outside, and measure the S3\'s tone','A distance to beat, and a strong enough tone.'),('Simulate it','False triggers low enough to trust.'),('One tone from an S3','It stays in the band, checked with an SDR that reaches 2.4 GHz.'),('Fixed pattern, S3 to S3','The second board finds the pips by itself.'),('The real protocol','Right key works. Wrong key and old recordings never do.'),('Range test','3 times ESP-NOW outside, twice indoors. If not, the LR2021 is next.')]):
     y=para(f'<b>{i+1}. {a}.</b> {b}',M,y-5,CW,12)
 y=head('Other radio chips looked at',y)
 for t in ['<b>SX1262</b> (in the Heltec boards), <b>SX1276, SX1278, nRF52840:</b> no raw access found.','<b>LR1121:</b> listens raw, and can play a changing tone, but how clean that tone is isn\'t settled.','<b>AT86RF215:</b> made for raw signals, but harder to build with.']:
