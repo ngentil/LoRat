@@ -3,59 +3,59 @@
  "call_checks_per_second": 101493,
  "pass_marks": {
   "call": 11307,
-  "command": 13113,
+  "command": 13174,
   "answer": 12036,
   "letter": 12746
  },
  "by_db": {
   "2.0": {
    "call": 0.9473,
-   "command": 0.4953,
+   "command": 0.4738,
    "answer": 0.826,
    "letter": 0.6198,
-   "command and answer, one try": 0.3875,
-   "command and answer, up to 5 tries": 0.9138,
-   "hello and answer, one try": 0.0354,
-   "hello and answer, up to 5 tries": 0.165
+   "command and answer, one try": 0.3707,
+   "command and answer, up to 5 tries": 0.9013,
+   "hello and answer, one try": 0.0339,
+   "hello and answer, up to 5 tries": 0.1583
   },
   "2.5": {
    "call": 0.988,
-   "command": 0.716,
+   "command": 0.6993,
    "answer": 0.9365,
    "letter": 0.8143,
-   "command and answer, one try": 0.6625,
-   "command and answer, up to 5 tries": 0.9956,
-   "hello and answer, one try": 0.2371,
-   "hello and answer, up to 5 tries": 0.7416
+   "command and answer, one try": 0.647,
+   "command and answer, up to 5 tries": 0.9945,
+   "hello and answer, one try": 0.2316,
+   "hello and answer, up to 5 tries": 0.7321
   },
   "3.0": {
    "call": 0.9982,
-   "command": 0.8895,
+   "command": 0.879,
    "answer": 0.9855,
    "letter": 0.9367,
-   "command and answer, one try": 0.8751,
+   "command and answer, one try": 0.8647,
    "command and answer, up to 5 tries": 1.0,
-   "hello and answer, one try": 0.6312,
-   "hello and answer, up to 5 tries": 0.9932
+   "hello and answer, one try": 0.6237,
+   "hello and answer, up to 5 tries": 0.9925
   },
   "3.5": {
    "call": 1.0,
-   "command": 0.9698,
+   "command": 0.9677,
    "answer": 0.9988,
    "letter": 0.9862,
-   "command and answer, one try": 0.9685,
+   "command and answer, one try": 0.9665,
    "command and answer, up to 5 tries": 1.0,
-   "hello and answer, one try": 0.9038,
+   "hello and answer, one try": 0.9019,
    "hello and answer, up to 5 tries": 1.0
   },
   "4.0": {
    "call": 1.0,
-   "command": 0.9962,
+   "command": 0.9948,
    "answer": 1.0,
    "letter": 0.9978,
-   "command and answer, one try": 0.9962,
+   "command and answer, one try": 0.9948,
    "command and answer, up to 5 tries": 1.0,
-   "hello and answer, one try": 0.9851,
+   "hello and answer, one try": 0.9836,
    "hello and answer, up to 5 tries": 1.0
   },
   "4.5": {
@@ -116,6 +116,8 @@
   "status": 0.43,
   "signal": 0.57,
   "time": 0.57,
-  "roll call, each board": 0.43
+  "roll call, each board": 0.43,
+  "custom number": 0.57,
+  "reading, 2 bytes": 0.71
  }
 }

@@ -16,7 +16,7 @@ It's still a protocol: it has rules for who talks, when, and what counts as an a
 This kind of security is called **transmission security (TRANSEC)**: protecting the signal itself, not just the words inside it. Military radios do it by letting a secret key choose their frequencies. That isn't new, and neither is HMAC.
 LoRat's part is putting the whole conversation into the pattern, so the pattern also proves who sent it and what it says.
 
-There's a version with drawings in [the design brief](LoRat-design-brief.pdf), pages 6 to 9.
+There's a version with drawings in [the design brief](LoRat-design-brief.pdf), pages 6 to 13.
 
 ### Compared with TCP
 
@@ -80,9 +80,33 @@ RX:                                           [done]
 - If a letter isn't clear enough, the RX throws the message away and stays quiet. The TX sends it all again.
 - Someone without the key can't read it. They can still see that something was sent, when, and how long it was.
 
+## Commands
+
+| Kind | Which | How many | Time |
+|---|---|---|---|
+| Default | `open` `close` `stop` `on` `off` | 5 | 0.43 s |
+| Readings, a number follows | `temperature` `humidity` `vibration` | 3 | 0.71 s with 2 bytes |
+| Built-in tools | `ping` `signal` `status` `time` `dummy` | 5 | See below |
+| Your own names | Such as `pump on`. Set in the app, and both boards learn them | Up to 10 | 0.43 s |
+| Custom numbers | `custom`, then a number from 0 to 255. The names stay in the app | 256 | 0.57 s |
+
+The list is public and still a proposal. Knowing it doesn't help without the key. With `text` and `custom`, the RX has 25 names to check after a listen-up: 25 x 4 message numbers x 5 tries = 500 patterns.
+
+```
+Default:  TX [listen up][open]                       RX [done]
+Your own: TX [listen up][pump on]                    RX [done]
+Custom:   TX [listen up][custom][42]                 RX [done]
+Reading:  TX [listen up][temperature][0][215]        RX [done]
+```
+
+**Numbers** go one byte to a block, 0 to 255, chained like letters: `v1/tx>rx/data/number/try/name/position/everything before it/this byte/more or last`. The RX checks 512 patterns for each. Temperature is
+in tenths of a degree, as a signed 2-byte number, so 21.5 is 215 and goes as 0, 215. Humidity is in tenths of a percent. The units for vibration aren't decided.
+
+The RX never checks everything at once. It goes a step at a time: listen up, then the name, then each byte.
+
 ## Built-in commands
 
-You choose up to ten commands of your own, such as "open". These come with every board. The list is public: knowing it doesn't help without the key.
+These come with every board.
 
 | Command | What comes back | Time |
 |---|---|---|
@@ -138,9 +162,9 @@ Everything after it is checked in one known place. The listen-up opens nothing, 
 
 | | One try | Up to 5 tries |
 |---|---|---|
-| Command and answer, at 3 dB | 88 in 100 | More than 99 in 100 |
+| Command and answer, at 3 dB | 86 in 100 | More than 99 in 100 |
 | Command and answer, at 4 dB | More than 99 in 100 | All of them |
-| "hello" and answer, at 3 dB | 63 in 100 | 99 in 100 |
+| "hello" and answer, at 3 dB | 62 in 100 | 99 in 100 |
 | "hello" and answer, at 4 dB | 98 in 100 | All of them |
 
 - **Time, first try:** a command and its answer take **0.43 seconds**. "hello" and its answer take **1.13 seconds**.

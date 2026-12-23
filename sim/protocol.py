@@ -19,7 +19,7 @@ PIP_S = 65536 / 30e6          # the S3's pip, in seconds
 SPOT_HZ = 1 / PIP_S
 GAP_S = 0.010                 # turning a board round from sending to listening: a guess until it's measured
 PLACES = 9                    # 3 start times x 3 shifts, checked once a call has shown where to look
-COMMANDS, NUMBERS, TRIES, ANSWERS = 16, 4, 5, 4   # ten of your own, plus text, ping, signal, status, time and dummy
+COMMANDS, NUMBERS, TRIES, ANSWERS = 25, 4, 5, 4   # 8 default, 10 of your own, 5 tools, plus text and custom
 LETTERS = 256 * 2             # any byte, last or not
 SLOTS = 3
 DRIFT_HZ = 2000               # how far a crystal wanders once the other board's error is known
@@ -72,7 +72,8 @@ def main():
     r["letters_at_2_db"] = dict(zip(("right", "wrong", "not sure"), map(int, letters_read(2.0, dets["letter"], 500))))
     r["seconds"] = {"command and answer": round(3 * block_s + GAP_S, 2), "hello and answer": round(8 * block_s + GAP_S, 2),
                     "ping": round(3 * block_s + GAP_S, 2), "status": round(3 * block_s + GAP_S, 2),
-                    "signal": round(4 * block_s + GAP_S, 2), "time": round(4 * block_s + GAP_S, 2), "roll call, each board": round(3 * block_s + GAP_S, 2)}
+                    "signal": round(4 * block_s + GAP_S, 2), "time": round(4 * block_s + GAP_S, 2), "roll call, each board": round(3 * block_s + GAP_S, 2),
+                    "custom number": round(4 * block_s + GAP_S, 2), "reading, 2 bytes": round(5 * block_s + GAP_S, 2)}
     (OUT / "protocol.json").write_text(json.dumps(r, indent=1) + "\n")
     print(json.dumps(r, indent=1))
 

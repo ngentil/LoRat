@@ -17,7 +17,7 @@ Securing the signal itself like this is called **transmission security**.
 
 Change the time, the command or the key, and the whole pattern changes. An old recording doesn't fit any more.
 
-**[Read the design brief (PDF, 16 pages)](docs/LoRat-design-brief.pdf)** for how it works, with pictures, and how it compares with LoRa.
+**[Read the design brief (PDF, 20 pages)](docs/LoRat-design-brief.pdf)** for how it works, with pictures, and how it compares with LoRa.
 
 ## What the simulation says
 

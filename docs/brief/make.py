@@ -21,7 +21,7 @@ pg=[0]
 def page(title,sub):
     if pg[0]: c.showPage()
     pg[0]+=1
-    c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 4'); c.drawRightString(W-M,26,f'{pg[0]} of 16')
+    c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 5'); c.drawRightString(W-M,26,f'{pg[0]} of 20')
     y=para(title,M,H-40,CW,25,font='Helvetica-Bold',lead=30); return para(sub,M,y-6,CW,13.5,MUT)
 def grid(x,y,w,h,pips,col=GO,ph=4,rings=None,noise=(),axes=True):
     """y = bottom. pips: list of spot or None."""
@@ -53,8 +53,8 @@ c.setFillColor(GO); c.rect(0,H-190,W,190,fill=1,stroke=0)
 WH=C('#ffffff'); c.setFillColor(C('#2f8a70'))
 for i,q in enumerate(A): c.roundRect(i*W/64+1,H-190+(q+.5)/128*190-2,W/64-2,4,1,fill=1,stroke=0)
 c.setFillColor(GO); c.rect(M-10,H-152,330,104,fill=1,stroke=0)
-c.setFillColor(WH); c.setFont('Helvetica-Bold',44); c.drawString(M,H-92,'LoRat'); c.setFont('Helvetica',15); c.drawString(M,H-116,'Low Rate Authenticated Tones'); c.setFont('Helvetica-Bold',13); c.drawString(M,H-140,'Design brief, draft 4. December 2026')
-c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 4'); c.drawRightString(W-M,26,'1 of 16')
+c.setFillColor(WH); c.setFont('Helvetica-Bold',44); c.drawString(M,H-92,'LoRat'); c.setFont('Helvetica',15); c.drawString(M,H-116,'Low Rate Authenticated Tones'); c.setFont('Helvetica-Bold',13); c.drawString(M,H-140,'Design brief, draft 5. December 2026')
+c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 5'); c.drawRightString(W-M,26,'1 of 20')
 y=H-206
 for t,b in [('What we\'re making','A new radio format for one job: sending short, secure commands like "open gate", and knowing they landed.'),
 ('Why','ESP-NOW is quick but doesn\'t go far through a house. LoRa goes far, but it was built to carry any data, with security and answers added on top. Neither was made just for commands.'),
@@ -68,7 +68,7 @@ y=para('<b>Limits we\'ve set</b>',M,y-8,CW,15)
 y=para('Start with a plain ESP32-S3 at each end, on the 2.4 GHz band. Look into the LR2021 chip at 915 MHz alongside it. Stay inside the licence-free bands. Not for updates or big data.',M,y-2,CW,12.5)
 y=para('<b>Where it\'s up to</b>',M,y-8,CW,15)
 y=para('An idea with sums and a first simulation behind it. Nothing has been sent on air. Next job: measure how strong a tone the plain S3 can send.',M,y-2,CW,12.5)
-y=para('<b>Inside:</b> how it works, pages 2 to 5. The protocol, 6 to 9. Against LoRa, 10 to 13. The numbers, rules and build order, 14 and 15. The LR2021, 16.',M,y-10,CW,11.5,MUT); print('brief',y)
+y=para('<b>Inside:</b> how it works, pages 2 to 5. The protocol, 6 to 13, with the security on 10 to 12. Against LoRa, 14 to 17. The numbers, rules and build order, 18 and 19. The LR2021, 20.',M,y-10,CW,11.5,MUT); print('brief',y)
 # 1
 y=page('What "open gate" looks like on air','Each green dash is one short tone, called a pip. The sender (TX) plays 64 of them, one after another, each on its own frequency.')
 grid(M+8,y-350,CW-8,330,A); y=y-384
@@ -102,7 +102,7 @@ for i,(t,s,p,col) in enumerate(items):
     c.setFillColor(INK); c.setFont('Helvetica-Bold',13); c.drawString(x,yy-12,t); c.setFillColor(MUT); c.setFont('Helvetica',11.5); c.drawString(x,yy-27,s)
     grid(x,yy-34-gh,gw,gh,p,col,3.4,axes=False)
 y=y-2*(gh+58)+2
-y=para('<b>So an old recording is useless.</b> Someone could record your "open gate" and play it back later. By then the RX is listening for a new tune, and the old one doesn\'t fit. Page 8 covers quick replays and power cuts.',M,y,CW)
+y=para('<b>So an old recording is useless.</b> Someone could record your "open gate" and play it back later. By then the RX is listening for a new tune, and the old one doesn\'t fit. Page 12 covers quick replays and power cuts.',M,y,CW)
 para('<b>And it\'s why the clocks matter.</b> The TX and the RX must agree on the time slot, so boards that keep good time come first.',M,y-10,CW)
 
 # 4
@@ -189,12 +189,99 @@ for t in ['<b>Every message starts with "listen up".</b> It can\'t open anything
  '<b>It never says "failed".</b> The answer might be the part that got lost, so it says "No answer. It may have worked".',
  '<b>Letters are chained.</b> Each one\'s pattern depends on all the letters before it, so nobody can swap, drop or add one.']: y=para('&bull;&nbsp; '+t,M+6,y-6,CW-6,12)
 y=para('<b>What the simulation says</b>',M,y-14,CW,14)-6
-for i,r in enumerate([('Tone strength','Command and answer, first try','Within 5 tries'),('3 dB (very weak)','88 in 100','More than 99 in 100'),('4 dB (weak)','More than 99 in 100','All of them')]):
+for i,r in enumerate([('Tone strength','Command and answer, first try','Within 5 tries'),('3 dB (very weak)','86 in 100','More than 99 in 100'),('4 dB (weak)','More than 99 in 100','All of them')]):
     if i==0: c.setFillColor(C('#e3e8ee')); c.rect(M,y-23,CW,23,fill=1,stroke=0)
     c.setStrokeColor(LINE); c.setLineWidth(.6); c.line(M,y-23,W-M,y-23)
     for k,xx in enumerate((10,150,375)): txt(M+xx,y-16,r[k],11.5,INK,i==0)
     y-=23
 y=para('500 letters sent at 5 dB were all read right. At 2 dB, 278 were right, 222 were "not sure" and none were wrong. It treats each try as a fresh chance, which real life doesn\'t. Not a radio test. Full rules: docs/PROTOCOL.md.',M,y-8,CW,10.5,MUT); print('talk',y)
+
+def tl(y,name,blocks,U,x0=M+62,h=34):
+    """Blocks on a time line. blocks: (start ms, text, fill, colour). U = points per ms."""
+    txt(M,y+h/2-4,name,11.5,INK,True)
+    for at,t,f,k in blocks: c.setFillColor(f); c.roundRect(x0+at*U+1,y,140*U-2,h,4,fill=1,stroke=0); txt(x0+at*U+70*U,y+h/2-4,t,9.5 if len(t)>9 and U<.8 else 11.5,k,True,'c')
+def ticks(y,ms,U,x0=M+62,top=0):
+    c.setStrokeColor(LINE); c.setLineWidth(.8)
+    for m_,l in ms: c.setDash(2,2); c.line(x0+m_*U,y+12,x0+m_*U,top); c.setDash(); txt(x0+m_*U,y,l,10,MUT,al='c')
+GR=C('#e3e8ee')
+y=page('A default command, step by step','You press "open". Time runs left to right. Every block is 64 tones, and the whole thing takes less than half a second.')
+y-=16; U=.98; top=y
+ticks(top-152,[(0,'0'),(140,'0.14'),(280,'0.28'),(430,'0.43 s')],U,top=top)
+tl(top-38,'TX sends',[(0,'listen up',GOL,GO),(140,'open',GOL,GO)],U)
+tl(top-80,'RX checks',[(0,'3 patterns',GR,INK),(140,'500 patterns',GR,INK)],U)
+tl(top-122,'RX sends',[(290,'done',BLUL,BLU)],U)
+y=top-172
+def step(y,n,t,b_):
+    c.setFillColor(GO); c.circle(M+11,y-12,11,fill=1,stroke=0); txt(M+11,y-16,str(n),12.5,C('#ffffff'),True,'c'); return min(para(f'<b>{t}</b> {b_}',M+32,y-3,CW-32,12.5),y-24)-7
+y=step(y,1,'Listen up.','The RX is always listening for this, and only this. It checks 3 patterns: one for this time slot, and one either side in case the clocks are a bit out. When one fits, it knows exactly when the next block starts.')
+y=step(y,2,'The command.','Now it knows where to look, it can check a lot more. For every command on its list, it works out what the 64 dots would look like, then sees which one fits. "Open" fits.')
+y=step(y,3,'Act and answer.','The output switches. The RX sends "done", which is a pattern of its own.')
+y=step(y,4,'The TX hears it.','The light goes green. If it hears nothing, it starts again from step 1.')
+y=para('<b>The RX doesn\'t store patterns.</b> It keeps a short list of names and works the patterns out fresh, from the key, the time and the name.',M,y-6,CW,12.5)
+y=para('<b>Why 500?</b> There are 25 names on the list. Each could be any of the next 4 message numbers and any of 5 tries, and every one of those looks different: 25 x 4 x 5.',M,y-8,CW,12.5)
+y=para('<b>The default list</b>',M,y-12,CW,14)-8
+def chips(y,items,f,k,x=M):
+    for t in items:
+        w_=c.stringWidth(t,'Helvetica-Bold',11.5)+20
+        if x+w_>W-M: x=M; y-=30
+        c.setFillColor(f); c.roundRect(x,y-23,w_,23,11,fill=1,stroke=0); txt(x+w_/2,y-15.5,t,11.5,k,True,'c'); x+=w_+7
+    return y-30
+y=chips(y,['open','close','stop','on','off'],GOL,GO); y=chips(y,['temperature','humidity','vibration'],BLUL,BLU); y=chips(y,['ping','signal','status','time','dummy'],GR,INK)
+y=para('Green: do something. Blue: a reading, so a number follows it. Grey: the built-in tools on page 13. The list is public and still a proposal.',M,y,CW,10.5,MUT); print('default',y)
+
+y=page('Custom commands','Three ways to go beyond the default list. The more freedom you want, the longer it takes to send.')
+y-=14; U=.62
+def way(y,n,t,sub,tx,done,end):
+    txt(M,y-13,f'{n}. {t}',14,INK,True); txt(W-M,y-13,end,12,GO,True,'r'); y=para(sub,M,y-20,CW,11.5,MUT)-8
+    tl(y-30,'TX',[(i*140,a_,GOL,GO) for i,a_ in enumerate(tx)],U,M+34,30); tl(y-64,'RX',[(done*140+10,'done',BLUL,BLU)],U,M+34,30); return y-84
+y=way(y,1,'Your own name','Up to ten. You name them in the app, and both boards learn the names. After that they work just like "open".',['listen up','pump on'],2,'0.43 s')
+y=way(y,2,'A custom number','Up to 256 more. "Custom" means a number comes next. The name stays in the app: here, 42 is "Irrigation zone 3".',['listen up','custom','42'],3,'0.57 s')
+y=way(y,3,'A reading','The name says what kind of number it is. The number follows, a piece at a time.',['listen up','temperature','0','215'],4,'0.71 s')
+y=para('<b>How 21.5 degrees becomes "0, 215".</b> It\'s sent as tenths, so 21.5 becomes 215. Each block after the name carries one number from 0 to 255. Two blocks give 65,536 different values, plenty for any temperature.',M,y,CW,12.5)
+y=para('<b>How the RX keeps up</b>',M,y-12,CW,14)-6
+for i,r in enumerate([('While it hears','Patterns it checks','Why'),('Listen up','3','This time slot, and one either side'),('The name','500','25 names, 4 message numbers, 5 tries'),('Each number','512','0 to 255, and whether it\'s the last one')]):
+    if i==0: c.setFillColor(GR); c.rect(M,y-22,CW,22,fill=1,stroke=0)
+    c.setStrokeColor(LINE); c.setLineWidth(.6); c.line(M,y-22,W-M,y-22)
+    for k,xx in enumerate((10,135,270)): txt(M+xx,y-15.5,r[k],11.5,INK,i==0)
+    y-=22
+y=para('It never has to check them all together. One step at a time, like dialling a phone number. Whether an S3 is quick enough hasn\'t been measured.',M,y-8,CW,12.5); print('custom',y)
+
+def side(x,w,y,name,items,mid,out,f,k,pips,col):
+    """One column: what goes in, the mixer, the pattern that comes out."""
+    txt(x+w/2,y-13,name,14,k,True,'c'); y-=22
+    for t,v,ok in items:
+        c.setFillColor(BADL if not ok else GR if f==BADL else f); c.roundRect(x,y-24,w,24,5,fill=1,stroke=0); txt(x+9,y-16.5,t,11,INK,True); txt(x+w-9,y-16.5,v,11,BAD if not ok else INK if f==BADL else k,al='r'); y-=28
+    arrow(x+w/2,y+2,y-14); y-=16; c.setFillColor(GR); c.roundRect(x,y-26,w,26,5,fill=1,stroke=0); txt(x+w/2,y-17.5,mid,11.5,INK,True,'c'); y-=28
+    arrow(x+w/2,y,y-16); y-=18; grid(x,y-118,w,118,pips,col,2.8,axes=False); txt(x+w/2,y-133,out,11.5,k,True,'c'); return y-140
+y=page('Two boards, one secret','Pairing gives both boards the same key. After that the key never goes over the air. Each board works out the pattern for itself.')
+y-=12; w3=(CW-36)/3
+its=lambda v,ok:[('Key',v,ok),('Time','slot 1000',1),('Command','open gate',1)]
+side(M,w3,y,'TX',its('the secret',1),'HMAC','sends this',GOL,GO,A,GO)
+side(M+w3+18,w3,y,'RX',its('the secret',1),'HMAC','expects this',GOL,GO,A,GO)
+y=side(M+2*(w3+18),w3,y,'A stranger',its('a guess',0),'HMAC','sends this',BADL,BAD,pat(b'some-other-key','open gate',1000),BAD)
+y=para('<b>TX and RX match, so it\'s real.</b> They never compare keys. They compare patterns, and only the same key gives the same pattern. The stranger knows the time, the command and how LoRat works. Without the key it\'s no use.',M,y-6,CW,12.5)
+y=para('<b>The same signal, seen two ways</b>',M,y-12,CW,14)-8; hw=(CW-22)/2
+rs=random.Random(11); nz=[(i,q) for i,q in ((rs.randrange(64),rs.randrange(128)) for _ in range(26)) if abs(q-A[i])>5]
+grid(M,y-124,hw,124,A,GO,3,rings=A,noise=nz,axes=False); grid(M+hw+22,y-124,hw,124,A,C('#a9b3bd'),3,noise=nz,axes=False)
+txt(M+hw/2,y-139,'With the key: every dot is where it should be',10.5,GO,True,'c'); txt(M+hw+22+hw/2,y-139,'Without it: scattered dots',10.5,MUT,True,'c')
+y=para('A stranger can see that something was sent. They can\'t tell what it said, or work back from the dots to the key.',M,y-146,CW,12,MUT); print('two',y)
+
+y=page('One wrong ingredient spoils it','Six things go into every command. Change any one and all 64 dots move, so the RX doesn\'t recognise it.')
+y-=16; cols=['key','from, to','time','number','random','command']; lx=126; cw_=(CW-lx-70)/6
+for i,t in enumerate(cols): txt(M+lx+i*cw_+cw_/2,y-10,t,10.5,MUT,True,'c')
+y-=18
+for t,bad in [('Your real press',[]),('A guessed key',[0]),('Sent back at you',[1]),('A late recording',[2]),('A quick recording',[3]),('From before a power cut',[4]),('Changed to "close"',[5])]:
+    c.setFillColor(C('#ffffff')); P=Paragraph(t,ParagraphStyle('r',fontName='Helvetica-Bold',fontSize=11.5,leading=13.5,textColor=INK)); P.wrap(lx-8,90); P.drawOn(c,M,y-16-P.height/2)
+    for i in range(6):
+        ok=i not in bad; xx=M+lx+i*cw_; c.setFillColor(GOL if ok else BADL); c.roundRect(xx+2,y-30,cw_-4,28,5,fill=1,stroke=0); mx,my=xx+cw_/2,y-16; c.setLineWidth(2.4)
+        if ok: c.setStrokeColor(GO); c.line(mx-6,my,mx-1.5,my-5); c.line(mx-1.5,my-5,mx+7,my+6)
+        else: c.setStrokeColor(BAD); c.line(mx-5,my-5,mx+5,my+5); c.line(mx-5,my+5,mx+5,my-5)
+    txt(W-M,y-20,'works' if not bad else 'ignored',12,GO if not bad else BAD,True,'r'); y-=35
+y-=2
+for a_,b_ in [('Key.','The secret. Each pair of boards has its own, so losing one doesn\'t give away the rest.'),('From, to.','Which board sent it and which it\'s for, so a message can\'t be bounced back or sent to another board.'),('Time.','The 10-second slot. This is what makes recordings go stale.'),('Number.','Goes up with each message in a slot. The RX won\'t act on the same number twice.'),('Random.','Picked by the RX each time it powers up. It isn\'t secret. It makes everything from before the power cut useless.'),('Command.','What to do. "Open" and "close" have nothing in common on air.')]:
+    y=para(f'<b>{a_}</b> {b_}',M,y-5,CW,12)
+y=para('<b>It\'s one check, not six.</b> The RX doesn\'t test them in turn. They\'re all mixed together before anything is sent, so the pattern either fits or it doesn\'t. An attacker never finds out which part was wrong.',M,y-11,CW,12.5)
+y=para('<b>What it all rests on.</b> The key. If someone gets the key out of a board, they can do anything that board can. That\'s why the boards need locking as well as the radio.',M,y-8,CW,12.5); print('six',y)
 
 y=page('Stopping recordings','A recording is the one trick that doesn\'t need the key. Someone tapes the tones and plays them back. Here\'s what stops it.')
 def tape(x,y):
@@ -309,7 +396,7 @@ txt(M,y-14,'Shaded = should win that row.',10,MUT); y-=22
 y=para('<b>Targets to earn "better than LoRa"</b>',M,y-10,CW,15)-4
 for t in ['<b>False openings:</b> fewer than one in 100 years.','<b>Heard first time:</b> 99 in 100 at the edge of range, then retries.','<b>Press to "done":</b> under a second. The protocol takes 0.43 seconds there and back on the S3, on paper.','<b>Side by side:</b> same boards, same power, same spot as LoRa.']: y=para('&bull;&nbsp; '+t,M+6,y-3,CW-6,12)
 y=para('<b>What could sink it</b>',M,y-13,CW,15)-4
-for t in ['<b>Flooding.</b> If someone blasts every frequency, or even a third of them, a simple RX is fooled. The fix: rank the 128 spots by loudness for each pip and see where the expected one comes. Without the key that\'s always pure luck. It held in simulation.','<b>Jamming.</b> Enough noise blocks any radio, this one included. It should fail shut, and say so.','<b>Lost clocks.</b> No time, no tune. Page 8 has a way to get back in step. It needs checking.']: y=para('&bull;&nbsp; '+t,M+6,y-3,CW-6,12)
+for t in ['<b>Flooding.</b> If someone blasts every frequency, or even a third of them, a simple RX is fooled. The fix: rank the 128 spots by loudness for each pip and see where the expected one comes. Without the key that\'s always pure luck. It held in simulation.','<b>Jamming.</b> Enough noise blocks any radio, this one included. It should fail shut, and say so.','<b>Lost clocks.</b> No time, no tune. Page 12 has a way to get back in step. It needs checking.']: y=para('&bull;&nbsp; '+t,M+6,y-3,CW-6,12)
 print('score',y,'lost',lost)
 
 # 9, 10: the spec
@@ -327,7 +414,7 @@ def head(t,y): return para(f'<b>{t}</b>',M,y-16,CW,15)-6
 y=page('The numbers so far','Agreed = decided. Starting = a first number to tune. Open = not worked out yet.')
 y=head('The job',y+4)
 y=table(y,[('What it does','Beat LoRa at one job: short, secure commands that you know have landed. Not for updates or bulk data.','Agreed'),
-('Hardware','A plain ESP32-S3 at each end. No extra radio chip. A second board, on page 16, is being looked into as well.','Agreed'),
+('Hardware','A plain ESP32-S3 at each end. No extra radio chip. A second board, on page 20, is being looked into as well.','Agreed'),
 ('Where it fits','If it beats ESP-NOW, it becomes another link to pick in Ratcomms setup.','Agreed'),
 ('Speed','About 0.3 seconds from press to action, and 0.43 to the answer.','Starting'),
 ('Range','Beat ESP-NOW long range in the same spot. Measure that first, with a walk test outside.','Open')])
