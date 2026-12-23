@@ -45,11 +45,31 @@ Walls, echoes, antennas and real crystals are all left out, and so is how much p
 
 The next piece is a full protocol with no header: sender, message number, "got it" and resends are all baked into the pattern. It carries bytes, so it can send anything, about 7 bytes a second. Commands such as "on" are names for certain bytes. Ping, signal strength, status, time, roll call and dummy messages are built in. [Read the draft](docs/PROTOCOL.md).
 
-## What's next
+## Challenges thus far
 
-Trying it on real boards. The first question is [how strong a tone a plain ESP32-S3 can send](docs/experiments/01-tone-power.md). If it's too weak, the plan changes.
+LoRat is still being worked out. These are the main things that have gone wrong up to now:
 
-Results will go up [here](docs/experiments/README.md), good or bad. If you've got the boards and want to try it too, [tell us what you got](https://github.com/ngentil/LoRat/issues/new?template=experiment-result.yml).
+- **Tone strength.** The chip's test tone may be too weak to beat ESP-NOW. There are more power settings to try, but none has been measured yet.
+- **Keeping up.** Listening first needed 144% of the chip. It's much lighter now, but one core still can't keep up at normal speed.
+- **Hearing each other.** Boards forgot what they'd heard at every short break, so they could never have heard a whole message. Fixed on pretend boards.
+- **Starting up.** Real boards crashed or froze where the emulator didn't. The flash cache and extra memory are now set up properly, and a board says where it stopped.
+- **Listening cut short.** A sum went below zero, so every try at listening stopped early. Fixed.
+- **Slow mode.** It missed a tenth of what it heard. Fixed on a PC, not yet confirmed on a board.
+
+No two boards have been shown to hear each other yet. **[Read the full log](docs/CHALLENGES.md)** for the causes, the fixes and the commits.
+
+## Roadmap
+
+What we're testing next, in order. A failed step means stopping to rethink, so this can change.
+
+1. **Slow mode on a board.** Check the latest fix: no samples lost while listening.
+2. **Tone strength.** [Measure how strong a tone a plain ESP32-S3 can send](docs/experiments/01-tone-power.md) next to its own Wi-Fi. If it's too weak, the plan changes.
+3. **Two boards hearing each other.** One sends, and the other finds the pattern by itself. Slow mode first.
+4. **Normal speed.** Share the work between both cores, so nothing is missed.
+5. **Security on air.** The right key works. Wrong keys, old recordings and flooding never do.
+6. **Range.** Side by side with ESP-NOW, same spot and same day. The target is three times as far outside and twice as far indoors.
+
+The pass marks are in [the plan](docs/PLAN.md). Results will go up [here](docs/experiments/README.md), good or bad. If you've got the boards and want to try it too, [tell us what you got](https://github.com/ngentil/LoRat/issues/new?template=experiment-result.yml).
 
 ## Hardware
 

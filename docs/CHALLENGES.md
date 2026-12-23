@@ -1,0 +1,183 @@
+# Challenges thus far
+
+> **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
+
+What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It was put together from the commits up to 24 December 2026, and each entry links to them.
+
+No two boards have been shown to hear each other yet. Each entry says how far its fix has been checked:
+
+- **PC:** tests, pretend boards or an emulator only.
+- **Board, indirectly:** later commits use timings from a real board that it couldn't have given without getting past this point.
+- **Open:** not solved, or not measured.
+
+| | Challenge | Where it stands |
+|---|---|---|
+| 1 | [Is the tone strong enough?](#1-is-the-tone-strong-enough) | Open |
+| 2 | [Listening was too much work for the chip](#2-listening-was-too-much-work-for-the-chip) | Fits on paper |
+| 3 | [Core 0 can't keep up at normal speed](#3-core-0-cant-keep-up-at-normal-speed) | Open |
+| 4 | [Boards could never have heard each other](#4-boards-could-never-have-heard-each-other) | PC |
+| 5 | [The receiver was nearly deaf](#5-the-receiver-was-nearly-deaf) | Not measured |
+| 6 | [New sessions threw themselves away](#6-new-sessions-threw-themselves-away) | PC |
+| 7 | [Boards wouldn't start](#7-boards-wouldnt-start) | Board, indirectly |
+| 8 | [Every try at listening stopped early](#8-every-try-at-listening-stopped-early) | Board, indirectly |
+| 9 | [Slow mode lost a tenth of its samples](#9-slow-mode-lost-a-tenth-of-its-samples) | PC |
+| 10 | [Old recordings after a power cut](#10-old-recordings-after-a-power-cut) | PC |
+| 11 | [The loudness test missed the tone](#11-the-loudness-test-missed-the-tone) | PC |
+| 12 | [App and build faults](#12-app-and-build-faults) | Fixed |
+
+## The radio
+
+### 1. Is the tone strong enough?
+
+**Problem.** LoRat sends with the chip's own test tone. The project it builds on, esp32-sdr-trx, put that tone at a few microwatts. ESP-NOW sends up to about 100 mW. By rough sums LoRat hears signals 30 dB weaker, but sends about 40 dB weaker, so it could lose.
+
+**What we found** by reading Espressif's compiled radio library:
+
+- The output stage stayed tuned for Wi-Fi channel 11, whatever channel LoRat was on.
+- The tone uses the ninth of 18 gain steps. The top step is 13.75 dB stronger, by the library's table.
+- The attenuation was limited to 64. Espressif's test goes to 40, and its calibration goes to 0.
+
+**Done so far.**
+
+- The output stage is tuned with `ram_set_txcap_reg()` for the nearest channel, as `rftest_set_chan()` does.
+- Boost steps 1 to 5 climb the gain table. Steps 6 to 10 take off 2 dB of attenuation each.
+- Steps 11 to 14 leave the test mode and force the real transmitter on, with the gains it uses for Wi-Fi and Bluetooth packets.
+- "Find the strongest setting" tries 25 settings and reads the chip's power detector for each.
+
+**Still open.** On paper this adds up to about 2.6 mW, if nothing clips first. It hasn't been measured. [Test 1](experiments/01-tone-power.md) decides it: more than 30 dB below Wi-Fi, and the plain S3 is the wrong chip. The evidence is in [the radio test notes](FIRST-RADIO-TEST.md#getting-more-power).
+
+Commits: [`9a40d6b`](https://github.com/ngentil/LoRat/commit/9a40d6b), [`0604828`](https://github.com/ngentil/LoRat/commit/0604828), [`a6c2d60`](https://github.com/ngentil/LoRat/commit/a6c2d60), [`fd1ca2d`](https://github.com/ngentil/LoRat/commit/fd1ca2d)
+
+### 4. Boards could never have heard each other
+
+**Problem.** The board stops listening every 50 ms to run everything else. `chain_gap()` wiped the receiver's half-heard listen-ups at each break. A listen-up lasts about 140 ms, so one could never be heard whole. The receiver also lost its place while waiting for an answer.
+
+**Why the tests missed it.** The pretend boards listened without breaks, so everything passed.
+
+**Fix.**
+
+- After a break, samples are dropped up to the next line of the quarter-pip grid. What was heard before it still lines up with what comes after.
+- If an answer has already started, the receiver joins on the next quarter and counts how many it missed.
+- `air_break_ok()` picks when to break: at least 50 ms into a run when idle. While reading, only after 250 ms and between pips 4 and 47 of a byte.
+- The pretend boards now take the same breaks, plus the time to set up the transmitter and go back to listening.
+
+Commit: [`fd1ca2d`](https://github.com/ngentil/LoRat/commit/fd1ca2d)
+
+### 5. The receiver was nearly deaf
+
+**Problem.** `RADIO_GAIN` was 24, left over from esp32-sdr-trx's bench settings. At 24 the noise is only about 2 counts, so the converter limits what can be heard, not the radio.
+
+**Fix.** It's now 60, which that project's own receiver uses. It can be set from 35 to 76. How much it helps hasn't been measured here.
+
+Commit: [`ac3fcf0`](https://github.com/ngentil/LoRat/commit/ac3fcf0)
+
+### 11. The loudness test missed the tone
+
+**Problem.** Two faults. Only the first 0.14 seconds of the 2-second test tone was steady. And the listener reported just the last few milliseconds, so the tone was gone by the time anyone read it.
+
+**Fix.** The tone holds one spot for its whole length. The listener keeps the loudest level that lasted a whole pip, by taking the lowest of four quarters, so a click doesn't count. Reading it clears it.
+
+Commits: [`a6c2d60`](https://github.com/ngentil/LoRat/commit/a6c2d60), [`fce2139`](https://github.com/ngentil/LoRat/commit/fce2139)
+
+## Keeping up
+
+### 2. Listening was too much work for the chip
+
+**Problem.** We guessed that checking 10,240 first-byte patterns would be the hard part. It was the listening: 79% of both cores, or 144% with the sample catching beside it.
+
+**Fix.**
+
+- 16-bit whole numbers on the S3's vector unit, eight at once.
+- One zero-padded FFT in place of two.
+- 32 frequencies scored in one go, and 2 rankings in place of 19.
+- The chip's SHA unit makes the patterns: about 4,800 cycles each, down from 28,700.
+
+Listening fell to 19%, or 84% with everything beside it, and 79% with the SHA unit. It cost about 0.2 dB. These are estimates from an emulator: see [S3-SPEED](S3-SPEED.md) and [SHA-SPEED](SHA-SPEED.md).
+
+Commits: [`457aa9a`](https://github.com/ngentil/LoRat/commit/457aa9a), [`cc3be2a`](https://github.com/ngentil/LoRat/commit/cc3be2a), [`7be5c43`](https://github.com/ngentil/LoRat/commit/7be5c43)
+
+### 3. Core 0 can't keep up at normal speed
+
+**Problem.** The totals above are for both cores together, but the receiver runs on core 0 alone. [The estimate for one core](SHA-SPEED.md#the-two-cores-arent-equally-busy) was 99% for listening and 116% for the first byte. Real timings are worse. With a board's numbers put into the timing model in `firmware/pc/test_feed.c`, **normal speed loses about 63% of its samples.**
+
+**Still open.** Slow mode gets around it, as it needs a spectrum only one quarter in four. Normal speed needs work moved to core 1, or a cheaper receiver.
+
+Commits: [`c202cb7`](https://github.com/ngentil/LoRat/commit/c202cb7), [`6441976`](https://github.com/ngentil/LoRat/commit/6441976)
+
+### 8. Every try at listening stopped early
+
+**Problem.** Boards started, but every listening run failed. The receiver works in the time left before a capture bank fills, worked out as the mark minus the samples so far. A bank is only noticed to be full slightly past the mark. The sum went below zero, and as an unsigned number it wrapped to about 4 billion. Core 0 thought it had all the time in the world and started work just as it had to switch banks.
+
+**How it was found.** The board now tries listening four ways as it starts: catching only, then with the filter, then the main loop's checks, then the receiver. It logs which fails and why.
+
+**Fix.**
+
+- `stream_pairs_left()` stops at zero, and nothing starts once the bank is full.
+- The time allowed for a step is capped. Before, one slow step could have switched the receiver off until a restart.
+- Dropped samples are now a gap on the timeline. Before, the receiver read muddled ones.
+- Core 0's load is reported properly, and can go over 100%.
+
+Commits: [`33c1ef1`](https://github.com/ngentil/LoRat/commit/33c1ef1), [`53b3a13`](https://github.com/ngentil/LoRat/commit/53b3a13)
+
+### 9. Slow mode lost a tenth of its samples
+
+**Problem.** A board in slow mode dropped 10% of its samples at 91% load. Three steps in four are short (about 66 µs) and the fourth is long (281 to 306 µs). Every step waited for room for a long one, so usable time was wasted.
+
+**Fix.** `next_step()` works out which kind is coming, and each kind has its own time allowance. Leftover time goes to 32-sample bites. Using the board's own timings, the PC model now loses nothing.
+
+**A smaller miss on the way.** The first version of the test claimed this held up to 85 µs a step. It failed in CI. The checked limit is 80 µs.
+
+Commits: [`6441976`](https://github.com/ngentil/LoRat/commit/6441976), [`03af1e4`](https://github.com/ngentil/LoRat/commit/03af1e4)
+
+## Starting up
+
+### 7. Boards wouldn't start
+
+**Problem.** The first firmware passed on a PC and in Espressif's emulator, then crashed or froze on a real board. The emulator has no radio and no PSRAM of this kind. It took several goes, and the commits don't prove which fix mattered most.
+
+| Suspected cause | Fix | Commit |
+|---|---|---|
+| The PSRAM's start-up code ran from flash while working the bus that flash is on | Runs from fast memory. SPI1 drops to 20 MHz while it starts | [`2a51e9c`](https://github.com/ngentil/LoRat/commit/2a51e9c) |
+| The code cache was never set up. esp32-sdr-trx runs only from RAM, so it didn't need to. LoRat keeps code in flash | `flash_code_ready()` sets up both caches from RAM, in ESP-IDF's order, then compares 16 words read through the cache with the flash itself | [`e31a2d8`](https://github.com/ngentil/LoRat/commit/e31a2d8) |
+| The PSRAM's data pins and strobe were never set up. Without the strobe the bus can wait for ever | `esp_rom_opiflash_pin_config()` first. If it freezes, it tries 20 MHz, then 20 MHz with gentler pins, then goes on without PSRAM | [`dea05d2`](https://github.com/ngentil/LoRat/commit/dea05d2) |
+
+**Finding out where it stopped** was half the job. A crash used to send one `!` and hang. Now each start-up stage is noted in RTC memory, which survives a restart, and a watchdog catches freezes. The board restarts without the part that failed and reports the stage, step, cause and address ([`2a51e9c`](https://github.com/ngentil/LoRat/commit/2a51e9c), [`0de6d56`](https://github.com/ngentil/LoRat/commit/0de6d56)).
+
+## The protocol
+
+### 6. New sessions threw themselves away
+
+**Problem.** A new session means new patterns on both boards, and they take time to work out. Messages sent before then weren't heard. After five unheard tries, the session was thrown away and it all began again. Two boards with something to say could also keep talking over each other.
+
+**Fix.** Nothing is sent for 4 seconds after a new session (`PROTO_READY_MS`), and its patterns are worked out at the fast pace. The random wait between tries grows by up to 250 ms each time.
+
+Commit: [`d6bcfd9`](https://github.com/ngentil/LoRat/commit/d6bcfd9)
+
+### 10. Old recordings after a power cut
+
+**Problem.** An RX that loses power forgets the time and which messages it has used. A command recorded just before the cut could still fit its time slot. The first draft made the RX ignore commands for up to 30 seconds.
+
+**Fix.** The RX picks 4 random bytes after every power-up, and they're baked into every pattern from then on. Old recordings don't fit, so there's no wait.
+
+**Still open.** Someone else should check this part.
+
+Commit: [`0f3397d`](https://github.com/ngentil/LoRat/commit/0f3397d)
+
+## App and builds
+
+### 12. App and build faults
+
+| Problem | Fix | Commit |
+|---|---|---|
+| The app said a board wasn't answering when it was. It waited for an `@` that LoRat boards don't send | Bare JSON is accepted over USB, even with start-up text run into it | [`dea05d2`](https://github.com/ngentil/LoRat/commit/dea05d2) |
+| The app closed itself as an install began, if the log was empty | An empty log gives empty text | [`255075d`](https://github.com/ngentil/LoRat/commit/255075d) |
+| The replay test could pick a try that was never answered, so it wasn't always testing a replay | It checks the real message was acted on, then replays that one | [`a04d4e1`](https://github.com/ngentil/LoRat/commit/a04d4e1) |
+| The firmware workflow broke on a colon in a step name, then on an older esptool | Name quoted, esptool fixed at 5.7.0 | [`d8967dd`](https://github.com/ngentil/LoRat/commit/d8967dd), [`1b84eff`](https://github.com/ngentil/LoRat/commit/1b84eff) |
+| The app could be released before the firmware it carries | It waits for the firmware's release | [`7103f8e`](https://github.com/ngentil/LoRat/commit/7103f8e) |
+
+## What we've taken from it
+
+- **Pretend boards must be as awkward as real ones.** Ours didn't take breaks, so they hid the worst fault here.
+- **Borrowed code brings its own assumptions.** The gain, the cache and the output tuning were all fine where they came from.
+- **Make the board say what went wrong** before guessing at a fix.
+- **Two cores at 90% isn't one core at 90%.**
