@@ -51,7 +51,7 @@ LoRat is still being worked out. These are the main things that have gone wrong 
 
 - **Tone strength.** The chip's test tone may be too weak to beat ESP-NOW. There are more power settings to try, but none has been measured yet.
 - **Keeping up.** Listening first needed 144% of the chip. It's much lighter now, but one core still can't keep up at normal speed.
-- **Hearing each other.** Boards forgot what they'd heard at every short break, so they could never have heard a whole message. Fixed on pretend boards.
+- **Hearing each other.** Boards forgot what they'd heard at every short break, so they could never have heard a whole message. Fixed on simulated boards.
 - **Starting up.** Real boards crashed or froze where the emulator didn't. The flash cache and extra memory are now set up properly, and a board says where it stopped.
 - **Listening cut short.** A sum went below zero, so every try at listening stopped early. Fixed.
 - **Slow mode.** It missed a tenth of what it heard. Fixed on a PC, not yet confirmed on a board.
@@ -76,7 +76,7 @@ The pass marks are in [the plan](docs/PLAN.md). Results will go up [here](docs/e
 1. **A plain ESP32-S3** at each end, 2.4 GHz, no extra radio chip.
 2. **The Semtech LR2021** at 915 MHz, being looked into alongside it.
 
-There's now firmware for the **ESP32-S3 N16R8** and an Android app, **LoRat**: a copy of Ratcomms that uses LoRat as its only link. **The firmware has been run on a real board, but two boards haven't heard each other yet.** Most checks so far are on a PC, on pretend boards and in an emulator. See [firmware/README.md](firmware/README.md) for what's in it, what isn't, and what can only be checked on a board.
+There's now firmware for the **ESP32-S3 N16R8** and an Android app, **LoRat**: a copy of Ratcomms that uses LoRat as its only link. **The firmware has been run on a real board, but two boards haven't heard each other yet.** Most checks so far are on a PC, on simulated boards and in an emulator. See [firmware/README.md](firmware/README.md) for what's in it, what isn't, and what can only be checked on a board.
 
 - Installing LoRat wipes the board. Going back is done with the Ratcomms app.
 - Transmitting is off at power-up, starts at low power, and stays between 2402 and 2449 MHz.

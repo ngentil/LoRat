@@ -55,12 +55,12 @@ That project also found its receiver 16 to 20 dB less sensitive than a PlutoSDR 
 
 **Other ways in, now built.** None of them has been tried on a board.
 
-1. **Slow mode.** Every pip is held four times as long. The receiver adds up the four spectra, so it needs about 4 dB less signal on two pretend boards. A command and its answer take about 2 seconds.
+1. **Slow mode.** Every pip is held four times as long. The receiver adds up the four spectra, so it needs about 4 dB less signal on two simulated boards. A command and its answer take about 2 seconds.
 2. **The radio's own packet power.** The tone can also be made with the transmitter forced on as it is for a real Wi-Fi or Bluetooth packet, with the gains the start-up calibration worked out for full power. Espressif's library does the same in two of its tests. "Find the strongest setting" tries four of these.
 
 **Not built:** steering the PLL while a real Bluetooth packet plays. Packets come from Espressif's closed Bluetooth software, which needs the whole chip and won't run beside LoRat's receiver. The transmitter settings are the same ones as in 2. The I/Q engine is still there too, at about the same strength as the tone.
 
-**Listening had two faults that would have stopped it working at all.** The board stops listening every 50 ms to look after everything else, and it used to throw away what it had heard so far. A listen-up takes 140 ms, so it never heard one. It also lost its place while waiting for an answer. The pretend boards listened without breaks, so every test passed. They now take the same breaks as a real board.
+**Listening had two faults that would have stopped it working at all.** The board stops listening every 50 ms to look after everything else, and it used to throw away what it had heard so far. A listen-up takes 140 ms, so it never heard one. It also lost its place while waiting for an answer. The simulated boards listened without breaks, so every test passed. They now take the same breaks as a real board.
 
 **So measure power first, before building anything else:** [test 1](experiments/01-tone-power.md) says how. Things to try, in this order:
 
@@ -125,7 +125,7 @@ work through it after: say which it's doing. The radio gives its spectrum mirror
 - `tests/vectors.json` passes in Java and in the sender's code.
 - A made-up I/Q recording in the radio's own format (mirrored, 250 ksps, DC spike, noise, 24 kHz off, drifting 200 Hz a second) is found by the Java detector. The wrong key isn't.
 - Java and Python give the same score on the same recording.
-- The slot switching runs against a pretend board, including a pulled cable at each step.
+- The slot switching runs against a simulated board, including a pulled cable at each step.
 - The normal firmware's tests and builds stay green.
 
 ## On the bench, in this order

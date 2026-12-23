@@ -6,7 +6,7 @@ What has gone wrong while building LoRat, why, and what was done about it. **LoR
 
 No two boards have been shown to hear each other yet. Each entry says how far its fix has been checked:
 
-- **PC:** tests, pretend boards or an emulator only.
+- **PC:** tests, simulated boards or an emulator only.
 - **Board, indirectly:** later commits use timings from a real board that it couldn't have given without getting past this point.
 - **Open:** not solved, or not measured.
 
@@ -52,14 +52,14 @@ Commits: [`9a40d6b`](https://github.com/ngentil/LoRat/commit/9a40d6b), [`0604828
 
 **Problem.** The board stops listening every 50 ms to run everything else. `chain_gap()` wiped the receiver's half-heard listen-ups at each break. A listen-up lasts about 140 ms, so one could never be heard whole. The receiver also lost its place while waiting for an answer.
 
-**Why the tests missed it.** The pretend boards listened without breaks, so everything passed.
+**Why the tests missed it.** The simulated boards listened without breaks, so everything passed.
 
 **Fix.**
 
 - After a break, samples are dropped up to the next line of the quarter-pip grid. What was heard before it still lines up with what comes after.
 - If an answer has already started, the receiver joins on the next quarter and counts how many it missed.
 - `air_break_ok()` picks when to break: at least 50 ms into a run when idle. While reading, only after 250 ms and between pips 4 and 47 of a byte.
-- The pretend boards now take the same breaks, plus the time to set up the transmitter and go back to listening.
+- The simulated boards now take the same breaks, plus the time to set up the transmitter and go back to listening.
 
 Commit: [`fd1ca2d`](https://github.com/ngentil/LoRat/commit/fd1ca2d)
 
@@ -177,7 +177,7 @@ Commit: [`0f3397d`](https://github.com/ngentil/LoRat/commit/0f3397d)
 
 ## What we've taken from it
 
-- **Pretend boards must be as awkward as real ones.** Ours didn't take breaks, so they hid the worst fault here.
+- **Simulated boards must be as awkward as real ones.** Ours didn't take breaks, so they hid the worst fault here.
 - **Borrowed code brings its own assumptions.** The gain, the cache and the output tuning were all fine where they came from.
 - **Make the board say what went wrong** before guessing at a fix.
 - **Two cores at 90% isn't one core at 90%.**
