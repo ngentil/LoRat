@@ -109,7 +109,7 @@ void proto_set_time(proto_t *p, uint32_t now_ms, uint64_t epoch_ms) {
 void proto_init(proto_t *p, const char *me, int tx, uint32_t gap_ms, proto_act_fn act, uint32_t (*random32)(void)) {
   memset(p, 0, sizeof *p);
   strncpy(p->me, me, 8);
-  p->tx = tx; p->gap_ms = gap_ms; p->act = act; p->random32 = random32;
+  p->tx = tx; p->maxlen = MAXLEN; p->stretch = 1; p->gap_ms = gap_ms; p->act = act; p->random32 = random32;
   p->restarted = 1;
   p->dummy_avg_ms = 300000;
 }
@@ -125,7 +125,7 @@ int proto_add_peer(proto_t *p, const char *name, const uint8_t group_key[32]) {
 
 // ---- sending --------------------------------------------------------------------------------------------------------
 int proto_send(proto_t *p, int peer, const uint8_t *msg, int len, uint32_t now_ms) {
-  if (p->busy || peer < 0 || peer >= p->npeer || len < 1 || len > MAXLEN) return 0;
+  if (p->busy || peer < 0 || peer >= p->npeer || len < 1 || len > p->maxlen) return 0;
   memcpy(p->msg, msg, len); p->len = len; p->cur = peer;
   p->busy = 1; p->attempt = 0; p->lost_msg = 0; p->waiting = 0; p->number = -1;
   p->due_ms = now_ms; p->started_ms = now_ms;
@@ -159,7 +159,7 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
     if (!p->lost_wait_set) {
       // A board that still has a clock gives the one that lost it the first go; both wait a random while.
       p->lost_wait_set = 1;
-      p->due_ms = now_ms + (p->has_clock ? 1500 + rnd32(p) % 2000 : rnd32(p) % 500);
+      p->due_ms = now_ms + p->stretch * (p->has_clock ? 1500 + rnd32(p) % 2000 : rnd32(p) % 500);
     }
     for (int i = 0; i < p->npeer; i++)
       if (!p->peer[i].has_sess && (int32_t)(now_ms - p->due_ms) >= 0) {
@@ -204,7 +204,7 @@ void proto_no_answer(proto_t *p, uint32_t now_ms) {
   p->waiting = 0;
   if (++p->attempt >= PROTO_TRIES) {
     if (p->lost_msg) {                                  // a TX that was asleep misses "lost": it sends one of its own later
-      p->busy = 0; p->due_ms = now_ms + 2000 + rnd32(p) % 3000;
+      p->busy = 0; p->due_ms = now_ms + p->stretch * (2000 + rnd32(p) % 3000);
       return;
     }
     p->attempt = PROTO_TRIES - 1;
@@ -214,7 +214,7 @@ void proto_no_answer(proto_t *p, uint32_t now_ms) {
   }
   // 50 to 300 ms, picked at random. "lost" waits longer: both boards often send it at once after a power cut, and it's
   // five symbols long, so short waits would keep them talking over each other.
-  p->due_ms = now_ms + (p->lost_msg ? 300 + rnd32(p) % 2200 : 50 + rnd32(p) % 251);
+  p->due_ms = now_ms + (p->lost_msg ? p->stretch * (300 + rnd32(p) % 2200) : 50 + rnd32(p) % 251);
 }
 
 static void answered(proto_t *p, const uint8_t *ans, int len, uint32_t now_ms) {
@@ -237,7 +237,7 @@ static void answered(proto_t *p, const uint8_t *ans, int len, uint32_t now_ms) {
       // Both have lost the time: the TX's wins, counting from now.
       p->clock_at = now_ms; p->has_clock = 1;
     }
-    p->due_ms = now_ms + 500 + rnd32(p) % 1000;
+    p->due_ms = now_ms + p->stretch * (500 + rnd32(p) % 1000);
     return;
   }
   if (len >= 3 && p->msg[0] == B_TIME && ans[0] == ANS_DONE) {

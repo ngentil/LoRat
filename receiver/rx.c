@@ -134,6 +134,7 @@ void take(rx_t *r, const int16_t (*x)[2]) {
   r->tick++;
 }
 static inline int log16(uint32_t v) { v |= 1; int z = __builtin_clz(v); return (31 - z) * 16 + (v << z >> 27 & 15); }   // rough log2: 16 steps to a doubling
+static inline int log32(uint32_t v) { v |= 1; int z = __builtin_clz(v); return (31 - z) * 32 + (v << z >> 26 & 31); }   // and 32 steps
 // How loud every bin is over the last pip, against how loud it usually is. One FFT, padded with zeros, gives the spots and the half ways.
 void spectrum(rx_t *r) {
   static int16_t x[512][2] ALIGNED;
@@ -157,6 +158,21 @@ void spectrum(rx_t *r) {
     }
   }
 }
+// Slow mode: a tick is one normal pip, and the slow pip that just ended is the last four of them. Add up how much energy each bin had
+// in the four, each against how loud that bin usually is. Steady tones add up; noise averages out.
+static void slow_spectrum(rx_t *r) {
+  spectrum(r);
+  uint16_t (*k)[2][BINS] = (uint16_t (*)[2][BINS])r->mem.looks;
+  for (int h = 0; h < 2; h++) {
+    uint8_t *l = r->loud[h];
+    uint16_t *now = k[r->tick & 3][h];
+    for (int i = 0; i < BINS; i++) {
+      now[i] = (uint16_t)((16 + (l[i] & 15)) << (l[i] >> 4) >> 4);      // log16 undone: 256 is as loud as usual
+      int d = log32((uint32_t)k[0][h][i] + k[1][h][i] + k[2][h][i] + k[3][h][i]) - 32 * 10;   // 1024 is as loud as usual
+      l[i] = d < -127 ? 1 : d > 127 ? 255 : d + 128;
+    }
+  }
+}
 // Rank n bins, and look up what each place is worth. Ties count against.
 static void rank_(const uint8_t *l, int n, uint16_t *out) {
   static uint16_t many[256];                         // always left at zero
@@ -173,22 +189,55 @@ void rank_spots(rx_t *r, int shift) { rank_(r->loud[shift & 1] + LANES / 2 + (sh
 // worse, never better, so luck is no likelier to pass the mark than with the exact ranking. It costs a little sensitivity.
 void rank_all(rx_t *r, int half) { rank_(r->loud[half], BINS, r->worth[half]); }
 
+static void stop_reading(rx_t *r);
+// A listen-up that began 64 pips ago has had them all: does it pass?
+static void finish_listen(rx_t *r, int step, int s, int k) {
+  uint16_t *a = r->acc[step][s][k][0];
+  for (int i = 0; i < SHIFTS; i++) {
+    int total = a[i];
+    a[i] = 0;
+    if (total >= MARK_LISTEN && total > r->best) {
+      r->best = total; r->bslot = s; r->bshift = 2 * ((i & (LANES - 1)) - LANES / 2) + i / LANES; r->btick = r->tick;
+      if (!r->wait) r->wait = 4;
+    }
+  }
+}
 // ---- listening ----------------------------------------------------------------------------------------------------
 void add_listen(rx_t *r, int step, int pip) {
   int from = pip & 63, k = (from + 1) & 63;
   for (int s = 0; s < CALLS; s++) {                  // a listen-up that began j pips ago is at its j-th pip now
     v_add_rows(r->acc[step][s][from][0], r->call[s], r->worth[0], from + 1);
     if (from < 63) v_add_rows(r->acc[step][s][63][0], r->call[s] + from + 1, r->worth[0], 63 - from);
-    uint16_t *a = r->acc[step][s][k][0];             // this one has had all 64
-    for (int i = 0; i < SHIFTS; i++) {
-      int total = a[i];
-      a[i] = 0;
-      if (total >= MARK_LISTEN && total > r->best) {
-        r->best = total; r->bslot = s; r->bshift = 2 * ((i & (LANES - 1)) - LANES / 2) + i / LANES; r->btick = r->tick;
-        if (!r->wait) r->wait = 4;
-      }
-    }
+    finish_listen(r, step, s, k);
   }
+}
+// Ticks that weren't heard (the radio was busy). A listen-up that's part way through keeps the pips it has: the missing ones score
+// nothing, so it only gets harder to pass the mark. Before this it was thrown away, and a board that takes breaks never heard one.
+void rx_skip(rx_t *r, int n) {
+  if (n <= 0) return;
+  if (r->slow)                                            // those pips add nothing
+    for (int i = 1; i <= n && i <= 4; i++) memset(r->mem.looks + ((r->tick + i) & 3) * 2 * BINS, 0, 2 * BINS * sizeof *r->mem.looks);
+  if (r->reading) {
+    if (r->tick + n > r->btick) {
+      int from = r->tick > r->btick ? r->tick - r->btick : 0;
+      r->pip += ((r->tick + n - r->btick) >> 2) - (from >> 2);
+      if (r->pip >= PIPS) { r->weak++; stop_reading(r); }
+    }
+    r->tick += n;
+    return;
+  }
+  if (n >= 4 * PIPS) { memset(r->acc, 0, sizeof r->acc); r->best = r->wait = 0; r->tick += n; return; }
+  for (int i = 0; i < n; i++) {
+    r->tick++;
+    int k = ((r->tick >> 2 & 63) + 1) & 63;
+    for (int s = 0; s < CALLS; s++) finish_listen(r, r->tick & 3, s, k);
+  }
+  if (r->wait) r->wait = r->wait > n ? r->wait - n : 1;
+}
+void rx_set_slow(rx_t *r, int slow) {
+  r->slow = slow && r->mem.looks; r->sub = 0;
+  if (r->mem.looks) memset(r->mem.looks, 0, LOOKSIZE * sizeof *r->mem.looks);
+  stop_reading(r);
 }
 // ---- bytes --------------------------------------------------------------------------------------------------------
 void add_bytes(uint16_t *sum, const uint8_t *row, const uint16_t *points, int n) {
@@ -222,6 +271,15 @@ void rx_first(rx_t *r, int t, uint32_t slot, int from, int to) {
   if (from == 0) r->tabslot[t] = 0;                        // not ready until the last group is in
   for (int g = from; g < to; g++) group(r, slot, g / 5, g % 5, 0, r->mem.tab[t], FIRST, g * NEXT, 0, NEXT);
   if (to >= 20) r->tabslot[t] = slot;
+}
+void rx_some(rx_t *r, int t, uint32_t slot, int from, int to) {
+  if (from == 0) r->tabslot[t] = 0;
+  while (from < to) {
+    int g = from / NEXT, b = from % NEXT, e = to - g * NEXT < NEXT ? to - g * NEXT : NEXT;
+    group(r, slot, g / 5, g % 5, 0, r->mem.tab[t], FIRST, g * NEXT, b, e);
+    from = g * NEXT + e;
+  }
+  if (to >= FIRST) r->tabslot[t] = slot;
 }
 void rx_lost(rx_t *r) {
   for (int a = 0; a < 5; a++) group(r, 0, 0, a, 0, r->mem.lost, LOSTN, a * NEXT, 0, NEXT);
@@ -280,9 +338,14 @@ void rx_expect(rx_t *r, int tick, int shift, uint32_t slot, int number, int atte
 
 void rx_quarter(rx_t *r, const int16_t (*x)[2]) {
   take(r, x);
+  if (r->slow) {
+    if (++r->sub < 4) { r->tick--; return; }              // a tick is a whole normal pip
+    r->sub = 0;
+    slow_spectrum(r);
+  }
   if (!r->reading) {
-    spectrum(r);
-    if (r->tick < 2000) return;                           // let "usual" settle after power-up
+    if (!r->slow) spectrum(r);
+    if (r->tick < (r->slow ? 500 : 2000)) return;                           // let "usual" settle after power-up
     rank_all(r, 0); rank_all(r, 1);
     add_listen(r, r->tick & 3, r->tick >> 2);
     if (r->wait && !--r->wait) {                          // looked a little further for a better fit
@@ -292,14 +355,15 @@ void rx_quarter(rx_t *r, const int16_t (*x)[2]) {
       if (t < 0) { r->notable++; stop_reading(r); return; }
       if (t == LOST) r->heard_lost++; else r->heard_listen++;
       r->rslot = t == LOST ? 0 : r->slot + r->bslot - 1;
-      r->reading = 1; r->pos = r->pip = 0;
+      r->reading = 1; r->pos = 0;
+      r->pip = (r->tick - r->btick) >> 2;                 // 0, unless the radio was on a break
       memset(r->mem.sum, 0, FIRST * sizeof *r->mem.sum);
     }
     return;
   }
-  if (r->tick <= r->btick) { spectrum(r); return; }       // an answer not due yet: keep "usual" up to date
+  if (r->tick <= r->btick) { if (!r->slow) spectrum(r); return; }       // an answer not due yet: keep "usual" up to date
   if ((r->tick - r->btick) & 3) return;
-  spectrum(r);
+  if (!r->slow) spectrum(r);
   rank_spots(r, r->bshift);
   const int lost = r->bslot == LOST, later = r->pos || r->known;
   int n = later ? NEXT : lost ? LOSTN : FIRST, stride = n;

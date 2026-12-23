@@ -120,16 +120,18 @@ final class LoRat extends LivePage {
             String n = node();
             if (!n.isEmpty()) c.put("node", n);
             for (int i = 0; i + 1 < extra.length; i += 2) c.put(extra[i], extra[i + 1]);
-            JSONObject r = ask(c, 3000);
+            JSONObject r = ask(c, 5000);
             if (!err(r).isEmpty()) return new JSONObject().put("error", err(r));
-            long until = System.currentTimeMillis() + 40000;   // five tries and their gaps fit well inside this
+            boolean slow = link != null && link.optBoolean("slow");
+            int most = slow ? 180 : 40;                                 // seconds: five tries and their gaps fit well inside this
+            long until = System.currentTimeMillis() + most * 1000L;
             while (running && System.currentTimeMillis() < until) {
                 sleep(300);
-                JSONObject g = ask(cmd("cmd", "lorat", "do", "result"), 2000);
+                JSONObject g = ask(cmd("cmd", "lorat", "do", "result"), slow ? 15000 : 4000);   // it can be busy reading a message
                 if (!err(g).isEmpty()) return g;
                 if (!g.optBoolean("waiting") && g.has("result")) return g;
             }
-            return new JSONObject().put("error", "No result from the board in 40 seconds");
+            return new JSONObject().put("error", "No result from the board in " + most + " seconds");
         } catch (Exception e) {
             try { return new JSONObject().put("error", String.valueOf(e.getMessage())); } catch (Exception x) { return null; }
         }
@@ -174,6 +176,7 @@ final class LoRat extends LivePage {
         a.sub("Settings");
         LinearLayout set = a.list();
         a.row(set, "Power", "Starts low. Goes up 2 dB at a time, with a warning", v -> powerPage());
+        a.row(set, "Speed", "Normal, or slow for more range. Both boards must match", v -> speedPage());
         a.row(set, "Listening gain", "How hard this board listens. Turn it down if the boards are close together", v -> gainPage());
         a.row(set, "Channel", "2402 to 2449 MHz, not near 2440", v -> channelPage());
         a.row(set, "Dummy messages", "Sends now and then when there's nothing to say, so quiet times don't stand out", v -> dummyPage());
@@ -191,7 +194,7 @@ final class LoRat extends LivePage {
             result.setText(said);
             if (l == null) return;
             String s = (l.optBoolean("radio") ? "Radio on" : l.optBoolean("psram") ? "The radio didn't start" : "No PSRAM: LoRat needs an ESP32-S3 N16R8")
-                    + ". " + l.optLong("khz") / 1000.0 + " MHz, " + l.optInt("dbm") + " dBm" + (l.optInt("boost") > 0 ? " + boost " + l.optInt("boost") : "") + ". Chip " + l.optInt("temp_x10") / 10.0 + " °C"
+                    + ". " + l.optLong("khz") / 1000.0 + " MHz, " + l.optInt("dbm") + " dBm" + (l.optInt("boost") > 0 ? " + boost " + l.optInt("boost") : "") + (l.optBoolean("slow") ? ", slow" : "") + ". Chip " + l.optInt("temp_x10") / 10.0 + " °C"
                     + (l.optBoolean("too_hot") ? ", too hot to send" : "") + ".\nSwitch outputs: " + (l.optBoolean("switch") ? "on" : "off")
                     + (l.optInt("would_have_switched") > 0 ? " (it would have switched " + l.optInt("would_have_switched") + " times)" : "")
                     + ". Dummy messages: " + (l.optInt("dummy_s") > 0 ? "every " + l.optInt("dummy_s") + " s or so" : "off") + ".";
@@ -262,6 +265,15 @@ final class LoRat extends LivePage {
             if (to <= now) setLoRat("dbm", to, null);
             else if (to > now + LoRatText.STEP_DBM) a.toastPage("Go up one step at a time: " + (now + LoRatText.STEP_DBM) + " dBm next");
             else a.confirm("Turn the power up?", LoRatText.powerUp(now, to), () -> setLoRat("dbm", to, null));
+        }).show();
+    }
+
+    private void speedPage() {
+        boolean slow = link != null && link.optBoolean("slow");
+        String[] items = {"Normal" + (slow ? "" : " (now)"), "Slow: more range" + (slow ? " (now)" : "")};
+        new android.app.AlertDialog.Builder(a).setTitle("Speed").setItems(items, (d, w) -> {
+            if (w == 0) setLoRat("slow", false, null);
+            else a.confirm("Use slow mode?", "Every tone lasts four times as long, so a weaker signal gets through. A command and its answer take about 2 seconds, and messages can be up to 23 letters.\n\nSet the other board to slow too, or they won't hear each other.", () -> setLoRat("slow", true, null));
         }).show();
     }
 
@@ -518,11 +530,11 @@ final class LoRat extends LivePage {
         a.button(c, "Read loudness", v -> loudStep("loudness", () -> ask(cmdQuiet("measure"), 3000)));
         a.button(c, "Send a 2-second tone", v -> loudStep("tone", () -> { readLink(); return tone(); }));
         LinearLayout b = a.card();
-        a.text(b, "Find the strongest setting. The board sends 21 short tones, each a step stronger than the last, and reads its own power sensor for each one. It takes a few seconds.\n\n"
-                + "Steps 0 to 20 dBm are what Espressif's own test can do. Boost 1 to 10 goes past that: first the amplifier, then driving it harder. "
+        a.text(b, "Find the strongest setting. The board sends 25 short tones, each a step stronger than the last, and reads its own power sensor for each one. It takes a few seconds.\n\n"
+                + "Steps 0 to 20 dBm are what Espressif's own test can do. Boost 1 to 10 goes past that: first the amplifier, then driving it harder. The last four use the radio's own Wi-Fi and Bluetooth power settings. "
                 + "The sensor shows which is stronger, not milliwatts.\n\n"
                 + "Spare board only. Boost could wear out the radio or change it for good.", 14, false);
-        a.button(b, "Find the strongest setting", v -> a.confirm("Send 21 tones, up to full boost?", "Only do this on a spare board. Boost could wear out the radio or change it for good.",
+        a.button(b, "Find the strongest setting", v -> a.confirm("Send 25 tones, up to full boost?", "Only do this on a spare board. Boost could wear out the radio or change it for good.",
                 () -> loudStep("strongest", () -> { JSONObject r = null; try { r = ask(new JSONObject().put("cmd", "lorat").put("do", "strongest"), 20000); } catch (Exception ignored) {} strongest = r; return r; })));
         a.button(b, "Use it for tones and messages", v -> {
             JSONObject r = strongest;

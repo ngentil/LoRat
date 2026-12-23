@@ -9,11 +9,17 @@
 // ---- the sound path -------------------------------------------------------------------------------------------------
 void chain_samples(chain_t *c, const int16_t (*iq)[2], int n, void (*after)(void *ctx), void *ctx) {
   for (int i = 0; i < n; i++) {
+    if (c->skip) { c->skip--; c->raw++; c->phase++; continue; }      // up to the next line of the grid, after a break
     if (c->restart_at) {
       if (c->raw < c->restart_at) { c->raw++; c->phase++; continue; }
       c->restart_at = 0; c->nin = c->have = 0;
       memset(c->hist, 0, sizeof c->hist);
       c->tick_raw = c->raw; c->tick_val = c->rx.tick;
+      c->rx.sub = 0;
+      c->quarter_frac = 0;
+      if (c->lead) {                       // the answer's ticks count from here, however long the radio was busy before it
+        c->rx.btick = c->rx.tick + c->lead - c->late; c->lead = 0;
+      }
     }
     int I = iq[i][0], Q = iq[i][1], a, b;
     // The radio gives LO minus RF: turn it round (conjugate), then move it down by a quarter of the sample rate, 62.5 kHz,
@@ -34,30 +40,49 @@ void chain_samples(chain_t *c, const int16_t (*iq)[2], int n, void (*after)(void
       rx_quarter(&c->rx, (const int16_t (*)[2])c->got);
       c->have -= 64;
       memmove(c->got, c->got + 64, c->have * sizeof c->got[0]);
-      c->tick_raw = c->raw; c->tick_val = c->rx.tick;
+      if (!c->rx.sub) {                      // where that tick really ended: what's left over came after it
+        uint64_t end = c->raw * QUARTER_RAW_DEN - (uint64_t)c->have * 32;
+        c->tick_raw = end / QUARTER_RAW_DEN; c->quarter_frac = end % QUARTER_RAW_DEN; c->tick_val = c->rx.tick;
+      }
       if (after) after(ctx);
     }
   }
 }
+// One tick of the receiver, in fifteenths of a raw sample.
+static uint32_t tick_num(const chain_t *c) { return QUARTER_RAW_NUM * (c->rx.slow ? SLOW : 1); }
+// The radio wasn't listening for this many raw samples. The quarters keep to the grid they were on, so what's been heard of a
+// listen-up still lines up with the rest of it: the samples up to the next line of the grid are dropped too.
 void chain_gap(chain_t *c, uint64_t raw) {
   c->raw += raw;
-  uint64_t f = c->quarter_frac + raw * QUARTER_RAW_DEN;
-  c->rx.tick += (int)(f / QUARTER_RAW_NUM);
-  c->quarter_frac = f % QUARTER_RAW_NUM;
-  c->tick_val = c->rx.tick; c->tick_raw = c->raw;
-  c->nin = c->have = 0;
+  // samples taken since the last whole tick were part of the tick that's now lost
+  uint32_t num = tick_num(c);
+  uint64_t since = (c->raw - c->tick_raw) * QUARTER_RAW_DEN - c->quarter_frac;
+  uint32_t n = (uint32_t)(since / num), rem = (uint32_t)(since % num);
+  c->nin = c->have = 0; c->rx.sub = 0;
   memset(c->hist, 0, sizeof c->hist);
   c->phase = (uint32_t)c->raw;            // the mixer keeps to the raw timeline
-  if (!c->rx.reading) { memset(c->rx.acc, 0, sizeof c->rx.acc); c->rx.best = c->rx.wait = 0; }   // half-heard listen-ups are gone
+  if (c->restart_at) {                    // an answer is due: the quarters start again there anyway
+    rx_skip(&c->rx, 0);
+    c->rx.tick += (int)n;
+    c->tick_val = c->rx.tick; c->tick_raw = c->raw; c->quarter_frac = 0;
+    if (c->restart_at <= c->raw) {        // it has started already: come in on its next quarter, that many ticks late
+      uint64_t by = (c->raw + 1 - c->restart_at) * QUARTER_RAW_DEN;
+      c->late = (int)((by + num - 1) / num);
+      c->restart_at += ((uint64_t)c->late * num + QUARTER_RAW_DEN - 1) / QUARTER_RAW_DEN;
+    }
+    return;
+  }
+  uint32_t drop = rem ? (num - rem + QUARTER_RAW_DEN - 1) / QUARTER_RAW_DEN : 0;
+  if (rem) n++;
+  rx_skip(&c->rx, (int)n);
+  c->skip = drop;
+  uint64_t line = c->raw * QUARTER_RAW_DEN + (rem ? num - rem : 0);
+  c->tick_val = c->rx.tick; c->tick_raw = line / QUARTER_RAW_DEN; c->quarter_frac = line % QUARTER_RAW_DEN;
 }
-void chain_restart_at(chain_t *c, uint64_t raw) { c->restart_at = raw > c->raw ? raw : c->raw + 1; }
+void chain_restart_at(chain_t *c, uint64_t raw, int lead) { c->restart_at = raw > c->raw ? raw : c->raw + 1; c->lead = lead; c->late = 0; }
 uint64_t chain_time_of(const chain_t *c, int tick) {
-  int64_t d = (int64_t)(tick - c->tick_val) * QUARTER_RAW_NUM / QUARTER_RAW_DEN;
+  int64_t d = (int64_t)(tick - c->tick_val) * tick_num(c) / QUARTER_RAW_DEN;
   return (uint64_t)((int64_t)c->tick_raw + d);
-}
-int chain_tick_at(const chain_t *c, uint64_t raw) {
-  int64_t d = (int64_t)(raw - c->tick_raw) * QUARTER_RAW_DEN;
-  return c->tick_val + (int)((d + QUARTER_RAW_NUM - 1) / QUARTER_RAW_NUM);
 }
 
 // ---- keys and tables ------------------------------------------------------------------------------------------------
@@ -85,14 +110,21 @@ void air_init(air_t *a, proto_t *p, const rx_mem_t *mem) {
   rx_init(&a->ch.rx, mem, (const uint8_t *)"0123456789abcdef0123456789abcdef", 32, "none>none", 1);
   air_rekey(a, p->npeer ? 0 : -1);
 }
+void air_set_slow(air_t *a, int slow) {
+  rx_set_slow(&a->ch.rx, slow);
+  a->slow = a->ch.rx.slow;
+  a->p->stretch = a->slow ? SLOW : 1;
+  a->p->maxlen = a->slow ? SLOW_MAXLEN : MAXLEN;
+  a->p->gap_ms = a->slow ? 90 : 60;       // the first slow quarters are longer, and mustn't start before the radio is back
+}
 // The pair's lost table uses the pair key, which only changes with a new pairing; the slot tables use whatever key the pair
-// uses now. One table piece (a group of 512 patterns) at a time.
-static int table_work(air_t *a, uint32_t slot) {
+// uses now. n patterns at a time.
+static int table_work(air_t *a, uint32_t slot, int n) {
   rx_t *r = &a->ch.rx;
   if (a->listen < 0) return 0;
   if (a->lost_todo) { rx_lost(r); a->lost_todo = 0; return 1; }   // "lost" is made with the pair's own key: needs no clock
   if (!slot) return 0;
-  if (a->tables_next < 0 || a->tables_next >= 20) {
+  if (a->tables_next < 0 || a->tables_next >= FIRST) {
     // which slot is missing, in the order it'll be needed: this one, the next, the last
     static const int order[3] = {0, 1, -1};
     for (int k = 0; k < 3; k++) {
@@ -109,10 +141,24 @@ static int table_work(air_t *a, uint32_t slot) {
       a->table_t = free_t; a->table_slot = want; a->tables_next = 0;
       break;
     }
-    if (a->tables_next < 0 || a->tables_next >= 20) return 0;
+    if (a->tables_next < 0 || a->tables_next >= FIRST) return 0;
   }
-  rx_first(r, a->table_t, a->table_slot, a->tables_next, a->tables_next + 1);
-  if (++a->tables_next >= 20) a->tables_next = -1;
+  int to = a->tables_next + n > FIRST ? FIRST : a->tables_next + n;
+  rx_some(r, a->table_t, a->table_slot, a->tables_next, to);
+  a->tables_next = to >= FIRST ? -1 : to;
+  return 1;
+}
+int air_break_ok(const air_t *a, uint64_t ran_raw) {
+  const rx_t *r = &a->ch.rx;
+  if (!r->reading) return !a->expecting && ran_raw >= RUN_RAW;
+  return ran_raw >= READ_RUN_RAW * (a->slow ? SLOW : 1) && r->tick > r->btick && r->pip >= 4 && r->pip < 48;
+}
+int air_no_table(const air_t *a) {
+  const rx_t *r = &a->ch.rx;
+  if (a->listen < 0) return 0;
+  if (a->lost_todo) return 1;
+  if (!a->last_slot) return 0;
+  for (int t = 0; t < SLOTS; t++) if (r->tabslot[t] == a->last_slot) return 0;
   return 1;
 }
 
@@ -137,6 +183,8 @@ static void quarter(void *ctx) {
   for (int i = 1; i < 4; i++) if (r->peak[i] < level) level = r->peak[i];
   if (level > a->loudest) a->loudest = level;
   a->loud_quarters++;
+  // Slow mode has a spectrum to work out one quarter in four, so there's time between samples to get on with the tables
+  if (a->slow && r->sub && (!r->reading || r->pos || r->known) && !r->done && !a->tx_due && !a->lost_todo) table_work(a, a->last_slot, 1);
   if (r->done) {
     int n = r->done;
     r->done = 0;
@@ -164,7 +212,7 @@ static void quarter(void *ctx) {
       // The answer starts gap_ms after the message ended, by the message's own timing: its listen-up ended at btick, then
       // n bytes of 64 pips each.
       a->out = reply; a->out.expect = 0;
-      uint64_t end = chain_time_of(&a->ch, r->btick) + (uint64_t)n * PIPS * 4 * QUARTER_RAW_NUM / QUARTER_RAW_DEN;
+      uint64_t end = chain_time_of(&a->ch, r->btick) + (uint64_t)n * PIPS * 4 * tick_num(&a->ch) / QUARTER_RAW_DEN;
       a->tx_due = 1; a->tx_at = end + (uint64_t)a->p->gap_ms * (RAW_HZ / 1000);
       if (a->tx_at < now) a->tx_at = now;
     }
@@ -187,12 +235,12 @@ int air_poll(air_t *a, uint64_t now_raw, int budget) {
   if (slot && slot != a->last_slot) { a->last_slot = slot; rx_set_slot(&a->ch.rx, slot); }
   if (!a->ch.rx.reading && !a->expecting && !a->tx_due && a->listen >= 0 && memcmp(a->keyed, proto_key(p, a->listen), 32))
     air_rekey(a, a->listen);                                    // a new session: listen with its key
-  while (budget-- > 0 && table_work(a, slot)) {}
+  if (budget > 0) table_work(a, slot, budget);
   if (a->tx_due) return (int64_t)(now_raw - a->tx_at) >= 0;
   if (a->expecting || a->ch.rx.reading) return 0;
   // A TX with several RXs listens to each in turn, the ones still without a session first.
   if (p->tx && p->npeer > 1 && !p->busy && (int32_t)(now - a->rotate_ms) >= 0) {
-    a->rotate_ms = now + LISTEN_ROTATE_MS;
+    a->rotate_ms = now + LISTEN_ROTATE_MS * (a->slow ? SLOW : 1);
     int next = -1;
     for (int i = 1; i <= p->npeer && next < 0; i++) { int k = (a->listen + i) % p->npeer; if (!p->peer[k].has_sess) next = k; }
     if (next < 0) next = (a->listen + 1) % p->npeer;
@@ -211,10 +259,11 @@ void air_sent(air_t *a, uint64_t start_raw, uint64_t end_raw) {
   a->last_end = end_raw;
   if (!a->out.expect) { a->sent_answers++; return; }
   a->sent_msgs++;
-  // The answer starts gap_ms after our last pip. Start the receiver's quarters 8 before it, so one lands exactly on it, and
+  // The answer starts gap_ms after our last pip. Start the receiver's quarters a few before it, so one lands exactly on it, and
   // read it there, at the shift the pair was last heard at.
+  const int lead = a->slow ? 4 : 8;
   uint64_t at = end_raw + (uint64_t)a->p->gap_ms * (RAW_HZ / 1000);
-  chain_restart_at(&a->ch, at - (8 * QUARTER_RAW_NUM + QUARTER_RAW_DEN / 2) / QUARTER_RAW_DEN);
+  chain_restart_at(&a->ch, at - ((uint64_t)lead * tick_num(&a->ch) + QUARTER_RAW_DEN / 2) / QUARTER_RAW_DEN, lead);
   peer_t *q = &a->p->peer[a->out.peer];
   int known = (int)((q->xtal_hz * 1000 + (q->xtal_hz < 0 ? -HALF_SPOT_MHZ : HALF_SPOT_MHZ) / 2) / HALF_SPOT_MHZ);
   int shift = known;
@@ -231,6 +280,6 @@ void air_sent(air_t *a, uint64_t start_raw, uint64_t end_raw) {
 #ifdef AIR_DEBUG
   fprintf(stderr, "%s expects answer at shift %d (has_xtal %d xtal %d guess %u miss_run %u)\n", a->p->me, shift, q->has_xtal, q->xtal_hz, a->guess, a->miss_run);
 #endif
-  rx_expect(&a->ch.rx, a->ch.rx.tick + 8, shift, a->out.slot, a->out.number, a->out.attempt, a->out.msg, a->out.len);
+  rx_expect(&a->ch.rx, a->ch.rx.tick + lead, shift, a->out.slot, a->out.number, a->out.attempt, a->out.msg, a->out.len);
   a->expecting = 1;
 }

@@ -8,6 +8,8 @@
 #define RAW_HZ 250000u                 // the radio's sample rate after the chip's own decimation
 #define QUARTER_RAW_NUM 2048u           // one quarter pip in raw samples: 65536 / 30 MHz / 4 x 250 kHz = 2048 / 15
 #define QUARTER_RAW_DEN 15u
+#define SLOW 4u                         // slow mode: every pip is held this many times as long
+#define SLOW_MAXLEN 24                  // and messages are at most this long, so one is never on air for more than 14 seconds
 #define PIP_CYCLES 524288u              // one pip in CPU cycles at 240 MHz: exactly 65536 / 30 MHz
 #define LISTEN_ROTATE_MS 4000u
 #define HALF_SPOT_MHZ 228882                // half a spot, in thousandths of a hertz: the receiver's shift step          // a TX with several RXs listens to each in turn while it waits
@@ -24,20 +26,23 @@ typedef struct {
   int tick_val;                         // ...and which quarter that was
   uint32_t quarter_frac;                // raw samples carried over a gap, in fifteenths
   uint64_t restart_at;                  // drop samples until this one, then start the quarters there (0 = no)
+  int late;                             // and this many of them have gone by before the radio was back
+  uint32_t skip;                        // drop this many samples first: up to the next line of the grid, after a break
+  int lead;                             // an answer is due this many ticks after restart_at (0 = not waiting for one)
 } chain_t;
 
 void chain_samples(chain_t *c, const int16_t (*iq)[2], int n, void (*after)(void *ctx), void *ctx);
 void chain_gap(chain_t *c, uint64_t raw);     // the radio was off (sending) for this many raw samples
 uint64_t chain_time_of(const chain_t *c, int tick);   // raw sample at which a quarter ends
-void chain_restart_at(chain_t *c, uint64_t raw);       // line the quarters up so that one starts at this raw sample
-int chain_tick_at(const chain_t *c, uint64_t raw);    // the quarter that ends at or after a raw sample
+void chain_restart_at(chain_t *c, uint64_t raw, int lead);   // line the quarters up so that one starts at this raw sample
 
 typedef struct {
   proto_t *p;
   chain_t ch;
+  int slow;                             // slow mode: both boards of a pair must agree
   int listen;                           // which peer the receiver is keyed to
   uint8_t keyed[32];                    // the key it's listening with
-  int tables_next;                      // background work on the first-byte tables: next group to do, -1 when all done
+  int tables_next;                      // background work on the first-byte tables: next pattern to do, -1 when all done
   int table_t; uint32_t table_slot;
   uint32_t lost_todo;                   // the table for "lost" needs working out
   // sending
@@ -57,10 +62,20 @@ typedef struct {
 } air_t;
 
 void air_init(air_t *a, proto_t *p, const rx_mem_t *mem);
+void air_set_slow(air_t *a, int slow);  // slow mode: four times the energy in every pip, and four times as long to send
 void air_rekey(air_t *a, int peer);     // listen with this peer's key now
 // The radio's samples. Call air_poll often too. Both return 1 when there's something to send now (air_take_tx).
 void air_samples(air_t *a, const int16_t (*iq)[2], int n);
-int air_poll(air_t *a, uint64_t now_raw, int budget);  // budget: how much background work there's time for (table groups)
+int air_poll(air_t *a, uint64_t now_raw, int budget);  // budget: how many first-byte patterns there's time to work out
+// How long the radio may listen without a break, in raw samples, and whether now is a good time for one: not close to the end of a
+// byte, because the next byte's patterns depend on it.
+#define RUN_RAW (RAW_HZ / 20)
+#define READ_RUN_RAW (RAW_HZ / 4)
+int air_break_ok(const air_t *a, uint64_t ran_raw);
+#define BREAK_PATTERNS 112              // first-byte patterns worked out in a break
+#define FIRST_PATTERNS 512              // and while there's no table at all
+// 1: there's no table yet for this time slot, so nothing can be read: worth a longer break to make it.
+int air_no_table(const air_t *a);
 // Something is due to go out at a->tx_at: the caller sends a->out.spots, then calls this with the raw time it ended.
 void air_sent(air_t *a, uint64_t start_raw, uint64_t end_raw);
 static inline uint32_t raw_ms(uint64_t raw) { return (uint32_t)(raw / (RAW_HZ / 1000)); }

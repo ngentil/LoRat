@@ -82,6 +82,8 @@ typedef struct proto {
   // the answer going out
   proto_done_t done;                  // last finished message
   int have_done;
+  uint32_t stretch;                   // slow mode: the random waits are this many times as long, like everything else
+  int maxlen;                         // the longest message, in bytes (shorter in slow mode)
   uint32_t gap_ms;                    // from the end of a message to the start of its answer
   // dummy messages
   uint32_t dummy_avg_ms, dummy_next_ms;

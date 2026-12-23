@@ -17,12 +17,17 @@
 #define SPOT_HZ (1.0 / PIP_S)
 #define CHUNK 32
 #define MAXTX 64
+// How a real board listens (src/main.c): in runs, with breaks for everything else. Times in raw samples (4 us).
+#define BREAK_RAW 500                   // a break for the console, the inputs and the outputs: 2 ms
+#define PATTERN_RAW 18                  // working out one first-byte pattern with the SHA unit: 0.07 ms
+#define PREP_RAW 9000                   // getting the transmitter ready: two PLL scans, 36 ms
+#define RESTORE_RAW 6500                // and back to listening: 26 ms
 
 static const uint8_t GROUP[32] = "example-group-key-not-a-real-1!";   // made up: never a real key
 static uint64_t now;                                                   // raw samples since the start
 
 // ---- the pretend radio ----------------------------------------------------------------------------------------------
-typedef struct { int from; uint64_t start; int n; uint8_t spots[PROTO_MAXSYM][PIPS]; double amp; int blast; } tx_t;
+typedef struct { int from; uint64_t start; int n, hold; uint8_t spots[PROTO_MAXSYM][PIPS]; double amp; int blast; } tx_t;
 static tx_t txs[MAXTX];
 static int ntx;
 static double db_now = 8, noise_on = 1;
@@ -35,23 +40,26 @@ typedef struct board {
   const char *name;
   proto_t p; air_t a; rx_mem_t mem;
   double xtal;                          // its crystal against the other board's, in Hz at the radio
-  uint64_t deaf_until, deaf_from;
+  uint64_t deaf_until, deaf_from;       // sending
   int deaf;
+  uint64_t idle_until, run_from;        // on a break; when this run started
+  int idle;
   int acted[65536];                     // how many times each message number was acted on
   int wrong;
   int alive;
 } board_t;
 static board_t B[2];
+static int slow_mode;                   // every pip four times as long
 static int quiet[2];                    // debugging: this board never sends
 
 static double amp_for(double db) { return sqrt(pow(10, db / 10) / (FS * PIP_S)); }
 
 static void transmit(board_t *b, int who) {
   tx_t *t = &txs[ntx++ % MAXTX];
-  t->from = who; t->start = b->a.tx_at > b->a.ch.raw ? b->a.tx_at : b->a.ch.raw; t->n = b->a.out.nsym; t->amp = amp_for(db_now); t->blast = 0;
+  t->from = who; t->start = b->a.tx_at > now + PREP_RAW ? b->a.tx_at : now + PREP_RAW; t->n = b->a.out.nsym; t->amp = amp_for(db_now); t->blast = 0; t->hold = slow_mode ? SLOW : 1;
   memcpy(t->spots, b->a.out.spots, sizeof t->spots[0] * t->n);
   b->deaf = 1; b->deaf_from = t->start;
-  b->deaf_until = t->start + (uint64_t)ceil(t->n * PIPS * PIP_S * FS);
+  b->deaf_until = t->start + (uint64_t)ceil(t->n * PIPS * PIP_S * t->hold * FS);
 }
 
 // The samples a board's radio gives for one chunk: noise, its DC spike, and anything the other board is sending.
@@ -61,12 +69,13 @@ static void radio(int who, int16_t (*iq)[2]) {
   for (int k = 0; k < MAXTX && k < ntx; k++) {
     tx_t *t = &txs[k];
     if (t->from == who && !t->blast) continue;
-    double len = t->n * PIPS * PIP_S * FS;
+    const double pip_s = PIP_S * (t->hold ? t->hold : 1);
+    double len = t->n * PIPS * pip_s * FS;
     if (now + CHUNK <= t->start || now >= t->start + len) continue;
     for (int i = 0; i < CHUNK; i++) {
       double s = (double)(now + i - t->start);
       if (s < 0 || s >= len) continue;
-      int pip = (int)(s / (PIP_S * FS)), sym = pip / PIPS;
+      int pip = (int)(s / (pip_s * FS)), sym = pip / PIPS;
       double ts = s / FS;
       if (t->blast) {                   // every spot at once, loud
         for (int sp = 0; sp < SPOTS; sp += 1) {
@@ -106,7 +115,7 @@ static void boot(int who, const char *name, const char *other, int tx) {
   b->name = name;
   if (!b->mem.next) {
     for (int t = 0; t < SLOTS; t++) b->mem.tab[t] = malloc(PIPS * FIRST);
-    b->mem.next = malloc(PIPS * NEXT); b->mem.lost = malloc(PIPS * LOSTN); b->mem.sum = malloc(FIRST * 2);
+    b->mem.next = malloc(PIPS * NEXT); b->mem.lost = malloc(PIPS * LOSTN); b->mem.sum = malloc(FIRST * 2); b->mem.looks = malloc(LOOKSIZE * 2);
   }
   int32_t xtal = b->p.peer[0].xtal_hz; int has = b->p.peer[0].has_xtal;   // kept in the board's settings
   proto_init(&b->p, name, tx, 60, act, rand32);
@@ -114,24 +123,40 @@ static void boot(int who, const char *name, const char *other, int tx) {
   proto_add_peer(&b->p, other, GROUP);
   b->p.peer[0].xtal_hz = xtal; b->p.peer[0].has_xtal = has;
   air_init(&b->a, &b->p, &b->mem);
+  air_set_slow(&b->a, slow_mode);
   b->a.ch.raw = b->a.ch.tick_raw = b->a.ch.phase = now;   // the board's timeline is the same clock as everyone's
-  b->alive = 1; b->deaf = 0;
+  b->alive = 1; b->deaf = b->idle = 0; b->run_from = now;
 }
+// The board's main loop, in the same order as src/main.c. What the radio does during a break or a send isn't heard, and the
+// receiver only finds out when the next run starts.
 static void step(int who) {
   board_t *b = &B[who];
   if (!b->alive) return;
   int16_t iq[CHUNK][2];
   radio(who, iq);
   if (b->deaf) {
-    if (now >= b->deaf_until) {
-      b->deaf = 0;
-      chain_gap(&b->a.ch, now - b->a.ch.raw);            // the radio was off until now
-      air_sent(&b->a, b->deaf_from, b->deaf_until);
-    }
+    if (now < b->deaf_until) return;
+    b->deaf = 0;
+    air_sent(&b->a, b->deaf_from, b->deaf_until);
+    b->idle = 1; b->idle_until = now + RESTORE_RAW;
     return;
   }
-  air_samples(&b->a, (const int16_t (*)[2])iq, CHUNK);
-  if (air_poll(&b->a, now, 1000) && !b->deaf && !quiet[who]) transmit(b, who);
+  if (b->idle) {
+    if (now < b->idle_until) return;
+    b->idle = 0; b->run_from = now;
+    if (now > b->a.ch.raw) chain_gap(&b->a.ch, now - b->a.ch.raw);
+  }
+  air_t *a = &b->a;
+  air_samples(a, (const int16_t (*)[2])iq, CHUNK);
+  int busy = a->ch.rx.reading || a->expecting;
+  if (!air_break_ok(a, now - b->run_from) && !(a->tx_due && now + PREP_RAW + 1250 >= a->tx_at)) return;
+  // a break
+  int budget = 0;
+  if (!busy && !a->tx_due) budget = air_no_table(a) ? FIRST_PATTERNS : BREAK_PATTERNS;
+  int before = a->tables_next;
+  int due = air_poll(a, now, budget);
+  if ((due || a->tx_due) && a->tx_at <= now + PREP_RAW + 2500 && !quiet[who]) { transmit(b, who); return; }
+  b->idle = 1; b->idle_until = now + BREAK_RAW + (budget && a->tables_next != before ? budget * PATTERN_RAW : 0);
 }
 static void run_for(double seconds) {
   uint64_t end = now + (uint64_t)(seconds * FS);
@@ -202,7 +227,7 @@ static int messages(int n, double db) {
       }
       while (B[0].p.busy) run_for(0.05);
       proto_send(&B[0].p, 0, m, len, raw_ms(now));
-      int r = wait_done(0, 20);
+      int r = wait_done(0, slow_mode ? 100 : 20);
       if (r == R_ANSWERED) {
         answered++; first += B[0].p.done.tries == 1;
         int a0 = B[0].p.done.ans[0];
@@ -212,11 +237,15 @@ static int messages(int n, double db) {
         none++;
         if (getenv("TB_DEBUG")) for (int w = 0; w < 2; w++) { air_t *a = &B[w].a; fprintf(stderr, "  miss k%d i%d board %d heard %d weak %d read %u missed %u acted %u sess %d xtal %d\n", k, i, w, a->ch.rx.heard_listen, a->ch.rx.weak, a->answers_read, a->answers_missed, B[w].p.acted, B[w].p.peer[0].has_sess, B[w].p.peer[0].xtal_hz); }
       }
-      run_for(0.1 + uni() * 0.4);
+      run_for((0.1 + uni() * 0.4) * (slow_mode ? SLOW : 1));
     }
     printf("%s\"%s\": {\"answered\": %d, \"first_try\": %d, \"no_answer\": %d, \"wrong_answer\": %d}", k ? ", " : "", kinds[k], answered, first, none, wrongans);
     bad += wrongans;
     fflush(stdout);
+  }
+  if (getenv("TB_DEBUG")) for (int w = 0; w < 2; w++) {
+    air_t *a = &B[w].a; rx_t *q = &a->ch.rx;
+    fprintf(stderr, "board %d: sent %u answers sent %u, heard %d lost %d, no table %d, weak %d, answers read %u missed %u\n", w, a->sent_msgs, a->sent_answers, q->heard_listen, q->heard_lost, q->notable, q->weak, a->answers_read, a->answers_missed);
   }
   int twice = 0, missing = 0;
   for (int i = 0; i < id; i++) { twice += B[1].acted[i] > 1; missing += B[1].acted[i] == 0; }
@@ -316,6 +345,7 @@ static int powercut(void) {
 
 int main(int argc, char **argv) {
   if (argc < 2) { fprintf(stderr, "usage: twoboards messages <n> <dB> | attacks | powercut\n"); return 2; }
+  slow_mode = getenv("TB_SLOW") != 0;
   if (argc > 4) rng ^= strtoull(argv[4], 0, 10) * 0x9E3779B97F4A7C15ull;
   if (!strcmp(argv[1], "messages")) return messages(argc > 2 ? atoi(argv[2]) : 20, argc > 3 ? atof(argv[3]) : 5);
   if (!strcmp(argv[1], "attacks")) return attacks();

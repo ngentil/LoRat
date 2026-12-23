@@ -26,7 +26,8 @@ test: all ratcomms_tests
 	./test_json
 	./test_vectors
 	./console_test
-	./twoboards messages 10 5
+	./twoboards messages 10 6
+	TB_SLOW=1 ./twoboards messages 2 3
 	./twoboards powercut
 	./twoboards attacks
 clean:

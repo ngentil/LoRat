@@ -495,6 +495,9 @@ extern void txcal_work_mode(void);
 extern void start_tx_tone_step(int a, int i, int g, int b, int q, int h);
 extern int txtone_linear_pwr(void);
 extern uint8_t phy_param[];
+extern void rom_force_txon(int on);
+extern void rom_set_txclk_en(int on);
+extern void rom_en_pwdet(void);
 extern void ram_set_txcap_reg(const uint8_t *table, unsigned channel);
 
 #define LORAT_STEP_MHZ 457763  /* one PLL low-byte step, in thousandths of a hertz: 30 MHz / 65536 */
@@ -528,6 +531,33 @@ static unsigned nearest_channel(uint32_t hz)
 {
     int ch = ((int)(hz / 1000u) - 2407000 + 2500) / 5000;
     return ch < 1 ? 1 : ch > 13 ? 13 : (unsigned)ch;
+}
+
+/* The other way to get a tone out: not the calibration mode, but the transmitter as it is for a real packet, forced on. The gains
+ * then come from the chip's own table for packets, which the start-up calibration filled in for full power: 0 is Wi-Fi's strongest,
+ * and Bluetooth has 16 of its own after Wi-Fi's 16. The same steps as Espressif's force_txon_mode() and bt_tx_tone(). */
+#define TX_GAIN_FORCE_REG 0x60006000u   /* bit 1 force, 10..17 which gain, 18..25 where the table starts */
+#define TX_FORCE_REG 0x60006110u        /* 8..11 transmitter on, 12..13 as Bluetooth, 16..17 its clock */
+static uint32_t packet_saved[2];
+static void packet_tx(int bluetooth, unsigned entry)
+{
+    uint32_t g = REG(TX_GAIN_FORCE_REG);
+    packet_saved[0] = g;
+    packet_saved[1] = REG(TX_FORCE_REG);
+    REG(TX_FORCE_REG) = (packet_saved[1] & ~0x3000u) | (bluetooth ? 0x3000u : 0);
+    entry = (((g >> 18) & 0xFFu) + entry + (bluetooth ? 16u : 0u)) & 0xFFu;
+    REG(TX_GAIN_FORCE_REG) = (g & ~0x0003FC00u) | (entry << 10) | 2u;
+    rom_set_txclk_en(1);
+    rom_force_txon(1);
+    rom_en_pwdet();
+    delay_us(3);
+}
+static void packet_tx_off(void)
+{
+    rom_force_txon(0);
+    rom_set_txclk_en(0);
+    REG(TX_GAIN_FORCE_REG) = (REG(TX_GAIN_FORCE_REG) & ~0x0003FC02u) | (packet_saved[0] & 0x0003FC02u);
+    REG(TX_FORCE_REG) = packet_saved[1];
 }
 
 /* The transmit power detector. The library waits for its converter with no time limit, so try one conversion first: a hang
@@ -582,18 +612,23 @@ static int lorat_att(int dbm)
     return att < 0 ? 0 : att > 127 ? 127 : att;
 }
 
-int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, int boost, uint32_t start_cycle, uint32_t *ended_cycle)
+int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, int boost, int hold, uint32_t start_cycle, uint32_t *ended_cycle)
 {
+    const int packet = boost > 10;
+    const uint32_t pip = LORAT_PIP_CYCLES * (uint32_t)hold;
     if (!lt.ready || nsym <= 0 || dbm < LORAT_MIN_DBM || dbm > LORAT_MAX_DBM || receiver.status != ESP_RADIO_OK ||
         boost < 0 || boost > LORAT_BOOST_MAX)
         return -1;
     bool known = gain_table_known();
-    if (boost && !known)
+    if (boost && !packet && !known)
         return -3;
-    int amp = boost > 5 ? 5 : boost;
+    int amp = packet ? 0 : boost > 5 ? 5 : boost;
     uint32_t t = cpu_cycles();
     bool ok = release_receiver() && tune_pll(lt.fc_hz);
-    if (ok) {
+    if (ok && packet) {
+        if (known)
+            ram_set_txcap_reg(phy_param + PHY_TX_CAP, nearest_channel(lt.fc_hz));
+    } else if (ok) {
         uint8_t entry = phy_param[PHY_TONE_ENTRY];
         if (amp)
             phy_param[PHY_TONE_ENTRY] = (uint8_t)(5 - amp);
@@ -618,20 +653,24 @@ int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, int boost, uint32_
             start_cycle = cpu_cycles();
         }
         while ((int32_t)(cpu_cycles() - start_cycle) < 0) {}
-        int att = lorat_att(dbm) - (boost - amp) * 8;     /* quarter dB: 0 is as hard as the library ever drives it */
+        int att = lorat_att(dbm) - (packet ? (boost > 11 ? 40 : 0) : (boost - amp) * 8);     /* quarter dB: 0 is as hard as the library ever drives it */
+        if (packet)
+            packet_tx(boost > 12, boost == 14 ? 15 : 0);
         start_tx_tone_step(1, 0, att < 0 ? 0 : att, 0, 0, 0);
         /* each pip's start is worked out from the beginning, so rounding never adds up */
         for (int s = 0; s < nsym; s++)
             for (int k = 0; k < 64; k++) {
-                uint32_t at = start_cycle + (uint32_t)(s * 64 + k) * LORAT_PIP_CYCLES;
+                uint32_t at = start_cycle + (uint32_t)(s * 64 + k) * pip;
                 while ((int32_t)(cpu_cycles() - at) < 0) {}
                 analog_write(I2C_SDM, 5, (uint8_t)(64 + (spots[lt.steady ? 0 : s][k] & 127)));
             }
-        uint32_t end = start_cycle + (uint32_t)nsym * 64u * LORAT_PIP_CYCLES;
+        uint32_t end = start_cycle + (uint32_t)nsym * 64u * pip;
         while ((int32_t)(cpu_cycles() - end) < 0) {}
         if (lt.sensor)
             *lt.sensor = read_power_sensor();
         start_tx_tone_step(0, 0, 0, 0, 0, 0);
+        if (packet)
+            packet_tx_off();
         analog_write(I2C_SDM, 5, 128);
         *ended_cycle = end;
     }
@@ -661,7 +700,7 @@ int lorat_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor)
     uint32_t end;
     lt.sensor = sensor;
     lt.steady = 1;
-    int r = lorat_send(one, left, dbm, boost, cpu_cycles() + 2400000u, &end);   /* whole symbols of one spot */
+    int r = lorat_send(one, left, dbm, boost, 1, cpu_cycles() + 2400000u, &end);   /* whole symbols of one spot */
     lt.sensor = 0;
     lt.steady = 0;
     return r;

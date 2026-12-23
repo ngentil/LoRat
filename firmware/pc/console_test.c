@@ -104,12 +104,18 @@ int main(void) {
   CHECK(has("\"ok\":true") && has("\"boost\":1"));
   lorat_init(0);
   CHECK(lorat_tx_boost() == 1);
-  cmd("{\"cmd\":\"set\",\"lorat\":{\"boost\":11}}");
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"boost\":15}}");
   CHECK(has("\"ok\":false"));
   cmd("{\"cmd\":\"set\",\"lorat\":{\"boost\":0}}");
   CHECK(has("\"ok\":true") && lorat_tx_boost() == 0);
   cmd("{\"cmd\":\"lorat\",\"do\":\"strongest\"}");
   CHECK(has("\"ok\":false"));      // no radio on a pretend board
+  // slow mode, kept through a power cut
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"slow\":true}}");
+  CHECK(has("\"ok\":true") && has("\"slow\":true"));
+  lorat_init(0);
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"slow\":false}}");
+  CHECK(has("\"slow\":false"));
   // how hard it listens
   cmd("{\"cmd\":\"set\",\"lorat\":{\"gain\":20}}");
   CHECK(has("\"ok\":false"));

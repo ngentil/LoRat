@@ -49,7 +49,10 @@ final class LoRatText {
     }
 
     /** "20 dBm + boost 3". */
-    static String power(int dbm, int boost) { return dbm + " dBm" + (boost > 0 ? " + boost " + boost : ""); }
+    static String power(int dbm, int boost) {
+        String[] own = {"Wi-Fi's own power", "Wi-Fi's own power, flat out", "Bluetooth's own power, first setting", "Bluetooth's own power, last setting"};
+        return boost > 10 && boost < 15 ? own[boost - 11] : dbm + " dBm" + (boost > 0 ? " + boost " + boost : "");
+    }
 
     /** What the search for the strongest setting found: the answer first, then every step's reading. */
     static String strongest(org.json.JSONObject r) {

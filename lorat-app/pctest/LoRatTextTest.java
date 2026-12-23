@@ -51,7 +51,7 @@ public class LoRatTextTest {
         assert LoRatText.powerUp(4, 6).contains("4 to 6 dBm");
         assert LoRatText.power(4, 0).equals("4 dBm") && LoRatText.power(20, 3).equals("20 dBm + boost 3");
         org.json.JSONArray steps = new org.json.JSONArray();
-        for (int n21 = 0; n21 < 21; n21++) steps.put(n21 < 11 ? 100 : 400);
+        for (int n21 = 0; n21 < 25; n21++) steps.put(n21 < 11 ? 100 : 400);
         String found = LoRatText.strongest(new org.json.JSONObject().put("sensor", steps).put("best_dbm", 20).put("best_boost", 1));
         assert found.startsWith("Strongest worth using: 20 dBm + boost 1\nThe sensor reads 4.0 times") && found.contains("20 dBm + boost 10: 400") : found;
         assert LoRatText.strongest(new org.json.JSONObject().put("sensor", new org.json.JSONArray().put(-1))).startsWith("The power sensor didn't") : "no reading";

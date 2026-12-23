@@ -53,12 +53,14 @@ That doesn't explain the whole gap. The rest is either its set-up or its estimat
 **Listening matters as much as sending.** The first LoRat firmware listened at gain 24, left over from esp32-sdr-trx's bench settings. Its own receiver runs at 60, which has about ten times (20 dB) more noise on its samples, so the radio's noise is what limits it and not the converter. LoRat now uses 60, and it can be set from 35 to 76.
 That project also found its receiver 16 to 20 dB less sensitive than a PlutoSDR at a gain of about 70, so there may be more to find here.
 
-**Other ways in, if the tone stays weak.** None of these are built.
+**Other ways in, now built.** None of them has been tried on a board.
 
-1. **Go slower.** Pips four times longer put four times the energy into each spot: about 6 dB on paper. It needs no help from the chip, but messages take four times as long.
-2. **Steer a real packet.** Start a Bluetooth LE packet full of the same bit, which goes out as a steady tone through the normal calibrated power path, and step the PLL while it plays. This could give the full rated power. Nobody has shown it.
-3. **Espressif's Bluetooth tone.** Its test forces the transmitter on without the calibration mode, so it takes its gain a different way. Worth comparing.
-4. **The I/Q engine.** It plays any waveform from memory. esp32-sdr-trx has it working, at about the same strength as the tone.
+1. **Slow mode.** Every pip is held four times as long. The receiver adds up the four spectra, so it needs about 4 dB less signal on two pretend boards. A command and its answer take about 2 seconds.
+2. **The radio's own packet power.** The tone can also be made with the transmitter forced on as it is for a real Wi-Fi or Bluetooth packet, with the gains the start-up calibration worked out for full power. Espressif's library does the same in two of its tests. "Find the strongest setting" tries four of these.
+
+**Not built:** steering the PLL while a real Bluetooth packet plays. Packets come from Espressif's closed Bluetooth software, which needs the whole chip and won't run beside LoRat's receiver. The transmitter settings are the same ones as in 2. The I/Q engine is still there too, at about the same strength as the tone.
+
+**Listening had two faults that would have stopped it working at all.** The board stops listening every 50 ms to look after everything else, and it used to throw away what it had heard so far. A listen-up takes 140 ms, so it never heard one. It also lost its place while waiting for an answer. The pretend boards listened without breaks, so every test passed. They now take the same breaks as a real board.
 
 **So measure power first, before building anything else:** [test 1](experiments/01-tone-power.md) says how. Things to try, in this order:
 

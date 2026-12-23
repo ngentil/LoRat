@@ -31,7 +31,9 @@ void pattern(const hmac_t *k, const sha_t *prefix, const char *rest, size_t n, u
 // The tables live in the extra memory on a board. tab: SLOTS of PIPS x FIRST (640 KB each). next: PIPS x NEXT (32 KB).
 // lost: PIPS x LOSTN (160 KB). Row p of a table holds every pattern's p-th spot.
 // Big memory the receiver is given: PSRAM on a board. sum: one score per first-byte pattern while a message is read.
-typedef struct { uint8_t *tab[SLOTS], *next, *lost; uint16_t *sum; } rx_mem_t;
+// looks: the last four pips' spectra, for slow mode (LOOKSIZE values; 0 if it's never used).
+#define LOOKSIZE (4 * 2 * BINS)
+typedef struct { uint8_t *tab[SLOTS], *next, *lost; uint16_t *sum, *looks; } rx_mem_t;
 
 typedef struct {
   hmac_t key;                         // the key messages, answers and listen-ups are made with now (a session key, often)
@@ -43,6 +45,8 @@ typedef struct {
   int peak[4];                        // the biggest sample in each quarter of it
   int at;                             // where the next sample goes
   int tick;                           // quarter pips since the start
+  int slow;                           // slow mode: every pip is held four times as long, and so is everything counted in ticks
+  int sub;                            // slow mode: quarters of a normal pip taken towards the next tick
   int16_t usual[2][BINS];             // how loud each bin usually is, x16. [0]: on the spots, [1]: half way between
   uint8_t loud[2][BINS];              // how loud it is now, against that
   uint16_t points[SPOTS];             // score for each spot this pip
@@ -70,6 +74,9 @@ void rx_rekey(rx_t *r, const uint8_t *key, size_t n);           // a new key: li
 void rx_lost_key(rx_t *r, const uint8_t *key, size_t n);        // the pair's key, for "lost" (rx_init sets both to the same)
 void rx_set_slot(rx_t *r, uint32_t slot);                       // the clock moved on: listen-ups for the new slots
 void rx_first(rx_t *r, int t, uint32_t slot, int from, int to); // work out table t for this slot, groups from..to of 20
+void rx_some(rx_t *r, int t, uint32_t slot, int from, int to);  // the same, but patterns from..to of FIRST
+void rx_set_slow(rx_t *r, int slow);                            // slow mode on or off: needs mem.looks. Starts listening again
+void rx_skip(rx_t *r, int n);                                   // n ticks weren't heard: keep the count, and what's been heard so far
 void rx_lost(rx_t *r);                                          // the table for the first byte after "lost", once a key
 void rx_next(rx_t *r);
 // Read an answer at a known time: tick is where its first symbol starts, in quarter pips, and shift is the shift found when

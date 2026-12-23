@@ -44,6 +44,7 @@ struct Cfg {
   uint32_t khz;                  // spot 64, asked for (the radio picks the nearest that fits)
   int dbm;                       // by the maker's scale
   int boost;                     // steps past the maker's setting for its tone (0 to 10), for messages too
+  bool slow;                     // slow mode: every pip four times as long, for range. Both boards must agree
   int gain;                      // how hard the radio listens, 35 to 76. 0 = the usual 60
   bool sw;                       // Let LoRat switch outputs
   uint32_t dummyS;               // dummy messages: average gap in seconds, 0 = off
@@ -255,6 +256,7 @@ static const char *configFrom(const jdoc_t *d, int o, Cfg &c, bool wipeLists) {
     if ((t = json_get(d, lo, "dummy_s")) >= 0) c.dummyS = (uint32_t)json_int(d, t, 0);
     if ((t = json_get(d, lo, "dbm")) >= 0) c.dbm = (int)json_int(d, t, 0);
     if ((t = json_get(d, lo, "boost")) >= 0) c.boost = (int)json_int(d, t, 0);
+    if ((t = json_get(d, lo, "slow")) >= 0) c.slow = json_bool(d, t, 0);
     if ((t = json_get(d, lo, "gain")) >= 0) c.gain = (int)json_int(d, t, 0);
     if ((t = json_get(d, lo, "xtal")) >= 0)   // kept by the board itself
       for (int i = 0; i < d->t[t].size && i < PROTO_PEERS; i++) {
@@ -268,7 +270,7 @@ static const char *configFrom(const jdoc_t *d, int o, Cfg &c, bool wipeLists) {
   if (c.khz && (c.khz < 2402000 || c.khz > 2449000 || (c.khz > 2439000 && c.khz < 2441000)))
     return "LoRat stays inside 2402 to 2449 MHz, and 1 MHz away from 2440 MHz";
   if (c.dbm < 0 || c.dbm > 20) return "power is 0 to 20 dBm by the maker's scale";
-  if (c.boost < 0 || c.boost > 10) return "boost is 0 to 10";
+  if (c.boost < 0 || c.boost > 14) return "boost is 0 to 14";
   if (c.gain && (c.gain < 35 || c.gain > 76)) return "listening gain is 35 to 76";
   if (c.dummyS && (c.dummyS < 5 || c.dummyS > 86400)) return "dummy messages: every 5 seconds to every 24 hours";
   return nullptr;
@@ -343,6 +345,7 @@ static void configTo(jw_t *w, const Cfg &c, bool withKey) {
   jw_int(w, "dbm", c.dbm);
   if (c.boost) jw_int(w, "boost", c.boost);
   if (c.gain) jw_int(w, "gain", c.gain);
+  if (c.slow) jw_bool(w, "slow", 1);
   jw_bool(w, "switch", c.sw);
   jw_uint(w, "dummy_s", c.dummyS);
   if (withKey) {
@@ -408,6 +411,7 @@ static void applyConfig() {
   linkUp = cfg.hasGroup && cfg.nPeers > 0;
   if (hw_psram_ok() && MEM.next) {
     air_init(&A, &P, &MEM);
+    air_set_slow(&A, cfg.slow);
     radioUp = hw_radio_ok() != 0;
   } else radioUp = false;
   uint32_t want = cfg.khz ? cfg.khz * 1000u : 2425000000u;
@@ -492,6 +496,7 @@ static const char *startTool(const char *what, int peer, const uint8_t *m, int l
   if (tooHot) return "The chip is too hot to send. Let it cool down";
   if (peer < 0) return "That board isn't one of this board's partners";
   if (P.busy) return "A message is still going out. Try again in a moment";
+  if (len > P.maxlen) return "Too long for slow mode: up to 23 letters";
   if (!proto_send(&P, peer, m, len, hw_ms())) return "A message is still going out. Try again in a moment";
   tool.what = what; tool.peer = peer; tool.startedMs = hw_ms(); tool.waiting = true; tool.have = false;
   return nullptr;
@@ -582,7 +587,7 @@ static void linkJson(jw_t *w, uint32_t now) {
   char h[9];
   jw_key_obj(w, "lorat");
   jw_bool(w, "radio", radioUp); jw_bool(w, "psram", hw_psram_ok()); jw_bool(w, "set_up", linkUp);
-  jw_uint(w, "khz", fcHz / 1000); jw_int(w, "dbm", cfg.dbm); jw_int(w, "boost", cfg.boost); jw_int(w, "gain", cfg.gain ? cfg.gain : 60); jw_bool(w, "switch", cfg.sw);
+  jw_uint(w, "khz", fcHz / 1000); jw_int(w, "dbm", cfg.dbm); jw_int(w, "boost", cfg.boost); jw_int(w, "gain", cfg.gain ? cfg.gain : 60); jw_bool(w, "slow", cfg.slow); jw_bool(w, "switch", cfg.sw);
   jw_uint(w, "dummy_s", cfg.dummyS); jw_bool(w, "clock", P.has_clock); jw_uint(w, "slot", proto_slot(&P, now));
   jw_bool(w, "too_hot", tooHot); jw_int(w, "temp_x10", lastTemp);
   jw_uint(w, "would_have_switched", wouldCount);
@@ -685,10 +690,10 @@ static void handleLine(const char *line, int n) {
     int bo = json_get(&d, t, "boost");
     if (bo >= 0 && json_int(&d, bo, 0) > cfg.boost + 1 && json_int(&d, bo, 0) > triedBoost) return replyError("Go up one boost step at a time");
     if (json_get(&d, t, "peers") >= 0) return replyError("Partners are set with the group's setup");
-    uint32_t oldKhz = cfg.khz; int oldGain = cfg.gain;
+    uint32_t oldKhz = cfg.khz; int oldGain = cfg.gain; bool oldSlow = cfg.slow;
     const char *err = configFrom(&d, 0, cfg, false);
     if (err) { loadSaved(); return replyError(err); }
-    bool channel = oldKhz != cfg.khz;
+    bool channel = oldKhz != cfg.khz || oldSlow != cfg.slow;
     if (!saveConfig()) return replyError("couldn't save the settings");
     if (channel) applyConfig();
     else if (oldGain != cfg.gain && radioUp) hw_set_gain(cfg.gain ? cfg.gain : 60);
@@ -824,7 +829,8 @@ static void handleLine(const char *line, int n) {
         memset(&r, 0, sizeof r);
         r.on = true; r.peer = peer;
         r.every = (uint32_t)json_int(&d, json_get(&d, 0, "every_ms"), what[0] == 'r' ? 1500 : 30000);
-        if (r.every < 1000) r.every = 1000;      // a message and its answer take nearly half a second
+        uint32_t least = cfg.slow ? 4000 : 1000;  // a message and its answer take nearly half a second, or two in slow mode
+        if (r.every < least) r.every = least;
         uint32_t forMs = (uint32_t)json_int(&d, json_get(&d, 0, "minutes"), 10) * 60000u;
         if (what[0] == 'r' && forMs > TEST_RUN_MS) forMs = TEST_RUN_MS;   // a test run stops by itself after 10 minutes
         r.until = now + forMs; r.nextAt = now;
@@ -840,7 +846,7 @@ static void handleLine(const char *line, int n) {
       if (tooHot) return replyError("The chip is too hot to send. Let it cool down");
       // boost turns the amplifier up past the maker's setting for its tone, a step at a time
       int boost = (int)json_int(&d, json_get(&d, 0, "boost"), 0);
-      if (boost < 0 || boost > 10) return replyError("boost is 0 to 10");
+      if (boost < 0 || boost > 14) return replyError("boost is 0 to 14");
       if (boost > triedBoost + 1 && boost > cfg.boost + 1) return replyError("Go up one boost step at a time");
       int32_t sensor = -1;
       int r = hw_tone(spot, cfg.dbm, (uint32_t)ms, boost, &sensor);
@@ -853,12 +859,12 @@ static void handleLine(const char *line, int n) {
       // Every power step in turn, weakest first, 0.14 s each, with the chip's own power reading for each one
       if (!radioUp) return replyError("The radio didn't start");
       if (tooHot) return replyError("The chip is too hot to send. Let it cool down");
-      int32_t got[21]; int n = 0, top = -1;
-      for (; n < 21; n++) {
+      int32_t got[25]; int n = 0, top = -1;
+      for (; n < 25; n++) {
         int db = n <= 10 ? n * 2 : 20, bo = n <= 10 ? 0 : n - 10;
         int32_t v = -1;
         int r = hw_tone(64, db, 140, bo, &v);
-        if (r == -3) break;                  // a different radio library: no boost, so stop at the maker's own top setting
+        if (r == -3) { got[n] = -1; continue; }   // a different radio library: these steps aren't known for it
         if (r < 0) return replyError("The radio couldn't send");
         got[n] = v;
         if (db > triedDbm) triedDbm = db;

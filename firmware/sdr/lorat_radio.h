@@ -11,17 +11,20 @@
 #define LORAT_MIN_DBM 0                 /* by the maker's scale: start here */
 #define LORAT_MAX_DBM 20                /* and never above */
 #define LORAT_TONE_MS 2000u             /* a test tone stops by itself */
-#define LORAT_BOOST_MAX 10              /* steps past the maker's own setting for its tone: see lorat_tone() */
+#define LORAT_BOOST_MAX 14              /* steps past the maker's own setting for its tone: see lorat_tone() */
 
 /* Works out spot 64's frequency near want_hz, so that its PLL low byte is 128 and spots 0 to 127 are 64 to 191. 0 if
  * any spot would be outside the band or within 1 MHz of 2440 MHz. */
 int lorat_plan(uint32_t want_hz, uint32_t *fc_hz);
 uint32_t lorat_rx_lo(void);
-/* Sends nsym symbols of 64 pips, the first pip starting at start_cycle (CPU cycles). Stops the receiver and sets it up
+/* hold: 1, or 4 in slow mode, where every pip is held four times as long.
+ * Sends nsym symbols of 64 pips, the first pip starting at start_cycle (CPU cycles). Stops the receiver and sets it up
  * again. Returns 0, 1 if it started late, or negative if the radio failed. */
-int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, int boost, uint32_t start_cycle, uint32_t *ended_cycle);
+int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, int boost, int hold, uint32_t start_cycle, uint32_t *ended_cycle);
 /* boost 0 is the maker's own setting for its tone. By the maker's table 1 to 5 add about 5.75, 7.75, 9.75, 11.75 and
  * 13.75 dB (the amplifier, then the baseband gain before it), and 6 to 10 also drive it 2 dB harder each, to 23.75 dB.
+ * 11 to 14 leave the test mode alone and force the real transmitter on instead, with the gains it uses for its own packets: 11 and 12
+ * Wi-Fi's strongest, driven normally and flat out, 13 and 14 the first and last of Bluetooth's, flat out.
  * It will stop getting stronger before that, once the amplifier is flat out. *sensor gets the chip's own transmit power detector, read at the end of the tone: a sum of 64 readings, only
  * good for comparing one tone with another. -1 if it couldn't be read. Returns -3 if the library's table isn't the one
  * this was worked out from: it then sends nothing. */

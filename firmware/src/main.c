@@ -20,8 +20,7 @@
 #include "hal/cpu_utility_ll.h"
 
 #define CYCLES_PER_RAW 960u                  // 240 MHz / 250 kHz
-#define STOP_EVERY_RAW (RAW_HZ / 20)         // the radio's run stops every 50 ms for the rest of the board
-#define TABLE_GAP_RAW (RAW_HZ / 10)          // a group of first-byte patterns at most every 100 ms
+#define SERIAL_RAW (RAW_HZ / 100)           // the app's bytes wait this long, so a line of them doesn't mean a break for each
 
 static bool radio_ok, psram_ok, sha_hw;
 static uint32_t run_fails, runs, late_sends;
@@ -75,15 +74,17 @@ int hw_selftest(char *why, int cap, void *scratch, int scratch_len) {
 }
 
 // ---- the main loop --------------------------------------------------------------------------------------------------
-static uint64_t next_stop_raw, next_table_raw;
+static uint64_t run_started_raw;
 static uint32_t prep_guess_raw = RAW_HZ / 30;    // until it's measured: 33 ms to get the transmitter ready
 
 // Core 0, inside the radio's run (stream_poll): when to stop it for the rest of the board.
 void feed_check(void) {
   air_t *a = feed_air;
   uint64_t now = hw_raw();
-  if (serial_rx_pending() || (REG(0x6000001Cu) & 0x3FF)) feed_want_stop = 1;   // a byte from the app, on USB or UART0
-  if ((int64_t)(now - next_stop_raw) >= 0 && (!a || (!a->ch.rx.reading && !a->expecting))) feed_want_stop = 1;
+  uint64_t ran = now - run_started_raw;
+  int busy = a && (a->ch.rx.reading || a->expecting);
+  if (!busy && ran >= SERIAL_RAW && (serial_rx_pending() || (REG(0x6000001Cu) & 0x3FF))) feed_want_stop = 1;   // from the app, on USB or UART0
+  if (a ? air_break_ok(a, ran) : ran >= RUN_RAW) feed_want_stop = 1;
   if (a && a->tx_due && (int64_t)(now + prep_guess_raw + RAW_HZ / 200 - a->tx_at) >= 0) feed_want_stop = 1;
 }
 
@@ -94,7 +95,7 @@ static void send_due(air_t *a) {
   uint64_t start_raw = (int64_t)(a->tx_at - now) > 0 ? a->tx_at : now + prep_guess_raw;
   uint32_t start_cycle = c_now + (uint32_t)(start_raw - now) * CYCLES_PER_RAW;
   uint32_t end_cycle = 0;
-  int r = lorat_send((const uint8_t (*)[64])a->out.spots, a->out.nsym, lorat_tx_dbm(), lorat_tx_boost(), start_cycle, &end_cycle);
+  int r = lorat_send((const uint8_t (*)[64])a->out.spots, a->out.nsym, lorat_tx_dbm(), lorat_tx_boost(), a->slow ? SLOW : 1, start_cycle, &end_cycle);
   if (r == 1) late_sends++;
   uint32_t prep_us, back_us, prep_max, back_max;
   lorat_turnround(&prep_us, &back_us, &prep_max, &back_max);
@@ -128,28 +129,27 @@ void app_main(void) {
 #endif
   uint32_t eff;
   if (radio_ok) radio_ok = radio_set(ESP_SET_RATE, ESP_RATE_16M, &eff) == CTL_OK && radio_set(ESP_SET_WIDTH, 20, &eff) == CTL_OK;
-  rx_mem_t mem = {{0}, 0, 0, 0};
+  rx_mem_t mem = {{0}, 0, 0, 0, 0};
   if (psram_ok) {
     // PSRAM: three first-byte tables, the next-byte and "lost" tables, the scores, and the ROM's data during a run
     for (int t = 0; t < SLOTS; t++) mem.tab[t] = ps + (uint32_t)t * PIPS * FIRST;
     mem.next = ps + SLOTS * PIPS * FIRST;
     mem.lost = mem.next + PIPS * NEXT;
     mem.sum = (uint16_t *)(mem.lost + PIPS * LOSTN);
-    capture_rom_save = (uint32_t *)(mem.sum + FIRST);
+    mem.looks = mem.sum + FIRST;                    // slow mode's last four spectra
+    capture_rom_save = (uint32_t *)(mem.looks + LOOKSIZE);
   }
   // a line on the chip's first serial port, for the bench (the app talks over USB)
   static char why[96];
   int vec = selftest_vectors(why, sizeof why, (void *)CAPTURE_BANK_BASE, 0x10000);   // bank 0: free until the first run
   esp_rom_printf("LoRat %s: psram %d, sha unit %d, radio %d, vectors %s\n", LORAT_VERSION, psram_ok, sha_hw, radio_ok, vec ? "pass" : why);
   lorat_init(psram_ok ? &mem : 0);
-  next_stop_raw = hw_raw();
   for (;;) {
     air_t *a = lorat_air();
     // the radio's run: samples go to the receiver until something else needs core 0
     if (a && radio_ok) {
       feed_air = a;
       feed_want_stop = 0;
-      next_stop_raw = hw_raw() + STOP_EVERY_RAW;
       run_started_raw = hw_raw();
       runs++;
       if (capture_run(0) != 0) run_fails++;
@@ -165,7 +165,7 @@ void app_main(void) {
     if (!a) continue;
     uint64_t now = hw_raw();
     int budget = 0;
-    if (!a->ch.rx.reading && !a->expecting && !a->tx_due && (int64_t)(now - next_table_raw) >= 0) { budget = 1; next_table_raw = now + TABLE_GAP_RAW; }
+    if (!a->ch.rx.reading && !a->expecting && !a->tx_due) budget = air_no_table(a) ? FIRST_PATTERNS : BREAK_PATTERNS;
     if (air_poll(a, now, budget) || a->tx_due) send_due(a);
     // the time the radio wasn't listening is added at the start of the next run (feed_begin)
   }
