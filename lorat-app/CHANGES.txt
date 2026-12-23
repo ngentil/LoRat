@@ -2,6 +2,9 @@
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
 # Nothing here has been tried on a board yet. Only the owner marks something as tested.
 
+Fixed, we think: boards crashed on the first instruction they read from flash. LoRat now sets up the chip's code cache first, as Espressif's own start-up does. Not tried on a board
+The board checks it can read its own code before running it, and puts the result in the log as "LoRat flash check"
+
 If the board crashes or hangs while starting, it now restarts without the part that failed, so the app can still connect. It says where it stopped, and the app shows that and puts it in the log. Restart in the app, or unplugging the board, tries everything again
 The code that starts the board's PSRAM now runs from fast memory, as its maker asks. That may be what stopped boards starting. Not tried on a board
 The log now has everything a board says as it starts

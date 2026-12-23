@@ -44,7 +44,7 @@ SECTIONS {
         *log_timestamp.o(.literal .literal.* .text .text.*)
     } > irom
 
-    .vectors : ALIGN(1024) { KEEP(*(.vectors)) } > vectors
+    .vectors : ALIGN(1024) { KEEP(*(.vectors)) *(.early_text .early_text.*) } > vectors
 
     /* The PSRAM's start-up code (core 0 runs it once) sits in the spare room here. It must not run from flash: it works the bus the
      * flash is on. ESP-IDF marks it "noflash" for the same reason. */

@@ -42,7 +42,8 @@ core0_start:
     s32i a4, a2, 0
     addi a2, a2, 4
     j 1b
-2:  call8 app_main
+2:  call8 flash_code_ready    /* LoRat: app_main is in flash. This makes sure flash can be run from */
+    call8 app_main
     j fatal_error
     .size core0_start, . - core0_start
 
