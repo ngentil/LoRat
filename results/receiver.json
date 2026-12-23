@@ -3,9 +3,9 @@
  "messages": {
   "command (1 byte), 3 dB": {
    "sent": 200,
-   "right": 137,
+   "right": 138,
    "wrong": 0,
-   "listen_up": 196
+   "listen_up": 195
   },
   "command (1 byte), 3.5 dB": {
    "sent": 200,
@@ -21,7 +21,7 @@
   },
   "command (1 byte), 4.5 dB": {
    "sent": 200,
-   "right": 198,
+   "right": 197,
    "wrong": 0,
    "listen_up": 200
   },
@@ -45,13 +45,13 @@
   },
   "6 bytes, 3.5 dB": {
    "sent": 200,
-   "right": 161,
+   "right": 160,
    "wrong": 0,
    "listen_up": 200
   },
   "6 bytes, 4 dB": {
    "sent": 200,
-   "right": 187,
+   "right": 186,
    "wrong": 0,
    "listen_up": 200
   },
@@ -75,10 +75,10 @@
   }
  },
  "listen_ups_heard_of_400": {
-  "1.5 dB": 226,
-  "2 dB": 316,
-  "2.5 dB": 369,
-  "3 dB": 389,
+  "1.5 dB": 223,
+  "2 dB": 313,
+  "2.5 dB": 367,
+  "3 dB": 388,
   "3.5 dB": 399,
   "4 dB": 400
  },

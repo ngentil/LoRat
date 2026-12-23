@@ -48,7 +48,7 @@ void chain_gap(chain_t *c, uint64_t raw) {
   c->nin = c->have = 0;
   memset(c->hist, 0, sizeof c->hist);
   c->phase = (uint32_t)c->raw;            // the mixer keeps to the raw timeline
-  if (!c->rx.reading) { memset(c->rx.acc, 0, sizeof c->rx.acc); c->rx.best = c->rx.wait = 0; }   // half-heard listen-ups are gone
+  rx_deaf(&c->rx);                        // half-heard listen-ups are gone
 }
 void chain_restart_at(chain_t *c, uint64_t raw) { c->restart_at = raw > c->raw ? raw : c->raw + 1; }
 uint64_t chain_time_of(const chain_t *c, int tick) {
@@ -86,13 +86,13 @@ void air_init(air_t *a, proto_t *p, const rx_mem_t *mem) {
   air_rekey(a, p->npeer ? 0 : -1);
 }
 // The pair's lost table uses the pair key, which only changes with a new pairing; the slot tables use whatever key the pair
-// uses now. One table piece (a group of 512 patterns) at a time.
-static int table_work(air_t *a, uint32_t slot) {
+// uses now. n patterns at a time: a few between samples, so the radio isn't kept waiting.
+static int table_work(air_t *a, uint32_t slot, int n) {
   rx_t *r = &a->ch.rx;
   if (a->listen < 0) return 0;
   if (a->lost_todo) { rx_lost(r); a->lost_todo = 0; return 1; }   // "lost" is made with the pair's own key: needs no clock
   if (!slot) return 0;
-  if (a->tables_next < 0 || a->tables_next >= 20) {
+  if (a->tables_next < 0 || a->tables_next >= FIRST) {
     // which slot is missing, in the order it'll be needed: this one, the next, the last
     static const int order[3] = {0, 1, -1};
     for (int k = 0; k < 3; k++) {
@@ -109,10 +109,20 @@ static int table_work(air_t *a, uint32_t slot) {
       a->table_t = free_t; a->table_slot = want; a->tables_next = 0;
       break;
     }
-    if (a->tables_next < 0 || a->tables_next >= 20) return 0;
+    if (a->tables_next < 0 || a->tables_next >= FIRST) return 0;
   }
-  rx_first(r, a->table_t, a->table_slot, a->tables_next, a->tables_next + 1);
-  if (++a->tables_next >= 20) a->tables_next = -1;
+  int to = a->tables_next + n;
+  if (to > FIRST) to = FIRST;
+  rx_first(r, a->table_t, a->table_slot, a->tables_next, to);
+  a->tables_next = to >= FIRST ? -1 : to;
+  return 1;
+}
+int air_no_table(const air_t *a) {
+  const rx_t *r = &a->ch.rx;
+  if (a->listen < 0) return 0;
+  if (a->lost_todo) return 1;
+  if (!a->last_slot) return 0;
+  for (int t = 0; t < SLOTS; t++) if (r->tabslot[t] == a->last_slot) return 0;
   return 1;
 }
 
@@ -132,6 +142,7 @@ static int dbm_of(const rx_t *r) {
 static void quarter(void *ctx) {
   air_t *a = ctx;
   rx_t *r = &a->ch.rx;
+  if (!r->reading && !r->done && !a->tx_due && !a->lost_todo && (r->tick & 1)) table_work(a, a->last_slot, 1);   // a slot's table in 4.5 s
   if (r->done) {
     int n = r->done;
     r->done = 0;
@@ -182,7 +193,7 @@ int air_poll(air_t *a, uint64_t now_raw, int budget) {
   if (slot && slot != a->last_slot) { a->last_slot = slot; rx_set_slot(&a->ch.rx, slot); }
   if (!a->ch.rx.reading && !a->expecting && !a->tx_due && a->listen >= 0 && memcmp(a->keyed, proto_key(p, a->listen), 32))
     air_rekey(a, a->listen);                                    // a new session: listen with its key
-  while (budget-- > 0 && table_work(a, slot)) {}
+  while (budget-- > 0 && table_work(a, slot, 512)) {}
   if (a->tx_due) return (int64_t)(now_raw - a->tx_at) >= 0;
   if (a->expecting || a->ch.rx.reading) return 0;
   // A TX with several RXs listens to each in turn, the ones still without a session first.

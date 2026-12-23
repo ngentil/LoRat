@@ -17,7 +17,7 @@ def main():
     n = {k: int(v) for k, v in (l.split() for l in Path(sys.argv[1]).read_text().splitlines() if len(l.split()) == 2)}
     if n["differences_dropin"] or n["differences_tight"]:
         sys.exit("the unit gave different patterns")
-    old = json.loads((ROOT / "results/s3-speed.json").read_text())
+    old = json.loads((ROOT / "results/s3-speed-first.json").read_text())
     parts, was = old["share_of_both_cores"], old["instructions"]["pattern"] * CPI
     out = {"status": "estimate: instructions counted on an emulated ESP32-S3, the SHA unit's time from published figures", "counts": n,
            "cycles_a_pattern": {"now": round(was)}, "totals": {"now": old["totals"]}}

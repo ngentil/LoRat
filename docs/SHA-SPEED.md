@@ -2,7 +2,7 @@
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
 
-**Status: estimate, 23 December 2026.** Counted on an emulated S3. Not measured on a board.
+**Status: estimate, 23 December 2026.** Counted on an emulated S3. Not measured on a board. The receiver has been made faster since, so the loads here are the old ones: [the newest are here](S3-SPEED.md).
 
 Every pattern of tones takes four rounds of SHA-256. The S3 has a unit that does those in hardware, and [the first speed estimate](S3-SPEED.md) didn't use it.
 

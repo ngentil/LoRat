@@ -21,7 +21,7 @@
 
 #define CYCLES_PER_RAW 960u                  // 240 MHz / 250 kHz
 #define STOP_EVERY_RAW (RAW_HZ / 20)         // the radio's run stops every 50 ms for the rest of the board
-#define TABLE_GAP_RAW (RAW_HZ / 10)          // a group of first-byte patterns at most every 100 ms
+#define TABLE_GAP_RAW (RAW_HZ / 10)          // after power-up: 512 first-byte patterns at most every 100 ms
 
 static bool radio_ok, psram_ok, sha_hw;
 static uint32_t run_fails, runs, late_sends;
@@ -126,12 +126,12 @@ void app_main(void) {
   if (radio_ok) radio_ok = radio_set(ESP_SET_RATE, ESP_RATE_16M, &eff) == CTL_OK && radio_set(ESP_SET_WIDTH, 20, &eff) == CTL_OK;
   rx_mem_t mem = {{0}, 0, 0, 0};
   if (psram_ok) {
-    // PSRAM: three first-byte tables, the next-byte and "lost" tables, the scores, and the ROM's data during a run
+    // PSRAM: three first-byte tables, the next-byte and "lost" tables, the last pips of listening, and the ROM's data during a run
     for (int t = 0; t < SLOTS; t++) mem.tab[t] = ps + (uint32_t)t * PIPS * FIRST;
     mem.next = ps + SLOTS * PIPS * FIRST;
     mem.lost = mem.next + PIPS * NEXT;
-    mem.sum = (uint16_t *)(mem.lost + PIPS * LOSTN);
-    capture_rom_save = (uint32_t *)(mem.sum + FIRST);
+    mem.old = mem.lost + PIPS * LOSTN;
+    capture_rom_save = (uint32_t *)(mem.old + OLDSIZE);
   }
   // a line on the chip's first serial port, for the bench (the app talks over USB)
   static char why[96];
@@ -161,7 +161,7 @@ void app_main(void) {
     if (!a) continue;
     uint64_t now = hw_raw();
     int budget = 0;
-    if (!a->ch.rx.reading && !a->expecting && !a->tx_due && (int64_t)(now - next_table_raw) >= 0) { budget = 1; next_table_raw = now + TABLE_GAP_RAW; }
+    if (!a->ch.rx.reading && !a->expecting && !a->tx_due && (int64_t)(now - next_table_raw) >= 0 && air_no_table(a)) { budget = 1; next_table_raw = now + TABLE_GAP_RAW; }
     if (air_poll(a, now, budget) || a->tx_due) send_due(a);
     // the time the radio wasn't listening is added at the start of the next run (feed_begin)
   }

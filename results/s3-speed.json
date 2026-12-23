@@ -4,31 +4,42 @@
  "instructions": {
   "differences_in_fft": 0,
   "differences_in_window": 0,
-  "differences_in_dot16": 0,
-  "differences_in_add_rows": 0,
+  "differences_in_resample": 0,
+  "differences_in_take": 0,
+  "differences_in_sum_rows": 0,
+  "differences_in_loudness": 0,
+  "differences_in_patterns": 0,
   "million": 1000000,
-  "resample_15": 1094,
-  "take_64": 1117,
-  "fft512": 6777,
-  "spectrum": 17227,
-  "rank_all": 2471,
-  "rank_spots": 2260,
-  "add_listen": 5664,
-  "add_first": 66576,
-  "add_next": 3344,
-  "pattern": 19141,
-  "check": 18522
+  "resample_15": 633,
+  "take_64": 184,
+  "fft512": 6188,
+  "spectrum": 6514,
+  "loud_144": 3864,
+  "loud_128": 3664,
+  "hear_quarter": 11212,
+  "clock_skips": 1,
+  "sum_40_rows": 760,
+  "memset64": 43,
+  "memcpy288": 203,
+  "early_64": 6098,
+  "late_64": 13700,
+  "pattern": 19150,
+  "check": 33905245
  },
  "share_of_both_cores": {
   "catching samples": 0.59,
-  "working out patterns ahead": 0.061,
-  "listening": 0.192,
-  "first byte": 0.273,
-  "each byte after": 0.285
+  "listening": 0.127,
+  "first byte": 0.128,
+  "each byte after": 0.086
  },
- "totals": {
+ "totals_shared_evenly": {
+  "listening": 0.717,
+  "first byte": 0.718,
+  "each byte after": 0.676
+ },
+ "first_core_if_it_does_all_of_lorats_work": {
   "listening": 0.844,
-  "first byte": 0.925,
-  "each byte after": 0.936
+  "first byte": 0.845,
+  "each byte after": 0.763
  }
 }

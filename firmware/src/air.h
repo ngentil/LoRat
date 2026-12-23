@@ -37,7 +37,7 @@ typedef struct {
   chain_t ch;
   int listen;                           // which peer the receiver is keyed to
   uint8_t keyed[32];                    // the key it's listening with
-  int tables_next;                      // background work on the first-byte tables: next group to do, -1 when all done
+  int tables_next;                      // background work on the first-byte tables: next pattern to do, -1 when all done
   int table_t; uint32_t table_slot;
   uint32_t lost_todo;                   // the table for "lost" needs working out
   // sending
@@ -58,6 +58,7 @@ void air_init(air_t *a, proto_t *p, const rx_mem_t *mem);
 void air_rekey(air_t *a, int peer);     // listen with this peer's key now
 // The radio's samples. Call air_poll often too. Both return 1 when there's something to send now (air_take_tx).
 void air_samples(air_t *a, const int16_t (*iq)[2], int n);
+int air_no_table(const air_t *a);         // 1: nothing can be read in this slot until its table is made, so it's worth stopping for
 int air_poll(air_t *a, uint64_t now_raw, int budget);  // budget: how much background work there's time for (table groups)
 // Something is due to go out at a->tx_at: the caller sends a->out.spots, then calls this with the raw time it ended.
 void air_sent(air_t *a, uint64_t start_raw, uint64_t end_raw);

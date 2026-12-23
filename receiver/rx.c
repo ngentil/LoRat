@@ -79,7 +79,8 @@ static char *hex(char *p, uint8_t v) { static const char H[] = "0123456789abcdef
 
 // ---- sound --------------------------------------------------------------------------------------------------------
 static int16_t TW[256][2] ALIGNED, TAPS[15][16] ALIGNED;
-static uint16_t AT[2][BINS];                         // where the FFT leaves each bin
+static uint16_t AT[2][BINS];                         // where the FFT leaves each bin, in bytes
+static uint8_t AT15[15];                             // where each output's 16 inputs start, in bytes
 static int ready;
 static void setup(void) {
   const float pi = 3.14159265f;
@@ -91,10 +92,11 @@ static void setup(void) {
   for (int h = 0; h < 2; h++) for (int i = 0; i < BINS; i++) {
     int f = (2 * (i - BINS / 2) + h) & 511, k = 0;
     for (int b = 0; b < 9; b++) k |= (f >> b & 1) << (8 - b);
-    AT[h][i] = k;
+    AT[h][i] = k * 4;
   }
   // 250 kHz to 117.1875 kHz (32 in, 15 out): a windowed low-pass at 58 kHz, 16 taps
   for (int f = 0; f < 15; f++) {
+    AT15[f] = (f * 32 / 15 + 1) * 2;
     float t_[16], sum = 0;
     for (int t = 0; t < 16; t++) {
       float x = t - 7.f - (f * (32.f / 15) - (int)(f * 32 / 15)), a = 2 * 0.232f * pi * x, w = 0.54f + 0.46f * cosf(2 * pi * x / 17);
@@ -108,94 +110,66 @@ static void setup(void) {
 int resample(const int16_t (*in)[2], int n, int16_t (*out)[2], int16_t (*hist)[32]) {
   static int16_t x[2][56] ALIGNED;
   int made = 0;
-  for (; n >= 32; n -= 32, in += 32) {
+  for (; n >= 32; n -= 32, in += 32, made += 15) {
     memcpy(x[0], hist[0], 32); memcpy(x[1], hist[1], 32);
-    for (int i = 0; i < 32; i++) { x[0][16 + i] = in[i][0]; x[1][16 + i] = in[i][1]; }
-    for (int f = 0; f < 15; f++, made++) {
-      int k = f * 32 / 15 + 1;
-      out[made][0] = v_dot16(x[0] + k, TAPS[f]); out[made][1] = v_dot16(x[1] + k, TAPS[f]);
-    }
+    v_resample(out + made, x[0], in, TAPS[0], AT15);
     memcpy(hist[0], x[0] + 32, 32); memcpy(hist[1], x[1] + 32, 32);
   }
   return made;
 }
 void take(rx_t *r, const int16_t (*x)[2]) {
-  int top = 1;
-  int16_t (*a)[2] = r->ring + r->at;
-  for (int i = 0; i < 64; i++) {
-    int p = x[i][0], q = x[i][1];
-    a[i][0] = a[i + SAMP][0] = p; a[i][1] = a[i + SAMP][1] = q;
-    p = p < 0 ? -p : p; q = q < 0 ? -q : q;
-    if (p > top) top = p;
-    if (q > top) top = q;
-  }
-  r->peak[r->at >> 6] = top;
+  r->peak[r->at >> 6] = v_take(r->ring + r->at, x);
   r->at = (r->at + 64) & (SAMP - 1);
   r->tick++;
 }
-static inline int log16(uint32_t v) { v |= 1; int z = __builtin_clz(v); return (31 - z) * 16 + (v << z >> 27 & 15); }   // rough log2: 16 steps to a doubling
-// How loud every bin is over the last pip, against how loud it usually is. One FFT, padded with zeros, gives the spots and the half ways.
+static int16_t X[512][2] ALIGNED;
+static int less;
+// How strong every bin is over the last pip. One FFT, padded with zeros, gives the spots and the half ways.
 void spectrum(rx_t *r) {
-  static int16_t x[512][2] ALIGNED;
   int top = 1, up = 0;
   for (int i = 0; i < 4; i++) if (r->peak[i] > top) top = r->peak[i];
   while (top << (up + 1) < 16384) up++;
-  v_window(x, (const int16_t (*)[2])r->ring + r->at, 1 << up);
-  v_fft512(x, (const int16_t (*)[2])TW);
-  const int less = 32 * up - 1000;                   // a quieter sound was turned up first: take that back off
-  for (int h = 0; h < 2; h++) {
-    int16_t *m = r->usual[h];
-    uint8_t *l = r->loud[h];
-    const uint16_t *at = AT[h];
-    for (int i = 0; i < BINS; i++) {
-      const int16_t *o = x[at[i]];
-      int db = log16(o[0] * o[0] + o[1] * o[1]) - less;
-      if (r->tick < 8) m[i] = db << 4;
-      int d = db - (m[i] >> 4);
-      m[i] += d > 0 ? 1 : d < 0 ? -1 : 0;            // creeps towards the middle value
-      l[i] = d < -127 ? 1 : d > 127 ? 255 : d + 128;
-    }
-  }
+  v_window(X, (const int16_t (*)[2])r->ring + r->at, 1 << up);
+  v_fft512(X, (const int16_t (*)[2])TW);
+  less = 32 * up + 1000;                             // a quieter sound was turned up first: take that back off
 }
-// Rank n bins, and look up what each place is worth. Ties count against.
-static void rank_(const uint8_t *l, int n, uint16_t *out) {
-  static uint16_t many[256];                         // always left at zero
-  int top = 0, low = 255;
-  for (int i = 0; i < n; i++) { int v = l[i]; many[v]++; if (v > top) top = v; if (v < low) low = v; }
-  const uint16_t *sc = SCORE;
-  for (uint16_t *m = many + top, *e = many + low; m >= e; m--) { sc += *m; *m = *sc; }
-  for (int i = 0; i < n; i += 4) { out[0] = many[l[i]]; out[1] = many[l[i + 1]]; out[2] = many[l[i + 2]]; out[3] = many[l[i + 3]]; out += 4; }
-  for (int i = low; i <= top; i++) many[i] = 0;
+static inline int at_least(int a, int b) { return a > b ? a : b; }
+static inline int at_most(int a, int b) { return a < b ? a : b; }
+// How loud each bin is against how loud it usually is, ranked, and what each place is worth. Ties count against.
+void loud(rx_t *r, int half, int from, int n, const uint8_t *score, uint8_t *worth) {
+  static int16_t db[BINS] ALIGNED;
+  static uint8_t l[BINS] ALIGNED;
+  v_levels(db, AT[half], (const int16_t (*)[2])X, BINS);
+  if (r->tick < 8) for (int i = 0; i < BINS; i++) r->usual[half][i] = (db[i] - less) * 16;
+  v_against(l, r->usual[half], db, BINS, less);
+  v_rank(worth, l + from, n, score);
 }
-// For reading: the exact 128 spots at one shift.
-void rank_spots(rx_t *r, int shift) { rank_(r->loud[shift & 1] + LANES / 2 + (shift >> 1), SPOTS, r->points); }
-// For listening: all the bins at once, for every shift. The spot is one of 128, but it's ranked against 144. That can only make its place
-// worse, never better, so luck is no likelier to pass the mark than with the exact ranking. It costs a little sensitivity.
-void rank_all(rx_t *r, int half) { rank_(r->loud[half], BINS, r->worth[half]); }
 
 // ---- listening ----------------------------------------------------------------------------------------------------
-void add_listen(rx_t *r, int step, int pip) {
-  int from = pip & 63, k = (from + 1) & 63;
-  for (int s = 0; s < CALLS; s++) {                  // a listen-up that began j pips ago is at its j-th pip now
-    v_add_rows(r->acc[step][s][from][0], r->call[s], r->worth[0], from + 1);
-    if (from < 63) v_add_rows(r->acc[step][s][63][0], r->call[s] + from + 1, r->worth[0], 63 - from);
-    uint16_t *a = r->acc[step][s][k][0];             // this one has had all 64
-    for (int i = 0; i < SHIFTS; i++) {
-      int total = a[i];
-      a[i] = 0;
-      if (total >= MARK_LISTEN && total > r->best) {
-        r->best = total; r->bslot = s; r->bshift = 2 * ((i & (LANES - 1)) - LANES / 2) + i / LANES; r->btick = r->tick;
-        if (!r->wait) r->wait = 4;
-      }
+// The spot is one of 128, but it's ranked against 144. That can only make its place worse, never better, so luck is no
+// likelier to pass the mark than with the exact ranking. It costs a little sensitivity.
+// The last 40 pips are added up first. Only if they look like a listen-up are the 24 before them fetched from the big memory.
+void hear_quarter(rx_t *r) {
+  int step = r->tick & 3, pip = r->tick >> 2, near = pip % RECENT, far = pip & (PIPS - 1);
+  uint8_t *row = r->worth[step][near][0], *old = r->mem.old + step * PIPS * 2 * BINS;
+  loud(r, 0, 0, BINS, SCORE16, row); loud(r, 1, 0, BINS, SCORE16, row + BINS);
+  memcpy(old + far * 2 * BINS, row, 2 * BINS);
+  if (++r->since < 4 * PIPS) return;
+  const uint8_t *base = r->worth[step][0][0], *first = base + (near + 1) % RECENT * 2 * BINS;
+  const uint8_t *ofirst = old + ((far + 1) & (PIPS - 1)) * 2 * BINS;
+  for (int s = 0; s < CALLS; s++) {
+    static int16_t total[SHIFTS] ALIGNED;
+    memset(total, 0, sizeof total);
+    if (!v_sum_rows(total, first, r->call[s] + PIPS - RECENT, RECENT, base, base + RECENT * 2 * BINS, MARK_RECENT)) continue;
+    if (!v_sum_rows(total, ofirst, r->call[s], PIPS - RECENT, old, old + PIPS * 2 * BINS, at_least(r->best, MARK_LISTEN16 - 1))) continue;
+    for (int i = 0; i < SHIFTS; i++) if (total[i] >= MARK_LISTEN16 && total[i] > r->best) {
+      r->best = total[i]; r->bslot = s; r->bshift = 2 * ((i & (LANES - 1)) - LANES / 2) + i / LANES; r->btick = r->tick;
+      if (!r->wait) r->wait = 4;
     }
   }
 }
+void rx_deaf(rx_t *r) { if (!r->reading) r->since = r->best = r->wait = 0; }
 // ---- bytes --------------------------------------------------------------------------------------------------------
-void add_bytes(uint16_t *sum, const uint8_t *row, const uint16_t *points, int n) {
-  for (int i = 0; i < n; i += 4) {
-    sum[i] += points[row[i]]; sum[i + 1] += points[row[i + 1]]; sum[i + 2] += points[row[i + 2]]; sum[i + 3] += points[row[i + 3]];
-  }
-}
 static char *upto(rx_t *r, char *p, int number, int attempt, int pos) {
   p = put(p, "v1/"); p = put(p, r->names); *p++ = '/'; p = put(p, r->kind); *p++ = '/';
   p = num(p, number); *p++ = '/'; p = num(p, attempt); *p++ = '/'; p = num(p, pos); *p++ = '/';
@@ -204,32 +178,30 @@ static char *upto(rx_t *r, char *p, int number, int attempt, int pos) {
   *p++ = '/';
   return p;
 }
-// Patterns for bytes from..to (each byte twice: more, last) into a table: row p, column at + b, rows `stride` apart.
-static void group(rx_t *r, uint32_t slot, int number, int attempt, int pos, uint8_t *table, int stride, int at, int from, int to) {
+// Patterns for bytes from..to (each byte twice: more, last) into a table.
+static void group(rx_t *r, uint32_t slot, int number, int attempt, int pos, uint8_t *table, int from, int to) {
   char m[340], e[40];
-  uint8_t s[PIPS];
   const hmac_t *k = slot ? &r->key : &r->lkey;              // slot 0 is "lost": the pair's own key
   sha_t pre = k->in;
   sha_add(&pre, m, upto(r, m, number, attempt, pos) - m);
   for (int b = from; b < to; b++) {
+    uint8_t s[PIPS] ALIGNED;
     char *p = put(hex(e, b >> 1), b & 1 ? "/last|" : "/more|");
     p = num(p, slot); *p++ = '|';
     pattern(k, &pre, e, p - e, s);
-    for (int i = 0; i < PIPS; i++) table[i * stride + at + b] = s[i];
+    memcpy(table + b * PIPS, s, PIPS);
   }
 }
 void rx_first(rx_t *r, int t, uint32_t slot, int from, int to) {
-  if (from == 0) r->tabslot[t] = 0;                        // not ready until the last group is in
-  for (int g = from; g < to; g++) group(r, slot, g / 5, g % 5, 0, r->mem.tab[t], FIRST, g * NEXT, 0, NEXT);
-  if (to >= 20) r->tabslot[t] = slot;
+  if (from == 0) r->tabslot[t] = 0;                        // not ready until the last one is in
+  for (int g = from / NEXT; g * NEXT < to; g++)
+    group(r, slot, g / 5, g % 5, 0, r->mem.tab[t] + g * NEXT * PIPS, at_least(from - g * NEXT, 0), at_most(to - g * NEXT, NEXT));
+  if (to >= FIRST) r->tabslot[t] = slot;
 }
 void rx_lost(rx_t *r) {
-  for (int a = 0; a < 5; a++) group(r, 0, 0, a, 0, r->mem.lost, LOSTN, a * NEXT, 0, NEXT);
+  for (int a = 0; a < 5; a++) group(r, 0, 0, a, 0, r->mem.lost + a * NEXT * PIPS, 0, NEXT);
   r->lost_ready = 1;
 }
-void rx_next(rx_t *r) { group(r, r->rslot, r->number, r->attempt, r->pos, r->mem.next, NEXT, 0, 0, NEXT); }
-
-static int pick(const uint16_t *s, int n) { int b = 0; for (int i = 1; i < n; i++) if (s[i] > s[b]) b = i; return b; }
 
 static void calls(rx_t *r) {
   char m[60];
@@ -262,64 +234,118 @@ void rx_init(rx_t *r, const rx_mem_t *mem, const uint8_t *key, size_t n, const c
   rx_rekey(r, key, n);
 }
 static void stop_reading(rx_t *r) {
-  r->reading = r->known = 0; r->best = r->wait = 0;
+  r->reading = r->known = 0;
+  rx_deaf(r);
   strcpy(r->kind, "data"); r->ctx[0] = 0;
-  memset(r->acc, 0, sizeof r->acc);
 }
+static void next_symbol(rx_t *r) { r->made = r->tried = r->kept = r->checked = r->sure = r->top = 0; }
 void rx_expect(rx_t *r, int tick, int shift, uint32_t slot, int number, int attempt, const uint8_t *msg, int len) {
   char *p = r->ctx;
   for (int i = 0; i < len; i++) p = hex(p, msg[i]);
   *p++ = '.'; *p = 0;
   strcpy(r->kind, "answer");
   r->known = 1; r->number = number; r->attempt = attempt; r->rslot = slot; r->bslot = 1;
-  r->pos = r->pip = r->done = 0; r->btick = tick; r->bshift = shift;
-  memset(r->mem.sum, 0, FIRST * sizeof *r->mem.sum);
-  rx_next(r);
+  r->pos = r->got = r->base = r->done = 0; r->btick = tick; r->bshift = shift;
+  next_symbol(r);
   r->reading = 1;
+}
+
+// Reading a symbol, a little at a time, so the radio never waits long for this core. In order:
+//  1. Later bytes only: work out their 512 patterns while the symbol comes in.
+//  2. Check every pattern on its first 20 pips and keep the ones that do well, likeliest message number first. A pattern that
+//     can't be luck stops the search.
+//  3. When all 64 pips are in, finish the ones kept. The best must pass the mark. If a stopped search fails, it carries on.
+// Every pattern has the same chance of being kept, right or wrong, so luck is no likelier to pass than with all of them checked in full.
+#define MAKE 3                        // patterns made in one go
+#define TRY 48                        // patterns checked in one go
+int rx_work(rx_t *r) {
+  if (!r->reading) return 0;
+  const int later = r->pos || r->known, lost = r->bslot == LOST;
+  const int n = later ? NEXT : lost ? LOSTN : FIRST, in = r->got - r->base;
+  if (later && r->made < NEXT) {
+    int to = at_most(r->made + MAKE, NEXT);
+    group(r, r->rslot, r->number, r->attempt, r->pos, r->mem.next, r->made, to);
+    r->made = to;
+    return 1;
+  }
+  if (in < EARLY) return 0;
+  const uint8_t *table = later ? r->mem.next : lost ? r->mem.lost : 0;
+  if (!table) for (int i = 0; i < SLOTS; i++) if (r->tabslot[i] == r->rslot) table = r->mem.tab[i];
+  if (!table) { r->notable++; stop_reading(r); return 0; }  // the table was replaced while reading
+  const uint8_t (*points)[SPOTS] = (const uint8_t (*)[SPOTS])r->points + (r->base & PIPS);
+  if (r->tried < n && r->sure < 1) {
+    const int turn = later || lost ? 0 : r->hint * 5 * NEXT;
+    int c = r->tried + turn, m;
+    uint16_t scores[TRY];
+    if (c >= n) c -= n;
+    m = at_most(TRY, at_most(n - r->tried, n - c));
+    v_early(scores, table + c * PIPS, points, m);
+    for (int i = 0; i < m; i++, c++, r->tried++) {
+      int v = scores[i];
+      if (v < MARK_EARLY || r->kept >= KEEPERS) continue;
+      r->keep[r->kept] = c; r->early[r->kept++] = v;
+      if (v >= MARK_SURE && !r->sure) r->sure = 1;
+    }
+    return 1;
+  }
+  if (in < PIPS) return 0;
+  if (r->checked < r->kept) {
+    for (int i = 0; i < TRY && r->checked < r->kept; i++, r->checked++) {
+      int c = r->keep[r->checked], v = r->early[r->checked] + v_late(table + c * PIPS, points);
+      if (v > r->top) { r->top = v; r->topat = c; }
+    }
+    return 1;
+  }
+  const int b = r->topat, pass = r->top >= (later ? MARK_NEXT2 : MARK_FIRST2);
+  if (!pass && r->sure == 1 && r->tried < n) { r->sure = -1; return 1; }   // that wasn't it: look at the rest
+  r->last_score = r->top * 2;
+  if (!pass) { r->weak++; stop_reading(r); return 0; }
+  if (!later) {
+    if (lost) { r->number = 0; r->attempt = b / NEXT; }
+    else { r->number = b / (5 * NEXT); r->attempt = b / NEXT % 5; r->hint = r->number; }
+  }
+  r->msg[r->pos++] = (b & 511) >> 1;
+  r->base += PIPS;
+  next_symbol(r);
+  if (b & 1) { r->done = r->pos; r->answer = r->known; stop_reading(r); return 0; }
+  if (r->pos == MAXLEN) { stop_reading(r); return 0; }
+  return 1;
 }
 
 void rx_quarter(rx_t *r, const int16_t (*x)[2]) {
   take(r, x);
   if (!r->reading) {
     spectrum(r);
-    if (r->tick < 2000) return;                           // let "usual" settle after power-up
-    rank_all(r, 0); rank_all(r, 1);
-    add_listen(r, r->tick & 3, r->tick >> 2);
+    if (r->tick < 2000) {                                 // let "usual" settle after power-up
+      loud(r, 0, 0, BINS, SCORE16, r->worth[0][0][0]); loud(r, 1, 0, BINS, SCORE16, r->worth[0][0][1]);
+      return;
+    }
+    hear_quarter(r);
     if (r->wait && !--r->wait) {                          // looked a little further for a better fit
       int t = -1;
       if (r->bslot == LOST) { if (r->lost_ready) t = LOST; }
       else for (int i = 0; i < SLOTS; i++) if (r->tabslot[i] && r->tabslot[i] == r->slot + r->bslot - 1) t = i;
       if (t < 0) { r->notable++; stop_reading(r); return; }
       if (t == LOST) r->heard_lost++; else r->heard_listen++;
-      r->rslot = t == LOST ? 0 : r->slot + r->bslot - 1;
-      r->reading = 1; r->pos = r->pip = 0;
-      memset(r->mem.sum, 0, FIRST * sizeof *r->mem.sum);
+      uint32_t slot = t == LOST ? 0 : r->slot + r->bslot - 1;
+      if (slot != r->rslot) r->hint = 0;                  // numbers start again in each slot
+      r->rslot = slot;
+      r->reading = 1; r->pos = r->got = r->base = 0;
+      next_symbol(r);
     }
     return;
   }
-  if (r->tick <= r->btick) { spectrum(r); return; }       // an answer not due yet: keep "usual" up to date
-  if ((r->tick - r->btick) & 3) return;
-  spectrum(r);
-  rank_spots(r, r->bshift);
-  const int lost = r->bslot == LOST, later = r->pos || r->known;
-  int n = later ? NEXT : lost ? LOSTN : FIRST, stride = n;
-  const uint8_t *table = later ? r->mem.next : lost ? r->mem.lost : 0;
-  if (!table) for (int i = 0; i < SLOTS; i++) if (r->tabslot[i] == r->rslot) table = r->mem.tab[i];
-  if (!table) { r->notable++; stop_reading(r); return; }   // the table was replaced while reading
-  add_bytes(r->mem.sum, table + r->pip * stride, r->points, n);
-  if (++r->pip < PIPS) return;
-  int b = pick(r->mem.sum, n);
-  r->last_score = r->mem.sum[b];
-  if (r->mem.sum[b] < (later ? MARK_NEXT : MARK_FIRST)) { r->weak++; stop_reading(r); }
-  else {
-    if (!later) {
-      if (lost) { r->number = 0; r->attempt = b / NEXT; }
-      else { r->number = b / (5 * NEXT); r->attempt = b / NEXT % 5; }
-    }
-    r->msg[r->pos++] = (b & 511) >> 1;
-    if (b & 1) { r->done = r->pos; r->answer = r->known; stop_reading(r); }
-    else if (r->pos == MAXLEN) stop_reading(r);
-    else rx_next(r);
+  if (r->tick <= r->btick) {                              // an answer not due yet: keep "usual" up to date
+    spectrum(r);
+    loud(r, r->bshift & 1, LANES / 2 + (r->bshift >> 1), SPOTS, SCORE2, r->points[0]);
+  } else if (!((r->tick - r->btick) & 3)) {
+    int pip = (r->tick - r->btick) / 4 - 1;
+    while (r->got - r->base >= 2 * PIPS && rx_work(r)) {}  // never needed if there's time for one piece each quarter
+    if (!r->reading) return;
+    for (; r->got < pip; r->got++) memset(r->points[r->got & (2 * PIPS - 1)], 48, SPOTS);   // samples were missed: call it average
+    spectrum(r);
+    loud(r, r->bshift & 1, LANES / 2 + (r->bshift >> 1), SPOTS, SCORE2, r->points[r->got & (2 * PIPS - 1)]);
+    r->got++;
   }
-  r->pip = 0; memset(r->mem.sum, 0, FIRST * sizeof *r->mem.sum);
+  rx_work(r);
 }

@@ -1,0 +1,34 @@
+{
+ "status": "estimate from an emulated ESP32-S3, not measured on a board",
+ "cycles_per_instruction": 1.5,
+ "instructions": {
+  "differences_in_fft": 0,
+  "differences_in_window": 0,
+  "differences_in_dot16": 0,
+  "differences_in_add_rows": 0,
+  "million": 1000000,
+  "resample_15": 1094,
+  "take_64": 1117,
+  "fft512": 6777,
+  "spectrum": 17227,
+  "rank_all": 2471,
+  "rank_spots": 2260,
+  "add_listen": 5664,
+  "add_first": 66576,
+  "add_next": 3344,
+  "pattern": 19141,
+  "check": 18522
+ },
+ "share_of_both_cores": {
+  "catching samples": 0.59,
+  "working out patterns ahead": 0.061,
+  "listening": 0.192,
+  "first byte": 0.273,
+  "each byte after": 0.285
+ },
+ "totals": {
+  "listening": 0.844,
+  "first byte": 0.925,
+  "each byte after": 0.936
+ }
+}

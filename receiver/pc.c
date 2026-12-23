@@ -10,16 +10,16 @@ void *pc_new(const uint8_t *key, int n, const char *names, uint32_t slot) {
   pc_t *p = calloc(1, sizeof *p);
   if (!fresh.next) {
     for (int t = 0; t < SLOTS; t++) fresh.tab[t] = malloc(PIPS * FIRST);
-    fresh.next = malloc(PIPS * NEXT); fresh.lost = malloc(PIPS * LOSTN); fresh.sum = malloc(FIRST * sizeof *fresh.sum);
+    fresh.next = malloc(PIPS * NEXT); fresh.lost = malloc(PIPS * LOSTN); fresh.old = malloc(OLDSIZE);
   }
   if (fn != n || memcmp(fkey, key, n) || strcmp(fnames, names) || fslot != slot) {
     rx_init(&p->rx, &fresh, key, n, names, slot);
-    for (int t = 0; t < SLOTS; t++) rx_first(&p->rx, t, slot + t - 1, 0, 20);
+    for (int t = 0; t < SLOTS; t++) rx_first(&p->rx, t, slot + t - 1, 0, FIRST);
     rx_lost(&p->rx);
     memcpy(fkey, key, n); fn = n; strncpy(fnames, names, 23); fslot = slot;
   }
   p->mem.next = malloc(PIPS * NEXT);     // the only table a read writes to
-  p->mem.sum = malloc(FIRST * sizeof *p->mem.sum);
+  p->mem.old = malloc(OLDSIZE);
   for (int t = 0; t < SLOTS; t++) p->mem.tab[t] = fresh.tab[t];
   p->mem.lost = fresh.lost;
   rx_init(&p->rx, &p->mem, key, n, names, slot);
@@ -43,7 +43,7 @@ int pc_result(pc_t *p, uint8_t *msg, int *info) {
   info[5] = p->rx.heard_lost; info[6] = p->rx.answer; info[7] = p->rx.rslot; info[8] = p->rx.notable; info[9] = p->rx.btick;
   return p->rx.done;
 }
-void pc_free(pc_t *p) { free(p->mem.next); free(p->mem.sum); free(p); }
+void pc_free(pc_t *p) { free(p->mem.next); free(p->mem.old); free(p); }
 void pc_pattern(const uint8_t *key, int n, const char *message, uint8_t *spots) {   // message ends in "|slot|"
   hmac_t k; hmac_key(&k, key, n); pattern(&k, &k.in, message, strlen(message), spots);
 }
