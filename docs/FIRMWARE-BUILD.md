@@ -1,17 +1,17 @@
-# Building the LoRat firmware
+# Building LoRat: the firmware and the app
 
-**The job:** the **LoRat firmware**, with everything in [the protocol](PROTOCOL.md). It lives in this repo, in `firmware/`, and is set up and used from the Ratcomms app. Agreed 23 December 2026. Nothing here has run on a real board yet.
+**The job:** the **LoRat firmware** (`firmware/`) and the **LoRat app** for Android (`lorat-app/`), with everything in [the protocol](PROTOCOL.md). Both live in this repo. Agreed 23 December 2026. Nothing here has run on a real board yet.
 
 ## Decided
 
-- **Two separate firmwares.** **Ratcomms** stays exactly as it is. **LoRat (experimental)** is its own thing, in its own repo, and LoRat is its only link. A board has one or the other.
-- **The same app** for both. It sees which firmware a board has and shows the right screens.
+- **Completely separate from Ratcomms.** LoRat has its own firmware, its own app and its own releases. **Nothing about LoRat goes in the RATCOMMS repo:** no code, no docs, no plans.
+- **Its own app.** It installs the firmware over USB, sets the boards up, and has the tools.
 - **ESP32-S3 N16R8 only.** It needs the 8 MB of extra memory. Other boards say why they can't.
 - **USB only.** LoRat takes the whole radio, so Bluetooth and Wi-Fi are off. Setup, updates and tools go over the cable.
 - **Plain ESP32-S3s only.** No other radio chip.
-- **The whole protocol,** not a cut-down test. The Link test and the other Ratcomms tools should work over it where they can.
+- **The whole protocol,** not a cut-down test. The Link test and the other tools people know from Ratcomms should be here where they can work.
 - **It doesn't switch outputs until told to.** Each RX has **Let LoRat switch outputs**, off to start with. Until then it shows what it would have done. Turning it on needs a red hold-to-accept page that says it's untested and not reviewed.
-- **Never on vehicle jobs, and never for hold-to-run inputs.** It's too slow, and unproven.
+- **Not for vehicles, and never for hold-to-run inputs.** It's too slow, and unproven.
 
 ## Read first
 
@@ -27,20 +27,20 @@
 
 **LoRat is a whole firmware of its own:** its own bootloader, partitions and settings.
 
-| Repo | What goes in it |
-|---|---|
-| **LoRat** (this one) | The firmware, in `firmware/`, using `receiver/` as it is. Built and tested by its own workflow in the `espressif/idf:v5.5.5` container, and released as `lorat-fw-b<run>` |
-| **RATCOMMS** | Only the app: installing it, setup and the tools. The app's build picks up the newest `lorat-fw-b*` release, the way it already does for its own firmware |
+Using `receiver/` as it is. Built and tested by its own workflow in the `espressif/idf:v5.5.5` container, and released as `lorat-fw-b<run>`.
 
+**The app is built the way Ratwire's is.** RATWIRE (public) shows how: RATCOMMS comes in as a git submodule called `shared`, at a pinned commit, and this repo adds its own `Product`, `Front`, manifest and pages on top. That gives it the USB, flashing, console
+and page code without copying any of it.
 
-- **The Ratcomms firmware doesn't change at all.** Its source, images and version stay as they are. If there's no LoRat release to pick up, the app still builds without it.
-- **Putting it on:** over USB, from the same place as now. On an N16R8, Install asks which: **Ratcomms** or **LoRat (experimental)**. It wipes the board and installs the full image, the same way Install already works.
-- **Going back:** the same, picking Ratcomms.
-- Say before installing that everything on the board is wiped, and that it's set up again afterwards from what the phone remembers. Refuse if this phone doesn't hold the board's group, so nobody loses a key by accident.
-- The two never mix. The app won't offer a LoRat board a normal update, or the other way round, and says plainly when a TX and its RX are on different firmwares.
+- Application id `app.lorat`, name **LoRat**. Never change the id once it's released. Same signing key as the other apps, from the `KEYSTORE_BASE64` secret: the build stops and says so if it isn't there.
+- Only LoRat shows. No groups, Bluetooth, vehicles, gateway or anything else from the shared code that doesn't work here. **If the shared code needs a change to allow that, make it in general terms in RATCOMMS,** with no mention of LoRat, and only if there's no
+  way to do it from here. The Ratcomms app and firmware must behave exactly as before.
+- It carries the newest `lorat-fw-b*` release inside it.
+- **Putting LoRat on:** over USB, on an N16R8. Say first that it wipes the board, Ratcomms and its settings included. Hold to accept.
+- **Going back:** connect the board to the Ratcomms app and install Ratcomms, as with any new board. The LoRat app says so.
 
-- It speaks the same JSON console over USB as the normal firmware, so the app's own screens work. `info` says `"link":"lorat"`. A command it can't do answers with a plain reason, not silence.
-- Inputs, debouncing and outputs should come from the normal firmware's own files where they have no Arduino in them (`router.*` is already tested on a PC). Don't write a second set of rules, and don't copy them: bring RATCOMMS in as a git submodule at a pinned commit.
+- The firmware speaks the same kind of JSON console over USB as Ratcomms', so the shared screens work. `info` says `"link":"lorat"`. A command it can't do answers with a plain reason, not silence.
+- Inputs, debouncing and outputs should come from Ratcomms' own firmware files where they have no Arduino in them (`router.*` is already tested on a PC). Don't write a second set of rules, and don't copy them: use them from the same `shared` submodule.
 
 **Send and receive in one image.** esp32-sdr-trx keeps them apart. LoRat has to answer within about 10 ms, so it needs both. Measure the real turn-round time and use that.
 
@@ -61,7 +61,7 @@
 
 ## Build it in this order
 
-**Everything goes out together:** one LoRat firmware release, then one Ratcomms app release that carries it. The order below is only the order to write it in. Work on a branch in each repo and merge once, when all of it is done and green.
+**Everything goes out together:** one firmware release, then one app release that carries it. The order below is only the order to write it in. Work on a branch and merge once, when all of it is done and green.
 
 **1. Installing it, going back, and the loudness test.**
 Both ways over USB, and [experiment 1](experiments/01-tone-power.md) as a guided page: one board sends Espressif's own tone and then ordinary Wi-Fi packets, the other measures both, and the app fills in the table and saves it. Fixed gain on the receiver.
@@ -80,8 +80,8 @@ Listen up, bytes, answers, numbers, five tries, sessions and lost clocks, every 
 noise, in the build.
 
 **4. Setup.**
-The normal setup screens, with LoRat as the only link. Pairing is done with both boards on the cable, one after the other, or with a code shown in the app. The pair's key is made from the group's key as the protocol says. Inputs on the TX become `input`
-messages. The RX uses the same map of inputs to outputs as any other link.
+Setup screens like the ones in Ratcomms, with LoRat as the only link. Pairing is done with both boards on the cable, one after the other, or with a code shown in the app. The app makes a random 32-byte key for the two boards and gives it to each over the cable. The pair's key is made from that, as the protocol says. The phone keeps it sealed, as Ratcomms does. Inputs on the TX become `input`
+messages. The RX uses the same kind of map from inputs to outputs as Ratcomms.
 
 **5. The tools.** See the table.
 
@@ -91,7 +91,7 @@ messages. The RX uses the same map of inputs to outputs as any other link.
 |---|---|
 | **Link test** | As now: press inputs or send test messages, see what each RX got. Adds signal above noise both ways, tries used, and round trip time |
 | **Range test** | Walk away from the RX. It sends all the time and keeps a list: share heard first try, share after five tries, signal, and GPS if it's on. **No distance in metres from the radio:** that needs Wi-Fi. Say so |
-| **Same walk, ESP-NOW** | The Range test can run the same walk on boards with the normal firmware, and put the two side by side. The aim: 3 times as far outside, twice as far indoors, 99 in 100 after five tries |
+| **Compare with ESP-NOW** | Do the same walk with the Ratcomms app and two Ratcomms boards, and type its results in here to see them side by side. The aim: 3 times as far outside, twice as far indoors, 99 in 100 after five tries |
 | **Heat map, long test, board stats** | As now, from the same messages. The long test sends less often: a message and its answer take nearly half a second |
 | **Ping, signal, status, time, roll call** | A LoRat page: one button each, with the answer in plain words |
 | **Send a message** | Type words or bytes, watch each symbol arrive, see what the other board read |
@@ -115,13 +115,13 @@ messages. The RX uses the same map of inputs to outputs as any other link.
 - Two pretend boards: 1,000 messages of every kind at 5 dB, none read wrong, none acted on twice.
 - Attacks: a recording played back straight away, a slot later, and after a power cut on either side. A played-back "lost". The wrong key. Every spot blasted. None of them switches anything.
 - Installing both ways against a pretend board, with the cable pulled at every step. It can always be installed again.
-- The normal firmware's tests and builds stay green, and its images are the same as before.
+- If RATCOMMS was touched at all, its tests and builds stay green and its firmware images are the same as before.
 
 ## On the bench, in this order
 
 **Spare boards only.** One of the projects behind this warns that this kind of thing may change a radio for good.
 
-1. Install LoRat on one board, then go back to Ratcomms and set it up again from the phone.
+1. Install LoRat on one board, then go back with the Ratcomms app and set it up again.
 2. The loudness test. **If the tone is more than 30 dB weaker than Wi-Fi, stop here.**
 3. Listen for 10 minutes with nothing sending. Nothing heard, no lost samples.
 4. Two boards a metre apart, low power: ping, a hundred times.

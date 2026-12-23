@@ -227,4 +227,4 @@ About 1.3 seconds in all, once both are listening. **This is the part most in ne
 4. Longer messages, and the built-in tools.
 5. Lost clocks, then attacks on real radios.
 
-Steps 2 to 5 run from the Ratcomms app, over the USB cable, and don't switch anything.
+Steps 2 to 5 run from the LoRat app, over the USB cable.
