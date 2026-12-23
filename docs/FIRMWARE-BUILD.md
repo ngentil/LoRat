@@ -23,7 +23,7 @@
 | [PROTOCOL.md](PROTOCOL.md) | The rules. If the code and this page disagree, the protocol wins |
 | [S3-SPEED.md](S3-SPEED.md), `receiver/` | The receiver, ready to use. `rx.c` and `s3.S` are ours. Keep them identical to this repo |
 | [FIRST-RADIO-TEST.md](FIRST-RADIO-TEST.md#getting-more-power) | What we know about transmit power, and how Espressif sets the chip up for its own tone |
-| [Experiment 1](experiments/01-tone-power.md) | The loudness test |
+| [Test 1](experiments/01-tone-power.md) | The loudness test |
 | [esp32-sdr-trx](https://github.com/jochenhammes/esp32-sdr-trx) at `e1aebbf` (0BSD) | Catching samples, and steering the tone. Its `docs/internals.md` first. Keep its notice and licence with any code used |
 
 ## How it fits together
@@ -71,7 +71,7 @@ and fixed areas of fast memory, so it's built with ESP-IDF 5.5 (`espressif/idf:v
 **Everything goes out together:** one firmware release, then one app release that carries it. The order below is only the order to write it in. Work on a branch and merge once, when all of it is done and green.
 
 **1. Installing it, going back, and the loudness test.**
-Both ways over USB, and [experiment 1](experiments/01-tone-power.md) as a guided page: one board sends Espressif's own tone and then ordinary Wi-Fi packets, the other measures both, and the app fills in the table and saves it. Fixed gain on the receiver.
+Both ways over USB, and [test 1](experiments/01-tone-power.md) as a guided page: one board sends Espressif's own tone and then ordinary Wi-Fi packets, the other measures both, and the app fills in the table and saves it. Fixed gain on the receiver.
 The page says whether it passed, and it's the first thing the LoRat page asks for.
 
 **2. The radio, both ways.**

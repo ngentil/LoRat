@@ -97,7 +97,7 @@ def blanket(n, lit, db, scatter=False):
 
 
 def attack(det, spots, make, n=4000):
-    """Best score an attack got, and how often it would open a simple gate that only adds up loudness."""
+    """Best score an attack got, and how often it would fool a simple RX that only adds up loudness."""
     top, simple = 0, 0
     for _ in range(0, n, 200):
         e = energies(make(200) + noise(200))

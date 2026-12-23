@@ -1,6 +1,6 @@
-name: I repeated an experiment
+name: I ran a test
 description: Send in your own results, whether they match ours or not.
-title: "Result: experiment "
+title: "Result: test "
 body:
   - type: markdown
     attributes:
@@ -8,7 +8,7 @@ body:
   - type: input
     id: experiment
     attributes:
-      label: Which experiment?
+      label: Which test?
       placeholder: "1, tone power"
     validations:
       required: true
@@ -22,7 +22,7 @@ body:
   - type: textarea
     id: changes
     attributes:
-      label: Anything you did differently from the method
+      label: Anything you did differently
       placeholder: Nothing
   - type: textarea
     id: results

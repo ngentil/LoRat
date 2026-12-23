@@ -5,7 +5,7 @@ For each pip, rank the 128 spots from loudest to quietest and look at where the 
 most, quietest scores nothing. Add up 64 scores and compare with a threshold.
 
 Why ranks and not loudness: without the key, nobody knows which spots are expected. So whatever they send, the expected
-spot is equally likely to come anywhere in the ranking. That makes the chance of a false opening the same for noise,
+spot is equally likely to come anywhere in the ranking. That makes the chance of a false trigger the same for noise,
 interference or someone blasting every frequency, and it can be worked out exactly instead of guessed.
 
 First each spot is compared with its own usual loudness across the command, so something that sits on the same
@@ -37,7 +37,7 @@ class Detector:
         self.threshold = int(np.argmax(null < self.odds))
 
     def score(self, energy, spots):
-        """energy: (..., 64, 128) loudness of every spot during every pip. Ties count against opening."""
+        """energy: (..., 64, 128) loudness of every spot during every pip. Ties count against acting."""
         energy = np.asarray(energy)
         energy = energy / (np.median(energy, axis=-2, keepdims=True) + 1e-12)
         want = np.take_along_axis(energy, np.broadcast_to(np.asarray(spots)[..., None], energy.shape[:-1] + (1,)), -1)
