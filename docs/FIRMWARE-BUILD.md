@@ -1,15 +1,16 @@
-# Building LoRat: the firmware and the app
+# Building LoRat: a clone of Ratcomms, on LoRat
 
-**The job:** the **LoRat firmware** (`firmware/`) and the **LoRat app** for Android (`lorat-app/`), with everything in [the protocol](PROTOCOL.md). Both live in this repo. Agreed 23 December 2026. Nothing here has run on a real board yet.
+**The job:** copy Ratcomms, the app and the firmware, into this repo, and make LoRat its only link. It should look and work like Ratcomms, with everything in [the protocol](PROTOCOL.md) underneath. Agreed 23 December 2026. Nothing here has run on a real board yet.
 
 ## Decided
 
-- **Completely separate from Ratcomms.** LoRat has its own firmware, its own app and its own releases. **Nothing about LoRat goes in the RATCOMMS repo:** no code, no docs, no plans.
-- **Its own app.** It installs the firmware over USB, sets the boards up, and has the tools.
+- **A clone, not shared code.** Copy RATCOMMS in at its newest commit, and write that commit down. From then on they're separate: a fix in one has to be made again in the other. (Ratwire shares code. This doesn't.)
+- **Same app, same screens, same way of working.** Groups, setup, inputs, outputs, rules, tools and menus stay as people know them from Ratcomms. Only the links change: ESP-NOW, LoRa, Bluetooth and the cable link come out, and LoRat goes in.
+- **RATCOMMS isn't touched,** and doesn't mention LoRat.
 - **ESP32-S3 N16R8 only.** It needs the 8 MB of extra memory. Other boards say why they can't.
 - **USB only.** LoRat takes the whole radio, so Bluetooth and Wi-Fi are off. Setup, updates and tools go over the cable.
 - **Plain ESP32-S3s only.** No other radio chip.
-- **The whole protocol,** not a cut-down test. The Link test and the other tools people know from Ratcomms should be here where they can work.
+- **The whole protocol,** not a cut-down test. Every Ratcomms tool that can work over it stays.
 - **It doesn't switch outputs until told to.** Each RX has **Let LoRat switch outputs**, off to start with. Until then it shows what it would have done. Turning it on needs a red hold-to-accept page that says it's untested and not reviewed.
 - **Not for vehicles, and never for hold-to-run inputs.** It's too slow, and unproven.
 
@@ -27,20 +28,21 @@
 
 **LoRat is a whole firmware of its own:** its own bootloader, partitions and settings.
 
-Using `receiver/` as it is. Built and tested by its own workflow in the `espressif/idf:v5.5.5` container, and released as `lorat-fw-b<run>`.
+**The firmware** (`firmware/`) starts from Ratcomms' firmware: the console, settings, inputs, outputs, router and rules. Take out Wi-Fi, ESP-NOW, Bluetooth, LoRa and what depends on them, and put the LoRat radio in, using `receiver/` as it is. LoRat needs the bare radio
+and fixed areas of fast memory, so it's built with ESP-IDF 5.5 (`espressif/idf:v5.5.5`) and not Arduino: keep Ratcomms' logic, and change what sits under it. N16R8 only. Released as `lorat-fw-b<run>`.
 
-**The app is built the way Ratwire's is.** RATWIRE (public) shows how: RATCOMMS comes in as a git submodule called `shared`, at a pinned commit, and this repo adds its own `Product`, `Front`, manifest and pages on top. That gives it the USB, flashing, console
-and page code without copying any of it.
+**The app** (`lorat-app/`) starts from the Ratcomms app.
 
 - Application id `app.lorat`, name **LoRat**. Never change the id once it's released. Same signing key as the other apps, from the `KEYSTORE_BASE64` secret: the build stops and says so if it isn't there.
-- Only LoRat shows. No groups, Bluetooth, vehicles, gateway or anything else from the shared code that doesn't work here. **If the shared code needs a change to allow that, make it in general terms in RATCOMMS,** with no mention of LoRat, and only if there's no
-  way to do it from here. The Ratcomms app and firmware must behave exactly as before.
-- It carries the newest `lorat-fw-b*` release inside it.
-- **Putting LoRat on:** over USB, on an N16R8. Say first that it wipes the board, Ratcomms and its settings included. Hold to accept.
-- **Going back:** connect the board to the Ratcomms app and install Ratcomms, as with any new board. The LoRat app says so.
+- **It has to sit beside Ratcomms on one phone.** Android refuses two apps with the same content provider authority, so change `app.ratcomms.share` and any other. Its board tags, backup file, USB prompts and saved settings must be its own as well.
+- Take out what can't work without the other radios: Bluetooth, the radio menu, the gateway, updating an RX through the TX, and the Bluetooth link. Vehicles come out too. Leave no dead buttons.
+- Its icon and colours are its own, so nobody mixes them up.
+- It carries the newest `lorat-fw-b*` release inside it, and installs and updates boards over USB.
+- **Putting LoRat on** wipes the board, Ratcomms and its settings included. Say so first, with hold to accept. **Going back:** install Ratcomms on it from the Ratcomms app. The LoRat app says so.
+- It never offers its firmware as an update to a Ratcomms board without that warning.
 
-- The firmware speaks the same kind of JSON console over USB as Ratcomms', so the shared screens work. `info` says `"link":"lorat"`. A command it can't do answers with a plain reason, not silence.
-- Inputs, debouncing and outputs should come from Ratcomms' own firmware files where they have no Arduino in them (`router.*` is already tested on a PC). Don't write a second set of rules, and don't copy them: use them from the same `shared` submodule.
+- The console over USB stays the same JSON one, so the app's screens keep working. `info` says `"link":"lorat"`. A command it can't do answers with a plain reason, not silence.
+- Keep Ratcomms' tests with the code they test, and keep them passing.
 
 **Send and receive in one image.** esp32-sdr-trx keeps them apart. LoRat has to answer within about 10 ms, so it needs both. Measure the real turn-round time and use that.
 
@@ -80,8 +82,8 @@ Listen up, bytes, answers, numbers, five tries, sessions and lost clocks, every 
 noise, in the build.
 
 **4. Setup.**
-Setup screens like the ones in Ratcomms, with LoRat as the only link. Pairing is done with both boards on the cable, one after the other, or with a code shown in the app. The app makes a random 32-byte key for the two boards and gives it to each over the cable. The pair's key is made from that, as the protocol says. The phone keeps it sealed, as Ratcomms does. Inputs on the TX become `input`
-messages. The RX uses the same kind of map from inputs to outputs as Ratcomms.
+Ratcomms' own setup, with LoRat as the only link, so there's nothing to choose. Pairing is done with both boards on the cable, one after the other, or with a code shown in the app. The group has its key, as in Ratcomms, and each pair's key is made from it as the protocol says. Inputs on the TX become `input`
+messages. The RX uses the same map from inputs to outputs as Ratcomms.
 
 **5. The tools.** See the table.
 
@@ -115,7 +117,7 @@ messages. The RX uses the same kind of map from inputs to outputs as Ratcomms.
 - Two pretend boards: 1,000 messages of every kind at 5 dB, none read wrong, none acted on twice.
 - Attacks: a recording played back straight away, a slot later, and after a power cut on either side. A played-back "lost". The wrong key. Every spot blasted. None of them switches anything.
 - Installing both ways against a pretend board, with the cable pulled at every step. It can always be installed again.
-- If RATCOMMS was touched at all, its tests and builds stay green and its firmware images are the same as before.
+- LoRat and Ratcomms both install and run on the same phone.
 
 ## On the bench, in this order
 

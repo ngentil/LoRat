@@ -66,7 +66,7 @@ python -m sim.figures       # redraw the pictures
 | `lorat` | Reference code: the pattern, and how the gate decides |
 | `sim` | The simulation and its charts |
 | `receiver` | A receiver in C, and how much work it is for an S3 |
-| `firmware`, `lorat-app` | Coming: [the firmware for the ESP32-S3, and the Android app](docs/FIRMWARE-BUILD.md) |
+| `firmware`, `lorat-app` | Coming: [a clone of Ratcomms that runs on LoRat](docs/FIRMWARE-BUILD.md), firmware and Android app |
 | `tests` | Tests, and `vectors.json`: patterns any other version must match exactly |
 | `docs` | Design brief, plan, experiments and credits |
 

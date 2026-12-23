@@ -428,7 +428,7 @@ y=page('The numbers so far','Agreed = decided. Starting = a first number to tune
 y=head('The job',y+4)
 y=table(y,[('What it does','Beat LoRa at one job: short, secure commands that you know have landed. Not for updates or bulk data.','Agreed'),
 ('Hardware','A plain ESP32-S3 at each end. No extra radio chip. A second board, on page 21, is being looked into as well.','Agreed'),
-('Where it fits','A firmware and an app of its own, separate from Ratcomms.','Agreed'),
+('Where it fits','A clone of Ratcomms, app and firmware, with LoRat as its only link.','Agreed'),
 ('Speed','About 0.3 seconds from press to action, and 0.43 to the answer.','Starting'),
 ('Range','Beat ESP-NOW long range in the same spot. Measure that first, with a walk test outside.','Open')])
 y=head('The signal',y)
