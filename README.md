@@ -17,7 +17,7 @@ Securing the signal itself like this is called **transmission security**.
 
 Change the time, the command or the key, and the whole pattern changes. An old recording doesn't fit any more.
 
-**[Read the design brief (PDF, 20 pages)](docs/LoRat-design-brief.pdf)** for how it works, with pictures, and how it compares with LoRa.
+**[Read the design brief (PDF, 21 pages)](docs/LoRat-design-brief.pdf)** for how it works, with pictures, and how it compares with LoRa.
 
 ## What the simulation says
 
@@ -25,7 +25,7 @@ Change the time, the command or the key, and the whole pattern changes. An old r
 
 - **Weak signals:** 99 in 100 commands are heard at 4.5 dB per tone. On paper that's 9 dB better than fast LoRa (SF7), and
   3.5 dB short of the slowest (SF12), in 64 ms instead of over a second. LoRa is carrying a whole message in that time; LoRat
-  only picks one of about ten known commands.
+  only picks one of about ten commands here.
 - **False openings:** the pass mark is set for one in 100 years. That holds for noise, interference and flooding alike.
 - **Flooding:** a gate that only adds up loudness opens when someone blasts a third of the frequencies. This one ranks the
   spots by loudness instead, and without the key that's always pure luck.
@@ -35,7 +35,7 @@ It leaves out walls, echoes, antennas, real crystals and how much power the chip
 
 ## Sending and answering
 
-The next piece is a full protocol with no header: sender, message number, "got it" and resends are all baked into the pattern, for commands and for typed text. Ping, signal strength, status, time, roll call and dummy messages are built in. [Read the draft](docs/PROTOCOL.md).
+The next piece is a full protocol with no header: sender, message number, "got it" and resends are all baked into the pattern. It carries bytes, so it can send anything, about 7 bytes a second. Commands such as "open" are names for certain bytes. Ping, signal strength, status, time, roll call and dummy messages are built in. [Read the draft](docs/PROTOCOL.md).
 
 ## The science
 

@@ -1,123 +1,139 @@
 {
- "block_ms": 139.8,
- "call_checks_per_second": 101493,
+ "symbol_ms": 139.8,
+ "symbols_per_second": 7.15,
+ "bits_per_second": 57.2,
+ "listen_up_checks_per_second": 101493,
+ "first_byte_patterns": 10240,
+ "next_byte_patterns": 512,
  "pass_marks": {
-  "call": 11307,
-  "command": 13174,
-  "answer": 12036,
-  "letter": 12746
+  "listen up": 11307,
+  "first byte": 13575,
+  "next byte": 12746,
+  "answer": 12746
  },
  "by_db": {
   "2.0": {
-   "call": 0.9473,
-   "command": 0.4738,
-   "answer": 0.826,
-   "letter": 0.6198,
-   "command and answer, one try": 0.3707,
-   "command and answer, up to 5 tries": 0.9013,
-   "hello and answer, one try": 0.0339,
-   "hello and answer, up to 5 tries": 0.1583
+   "listen up": 0.9443,
+   "first byte": 0.3267,
+   "next byte": 0.598,
+   "answer": 0.598,
+   "one byte and answer, one try": 0.1845,
+   "one byte and answer, up to 5 tries": 0.6393,
+   "hello and answer, one try": 0.0141,
+   "hello and answer, up to 5 tries": 0.0686
   },
   "2.5": {
-   "call": 0.988,
-   "command": 0.6993,
-   "answer": 0.9365,
-   "letter": 0.8143,
-   "command and answer, one try": 0.647,
-   "command and answer, up to 5 tries": 0.9945,
-   "hello and answer, one try": 0.2316,
-   "hello and answer, up to 5 tries": 0.7321
+   "listen up": 0.9845,
+   "first byte": 0.5727,
+   "next byte": 0.8073,
+   "answer": 0.8073,
+   "one byte and answer, one try": 0.4552,
+   "one byte and answer, up to 5 tries": 0.952,
+   "hello and answer, one try": 0.156,
+   "hello and answer, up to 5 tries": 0.5718
   },
   "3.0": {
-   "call": 0.9982,
-   "command": 0.879,
-   "answer": 0.9855,
-   "letter": 0.9367,
-   "command and answer, one try": 0.8647,
-   "command and answer, up to 5 tries": 1.0,
-   "hello and answer, one try": 0.6237,
-   "hello and answer, up to 5 tries": 0.9925
+   "listen up": 0.999,
+   "first byte": 0.7973,
+   "next byte": 0.9363,
+   "answer": 0.9363,
+   "one byte and answer, one try": 0.7457,
+   "one byte and answer, up to 5 tries": 0.9989,
+   "hello and answer, one try": 0.5364,
+   "hello and answer, up to 5 tries": 0.9786
   },
   "3.5": {
-   "call": 1.0,
-   "command": 0.9677,
-   "answer": 0.9988,
-   "letter": 0.9862,
-   "command and answer, one try": 0.9665,
-   "command and answer, up to 5 tries": 1.0,
-   "hello and answer, one try": 0.9019,
-   "hello and answer, up to 5 tries": 1.0
+   "listen up": 1.0,
+   "first byte": 0.923,
+   "next byte": 0.9842,
+   "answer": 0.9842,
+   "one byte and answer, one try": 0.9085,
+   "one byte and answer, up to 5 tries": 1.0,
+   "hello and answer, one try": 0.8391,
+   "hello and answer, up to 5 tries": 0.9999
   },
   "4.0": {
-   "call": 1.0,
-   "command": 0.9948,
-   "answer": 1.0,
-   "letter": 0.9978,
-   "command and answer, one try": 0.9948,
-   "command and answer, up to 5 tries": 1.0,
-   "hello and answer, one try": 0.9836,
+   "listen up": 1.0,
+   "first byte": 0.988,
+   "next byte": 0.999,
+   "answer": 0.999,
+   "one byte and answer, one try": 0.987,
+   "one byte and answer, up to 5 tries": 1.0,
+   "hello and answer, one try": 0.9821,
    "hello and answer, up to 5 tries": 1.0
   },
   "4.5": {
-   "call": 1.0,
-   "command": 0.9998,
-   "answer": 1.0,
-   "letter": 0.9998,
-   "command and answer, one try": 0.9998,
-   "command and answer, up to 5 tries": 1.0,
-   "hello and answer, one try": 0.9985,
+   "listen up": 1.0,
+   "first byte": 0.9992,
+   "next byte": 0.9998,
+   "answer": 0.9998,
+   "one byte and answer, one try": 0.999,
+   "one byte and answer, up to 5 tries": 1.0,
+   "hello and answer, one try": 0.9978,
    "hello and answer, up to 5 tries": 1.0
   },
   "5.0": {
-   "call": 1.0,
-   "command": 1.0,
+   "listen up": 1.0,
+   "first byte": 1.0,
+   "next byte": 1.0,
    "answer": 1.0,
-   "letter": 1.0,
-   "command and answer, one try": 1.0,
-   "command and answer, up to 5 tries": 1.0,
+   "one byte and answer, one try": 1.0,
+   "one byte and answer, up to 5 tries": 1.0,
    "hello and answer, one try": 1.0,
    "hello and answer, up to 5 tries": 1.0
   },
   "5.5": {
-   "call": 1.0,
-   "command": 1.0,
+   "listen up": 1.0,
+   "first byte": 1.0,
+   "next byte": 1.0,
    "answer": 1.0,
-   "letter": 1.0,
-   "command and answer, one try": 1.0,
-   "command and answer, up to 5 tries": 1.0,
+   "one byte and answer, one try": 1.0,
+   "one byte and answer, up to 5 tries": 1.0,
    "hello and answer, one try": 1.0,
    "hello and answer, up to 5 tries": 1.0
   },
   "6.0": {
-   "call": 1.0,
-   "command": 1.0,
+   "listen up": 1.0,
+   "first byte": 1.0,
+   "next byte": 1.0,
    "answer": 1.0,
-   "letter": 1.0,
-   "command and answer, one try": 1.0,
-   "command and answer, up to 5 tries": 1.0,
+   "one byte and answer, one try": 1.0,
+   "one byte and answer, up to 5 tries": 1.0,
    "hello and answer, one try": 1.0,
    "hello and answer, up to 5 tries": 1.0
   }
  },
- "letters_at_5_db": {
-  "right": 500,
-  "wrong": 0,
-  "not sure": 0
- },
- "letters_at_2_db": {
-  "right": 278,
-  "wrong": 0,
-  "not sure": 222
+ "read": {
+  "first byte, 2 dB": {
+   "right": 153,
+   "wrong": 0,
+   "not sure": 347
+  },
+  "first byte, 5 dB": {
+   "right": 500,
+   "wrong": 0,
+   "not sure": 0
+  },
+  "next byte, 2 dB": {
+   "right": 280,
+   "wrong": 0,
+   "not sure": 220
+  },
+  "next byte, 5 dB": {
+   "right": 500,
+   "wrong": 0,
+   "not sure": 0
+  }
  },
  "seconds": {
-  "command and answer": 0.43,
-  "hello and answer": 1.13,
+  "command": 0.43,
   "ping": 0.43,
-  "status": 0.43,
-  "signal": 0.57,
-  "time": 0.57,
-  "roll call, each board": 0.43,
-  "custom number": 0.57,
-  "reading, 2 bytes": 0.71
+  "status": 0.57,
+  "signal": 0.71,
+  "time": 0.71,
+  "temperature": 0.71,
+  "hello": 1.13,
+  "16 raw bytes": 2.67,
+  "64 bytes, the most": 9.24
  }
 }
