@@ -2,6 +2,7 @@
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
 # Nothing here has been tried on a board yet. Only the owner marks something as tested.
 
+Compare with ESP-NOW is gone from Tools
 Vehicle is gone from the setup pages. It was left over from Ratcomms
 A new message takes the place of the last one, instead of stacking up on the page
 Boards aren't hearing anything yet: every try at listening stops early. The board now tries it four ways as it starts, and puts what failed and why in the log

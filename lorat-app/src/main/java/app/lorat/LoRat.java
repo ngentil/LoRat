@@ -25,7 +25,7 @@ import java.util.Map;
 
 /**
  * LoRat's own pages: the link (partners, signal, ping, status, time, roll call, messages, settings), the link, range and long tests,
- * the heat map, Compare with ESP-NOW, the loudness test, and the hold-to-accept pages (installing, letting LoRat switch outputs).
+ * the heat map, the loudness test, and the hold-to-accept pages (installing, letting LoRat switch outputs).
  * The board does the radio; these pages send it {"cmd":"lorat","do":...} over USB and read the answers.
  */
 final class LoRat extends LivePage {
@@ -38,7 +38,7 @@ final class LoRat extends LivePage {
     /** The Board menu row's line. */
     static String line(JSONObject info) { return "Partners, signal, ping, messages and power"; }
 
-    private static final int MAIN = 0, LINK = 1, RANGE = 2, LONG = 3, COMPARE = 4, LOUD = 5, WIPE = 6, SWITCH = 7;
+    private static final int MAIN = 0, LINK = 1, RANGE = 2, LONG = 3, LOUD = 5, WIPE = 6, SWITCH = 7;
     private int mode = MAIN;
     private Runnable afterWipe;
     private volatile JSONObject link;          // the board's "lorat" object, from {"cmd":"partners"}
@@ -56,8 +56,6 @@ final class LoRat extends LivePage {
 
     void longTest() { mode = LONG; show(); }
 
-    void compare() { mode = COMPARE; show(); }
-
     void loudness() { mode = LOUD; show(); }
 
     /** The red page before installing: hold for three seconds, then {@code go} runs. */
@@ -69,7 +67,6 @@ final class LoRat extends LivePage {
             case LINK: buildLinkTest(); break;
             case RANGE: buildRun(true); break;
             case LONG: buildRun(false); break;
-            case COMPARE: buildCompare(); break;
             case LOUD: buildLoudness(); break;
             case WIPE: buildWipe(); break;
             case SWITCH: buildSwitch(); break;
@@ -380,7 +377,6 @@ final class LoRat extends LivePage {
                         }
                         if (!g.optBoolean("running")) break;
                     }
-                    if (range) saveRange();
                 } catch (Exception e) { said = String.valueOf(e.getMessage()); }
             });
         });
@@ -405,24 +401,6 @@ final class LoRat extends LivePage {
             LocationManager lm = (LocationManager) a.getSystemService(Context.LOCATION_SERVICE);
             return lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
         } catch (SecurityException | NullPointerException e) { return null; }
-    }
-
-    /** Keeps the last range test's numbers for Compare with ESP-NOW. */
-    private void saveRange() {
-        if (rows.isEmpty()) return;
-        double[] last = rows.get(rows.size() - 1), first = rows.get(0);
-        float far = 0;
-        for (double[] r : rows) {
-            if (r[1] == 0 || first[1] == 0) continue;
-            float[] d = new float[1];
-            Location.distanceBetween(first[1], first[2], r[1], r[2], d);
-            if (d[0] > far) far = d[0];
-        }
-        try {
-            JSONObject l = new JSONObject().put("r0", Math.round(far)).put("r1", LoRatText.pct((int) last[4], (int) last[3]))
-                    .put("r2", LoRatText.pct((int) last[5], (int) last[3])).put("r3", runNow == null ? "" : String.valueOf(runNow.optInt("rtt_ms_avg")));
-            a.settings.edit().putString("lorat_last_range", l.toString()).apply();
-        } catch (Exception ignored) {}
     }
 
     /** Where each ping was sent from, as dots: green answered first try, amber within five, red no answer. No street map under it. */
@@ -456,58 +434,6 @@ final class LoRat extends LivePage {
                 c.drawCircle(x, y, 9, p);
             }
         }
-    }
-
-    // ================= compare with ESP-NOW =================
-
-    private void buildCompare() {
-        a.title("Compare with ESP-NOW");
-        LinearLayout c = a.card();
-        a.text(c, "Do the same walk with the Ratcomms app's range test and with LoRat's, then type both in here. Nothing here is sent anywhere.", 14, false);
-        JSONObject e = load("lorat_cmp_espnow"), l = load("lorat_cmp_lorat");
-        TextView sum = a.text(c, "", 15, true);
-        a.sub("ESP-NOW (from the Ratcomms app)");
-        LinearLayout ce = a.card();
-        EditText[] ee = fields(ce, e);
-        a.sub("LoRat");
-        LinearLayout cl = a.card();
-        EditText[] le = fields(cl, l);
-        a.button(cl, "Fill in from my last LoRat range test", v -> {
-            JSONObject r = load("lorat_last_range");
-            for (int i = 0; i < 4; i++) if (!r.optString("r" + i).isEmpty()) le[i].setText(r.optString("r" + i));
-        });
-        Runnable show = () -> {
-            StringBuilder b = new StringBuilder();
-            JSONObject e2 = read(ee), l2 = read(le);
-            for (int i = 0; i < LoRatText.COMPARE_ROWS.length; i++) b.append(LoRatText.compareLine(e2, l2, i)).append("\n");
-            sum.setText(b.toString().trim());
-        };
-        show.run();
-        a.mainButton(a.page, "Save", v -> {
-            a.settings.edit().putString("lorat_cmp_espnow", read(ee).toString()).putString("lorat_cmp_lorat", read(le).toString()).apply();
-            show.run();
-            a.toastPage("Saved on this phone");
-        });
-        a.back(a::boardPage);
-    }
-
-    private JSONObject load(String k) {
-        try { return new JSONObject(a.settings.getString(k, "{}")); } catch (Exception x) { return new JSONObject(); }
-    }
-
-    private EditText[] fields(LinearLayout c, JSONObject o) {
-        EditText[] r = new EditText[LoRatText.COMPARE_ROWS.length];
-        for (int i = 0; i < r.length; i++) {
-            a.text(c, LoRatText.COMPARE_ROWS[i], 13, false);
-            r[i] = a.edit(c, o.optString("r" + i), "");
-        }
-        return r;
-    }
-
-    private static JSONObject read(EditText[] f) {
-        JSONObject o = new JSONObject();
-        for (int i = 0; i < f.length; i++) try { o.put("r" + i, f[i].getText().toString().trim()); } catch (Exception ignored) {}
-        return o;
     }
 
     // ================= the loudness test (bench test 1) =================

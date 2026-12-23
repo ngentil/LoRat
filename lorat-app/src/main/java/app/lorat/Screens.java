@@ -24,7 +24,7 @@ final class Screens {
             BACKUP = "Backup", SETTINGS = "Settings", LIGHTS = "What the light means", RESTART_THIS = "Restart a board",
             RULES = "Rules", READINGS = "Readings", REWIRE = "Rewire this board",
             SURVEY = "Site survey", RELAYS = "Relay finder", CARDS = "Card reader tester", NFC = "Write an NFC tag", GATEWAY = "Gateway", ADD_GATEWAY = "Add a gateway", DETAILED = "Detailed setup",
-            LORAT = "LoRat", RANGE = "Range test", LONG = "Long test", COMPARE = "Compare with ESP-NOW", LOUDNESS = "Loudness test";
+            LORAT = "LoRat", RANGE = "Range test", LONG = "Long test", LOUDNESS = "Loudness test";
 
     /** The plain line under Rewire this board (item 39). */
     static String rewireLine(boolean tx) {
@@ -108,14 +108,13 @@ final class Screens {
     static List<String> tools(boolean linkTest, boolean nfc, boolean detailed) {
         List<String> l = new ArrayList<>();
         if (linkTest) { l.add(LINK_TEST); l.add(RANGE); l.add(LONG); }
-        l.add(COMPARE);   // type in the Ratcomms app's results from the same walk
         if (nfc) l.add(NFC);
         if (detailed && !Product.VEHICLES) l.add(DETAILED);
         return l;
     }
 
     /** The Tools row's grey line on the board page. */
-    static String toolsLine(boolean linkTest) { return (linkTest ? "Link test, range test, long test, " : "") + "compare with ESP-NOW, NFC tag"; }
+    static String toolsLine(boolean linkTest) { return (linkTest ? "Link test, range test, long test, " : "") + "NFC tag"; }
 
     /** The Troubleshooting menu. */
     static List<String> trouble() { return Arrays.asList(LIGHTS); }

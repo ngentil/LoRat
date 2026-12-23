@@ -138,15 +138,6 @@ final class LoRatText {
         return b.toString();
     }
 
-    /** The two sides of "Compare with ESP-NOW": typed-in numbers, kept on the phone. */
-    static final String[] COMPARE_ROWS = {"Furthest it answered (m)", "Answered first try (%)", "Answered within five tries (%)", "Round trip (ms)", "Where and how"};
-
-    static String compareLine(JSONObject espnow, JSONObject lorat, int row) {
-        String k = "r" + row;
-        String e = espnow == null ? "" : espnow.optString(k), l = lorat == null ? "" : lorat.optString(k);
-        return COMPARE_ROWS[row] + ": ESP-NOW " + (e.isEmpty() ? "-" : e) + ", LoRat " + (l.isEmpty() ? "-" : l);
-    }
-
     /** Partners' node names from a "partners" answer. */
     static String[] partners(JSONObject linkInfo) {
         JSONArray ps = linkInfo == null ? null : linkInfo.optJSONArray("partners");

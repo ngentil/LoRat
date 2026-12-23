@@ -35,9 +35,9 @@ public class ScreensTest {
         m = Screens.boardMenu(false, true, true, false, true, true);
         assert m.equals(Arrays.asList("Copy this setup", "Backup", "Settings", "Restart a board")) : "no USB: " + m;
 
-        // Tools: LoRat's link test, range test and long test for a set-up board; Compare with ESP-NOW always. No site
+        // Tools: LoRat's link test, range test and long test for a set-up board. No site
         // survey, relay finder or card reader tester.
-        assert Screens.tools(true, true, false).equals(Arrays.asList("Link test", "Range test", "Long test", "Compare with ESP-NOW", "Write an NFC tag"))
+        assert Screens.tools(true, true, false).equals(Arrays.asList("Link test", "Range test", "Long test", "Write an NFC tag"))
                 : Screens.tools(true, true, false);
         assert !Screens.tools(false, false, false).contains("Link test");
         assert Screens.toolsLine(true).startsWith("Link test") && !Screens.toolsLine(false).contains("Link test");

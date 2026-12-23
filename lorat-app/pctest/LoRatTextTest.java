@@ -46,7 +46,6 @@ public class LoRatTextTest {
         assert s.startsWith("heard 1 min ago") && s.contains("10.0 dB") && s.contains("1 no answer") : s;
         assert LoRatText.partner(new JSONObject().put("heard_s_ago", -1)).startsWith("not heard yet, no session yet");
 
-        assert LoRatText.compareLine(new JSONObject().put("r0", "300"), new JSONObject(), 0).equals("Furthest it answered (m): ESP-NOW 300, LoRat -");
         assert LoRatText.partners(new JSONObject().put("partners", new org.json.JSONArray().put(p))).length == 1;
         assert LoRatText.powerUp(4, 6).contains("4 to 6 dBm");
         assert LoRatText.power(4, 0).equals("4 dBm") && LoRatText.power(20, 3).equals("20 dBm + boost 3");

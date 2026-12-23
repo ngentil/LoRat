@@ -413,7 +413,6 @@ class BoardHome extends LivePage {
                     break;
                 case Screens.RANGE: a.row(l, r, "Walk away: it keeps sending and keeps a list, with GPS if it's on", v -> new LoRat(a).rangeTest()); break;
                 case Screens.LONG: a.row(l, r, "Leave it running: a message every 30 seconds, for hours", v -> new LoRat(a).longTest()); break;
-                case Screens.COMPARE: a.row(l, r, "Type in the Ratcomms app's results from the same walk", v -> new LoRat(a).compare()); break;
                 case Screens.SURVEY: a.row(l, r, "Signal from the other boards", v -> new SurveyPage(a).show()); break;
                 case Screens.RELAYS: a.row(l, r, "Work out which pin drives which relay", v -> new RelayFinder(a).show()); break;
                 case Screens.CARDS: a.row(l, r, "Check a Wiegand reader", v -> new WiegandPage(a).show()); break;
