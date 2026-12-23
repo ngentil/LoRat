@@ -53,6 +53,7 @@ jobs:
         shell: bash
         run: |
           . $IDF_PATH/export.sh >/dev/null
+          python -m pip install -q "esptool==5.7.0"   # the Makefile uses esptool 5's spelling (merge-bin, --flash-mode)
           cd firmware
           make VERSION="$VERSION" RUN="$GITHUB_RUN_NUMBER" ESPTOOL="python -m esptool"
           make VERSION="$VERSION" ESPTOOL="python -m esptool" flash-image
@@ -63,6 +64,7 @@ jobs:
           . $IDF_PATH/export.sh >/dev/null
           python $IDF_PATH/tools/idf_tools.py install qemu-xtensa >/dev/null
           . $IDF_PATH/export.sh >/dev/null
+          python -m pip install -q "esptool==5.7.0"
           cd firmware && make ESPTOOL="python -m esptool" qemu-test
       - uses: actions/upload-artifact@v4
         with:
