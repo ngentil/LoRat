@@ -1,10 +1,14 @@
 # LoRat
 
-**Low Rate Authenticated Tones.** An idea for a new radio format, for one job: sending short, secure commands like "turn on", and knowing they landed.
+**Low Rate Authenticated Tones.**
 
-There are two boards. The **TX** sends the command. The **RX** receives it and switches something: a light, a pump or a gate, for example.
+**LoRat is an experimental radio format for wireless control, running on a plain ESP32-S3 with no extra radio chip.** It sends short commands from a TX to an RX, and the RX confirms each one. The RX then switches something: a light, a pump or a gate, for example.
 
-> **It's all simulated so far.** LoRat is an idea that works on a computer. Nothing has been sent over the air, and no real radio has been tested. It might not work on real boards. Don't use it to control anything real.
+There's no packet. The command, a shared key and the time go through HMAC-SHA256, and the result picks a pattern of 64 short tones across 128 frequencies. The RX works out the same pattern and listens for it. If it matches, the command is genuine. Without the key you can't make a valid one, and old recordings go stale.
+
+It trades speed for range and security, at about 7 bytes a second. The target is two to three times the range of ESP-NOW.
+
+> **Status: simulation only.** It hasn't been tested on real radios yet, and it might not work on them. Don't use it to control anything real.
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. **LoRat isn't LoRa.** It isn't made, approved or supported by Semtech or the LoRa Alliance, and it has no connection with either. It doesn't use LoRa's modulation or chips, and it can't talk to LoRa devices.
 >
@@ -27,7 +31,7 @@ Change the time, the command or the key, and the whole pattern changes. An old r
 
 ## What the simulation says
 
-These are computer results, not radio tests.
+These are computer results, not radio tests. The radio side is simulated in our own Python code. The receiver code has also been run on Espressif's own ESP32-S3 emulator, where [it just keeps up](docs/S3-SPEED.md).
 
 ![How often a weak command is heard, and how close attacks get to fooling the RX](docs/img/results.png)
 
