@@ -75,7 +75,7 @@ The first byte says what kind of message it is. This list is public and still a 
 | 32 to 34 | temperature, humidity, vibration | 2 bytes |
 | 64 | text | Up to 63 bytes of UTF-8. An emoji is 4 |
 | 128 to 239 | **Yours**: 112 names set in the app | Nothing, or up to 63 bytes |
-| 240 to 244 | ping, signal, status, time, dummy | See [built-in tools](#built-in-tools) |
+| 240 to 245 | ping, signal, status, time, dummy, back to normal | See [built-in tools](#built-in-tools) |
 | The rest | Spare, for later | |
 
 - **A board that doesn't know a byte answers "unknown"** and does nothing. So old boards cope when new names are added.
@@ -111,6 +111,7 @@ Someone without the key can't read any of it. They can still see that something 
 | **Status** | 1 byte: battery (mains, good, low, nearly flat), health (fine, warning, fault), main output on or off, and whether it has restarted since last asked | 0.57 s |
 | **Time** | 2 bytes: the other board's clock, to about a thousandth of a second | 0.71 s |
 | **Dummy** | Nothing, and the board does nothing. Off to start with, see [below](#dummy-messages) | 0.43 s |
+| **Back to normal** | Nothing after "done". The board leaves LoRat and restarts on its normal link, so LoRat can't reach it any more | 0.43 s |
 | **Roll call** | Who's there and who isn't. It's a ping to each board in turn, with that board's own key | 0.43 s a board |
 
 **Signal**

@@ -24,14 +24,28 @@
 
 ## How it fits together
 
-**A second firmware image.** Ratcomms' normal firmware is Arduino on ESP-IDF 4.4, with Wi-Fi and Bluetooth in it. LoRat needs the bare radio, both cores and half the fast memory, so they can't be one image.
+**One firmware, with LoRat inside it.** LoRat can't run beside Espressif's radio software, because both want the whole radio. So the board does one or the other, and picks when it starts.
 
-- Built by its own job in RATCOMMS (`lorat/`, in the `espressif/idf:v5.5.5` container), and released and carried by the app beside the normal firmware. If it fails to build, the normal release still goes out.
-- **The normal firmware doesn't change.** It must build exactly as before.
-- Picking the LoRat link installs it over USB into the board's other app slot, and picks that slot. Going back picks the normal one. **Never overwrite the only copy** of the normal firmware. If the normal firmware is running from the second slot,
-  move it to the first one, checked, before anything else, or refuse and say why.
-- The normal settings, groups and keys stay on the board untouched. LoRat keeps its own settings in its own place.
-- Check first that the bootloader already on these boards starts an image like this. If it doesn't, stop and say so. Don't replace bootloaders.
+1. Picking LoRat in setup shows a box: **"The board has to restart to use LoRat. It can't use its other links at the same time. Bluetooth will be off, so you'll need the cable."** Restart, or Cancel.
+2. The app saves the choice on the board and restarts it. It takes seconds. Nothing is loaded over the cable.
+3. Very early in start-up, before Wi-Fi, Bluetooth or most of the memory is set up, the board checks that choice. LoRat: it starts LoRat and nothing else. Anything else: it carries on exactly as it does today.
+4. Picking another link does the same in reverse.
+
+**How to build that.** LoRat's radio code needs fixed areas of fast memory that the normal firmware also uses, so it can't just be called like a function. The way to try first: build LoRat as its own program, in the `espressif/idf:v5.5.5` container, put
+the finished program inside the normal firmware's file, and have that early check load it and jump to it. esp32-sdr-trx already runs from memory like this.
+
+**If that can't be made reliable,** put LoRat in the board's other app slot, installed along with the normal firmware so it's already there. Whoever's using it sees no difference: the same box, the same quick restart. Then the slot rules apply: never overwrite the
+only copy of the normal firmware, check which slot it runs from first, and check that the bootloader already on these boards starts it. Say which way was used, and why.
+
+- **Only the N16R8 firmware changes,** and only by that check and the program it carries. With any other link picked it must behave exactly as before. Other boards' firmware must build the same as before.
+- The normal settings, groups and keys stay as they are. LoRat reads its own settings from its own place.
+
+**Getting back out.** A board must never be stuck in LoRat:
+- Over the cable, by picking another link.
+- **"Go back to normal"** sent over LoRat from the other board (byte 245). It answers "done", then restarts on its normal link. The app asks twice, and says to move the far board first, because the near one can't reach it afterwards.
+- Hold the board's BOOT button for 5 seconds.
+- By itself, if LoRat fails to start three times in a row.
+
 - It speaks the same JSON console over USB as the normal firmware, so the app's own screens work. `info` says `"link":"lorat"`. A command it can't do answers with a plain reason, not silence.
 - Inputs, debouncing and outputs should come from the normal firmware's own files where they have no Arduino in them (`router.*` is already tested on a PC). Don't write a second set of rules.
 
@@ -56,8 +70,8 @@
 
 **One build, one release, with everything in it.** The order below is only the order to write it in. Work on a branch and merge once, when all of it is done and green: every push to `main` makes a release.
 
-**1. The image, the slots, and the loudness test.**
-Install, go back, and [experiment 1](experiments/01-tone-power.md) as a guided page: one board sends Espressif's own tone and then ordinary Wi-Fi packets, the other measures both, and the app fills in the table and saves it. Fixed gain on the receiver.
+**1. Switching over, and the loudness test.**
+Into LoRat, back to normal, and [experiment 1](experiments/01-tone-power.md) as a guided page: one board sends Espressif's own tone and then ordinary Wi-Fi packets, the other measures both, and the app fills in the table and saves it. Fixed gain on the receiver.
 The page says whether it passed, and it's the first thing the LoRat page asks for.
 
 **2. The radio, both ways.**
@@ -107,14 +121,14 @@ messages. The RX uses the same map of inputs to outputs as any other link.
 - The board's patterns match `tests/vectors.json`, and the receiver gives the same answers as this repo's.
 - Two pretend boards: 1,000 messages of every kind at 5 dB, none read wrong, none acted on twice.
 - Attacks: a recording played back straight away, a slot later, and after a power cut on either side. A played-back "lost". The wrong key. Every spot blasted. None of them switches anything.
-- Slot switching against a pretend board, with the cable pulled at every step. The normal firmware is always recoverable.
-- The normal firmware's tests and builds stay green, and its images are unchanged.
+- Switching over against a pretend board, with the cable or the power pulled at every step. It always comes back on one link or the other, never stuck.
+- The normal firmware's tests and builds stay green, and boards that can't do LoRat get the same images as before.
 
 ## On the bench, in this order
 
 **Spare boards only.** One of the projects behind this warns that this kind of thing may change a radio for good.
 
-1. Install on one board, go back to normal, and check its settings are still there.
+1. Switch one board to LoRat and back, each way out in turn, and check its settings are still there.
 2. The loudness test. **If the tone is more than 30 dB weaker than Wi-Fi, stop here.**
 3. Listen for 10 minutes with nothing sending. Nothing heard, no lost samples.
 4. Two boards a metre apart, low power: ping, a hundred times.
