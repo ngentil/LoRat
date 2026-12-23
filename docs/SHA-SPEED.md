@@ -14,6 +14,18 @@ Every pattern of tones takes four rounds of SHA-256. The S3 has a unit that does
 
 The busiest moment moves from the later bytes to the first byte. That one is mostly adding up patterns and reading them out of PSRAM, so the SHA unit can't help it much.
 
+## The two cores aren't equally busy
+
+The table above is both cores added together. That only fits if the work can be shared evenly. Catching samples is: 59% of each core. If all of LoRat's own work sits on the first core, it looks like this, with the SHA unit:
+
+| | First core | Second core |
+|---|---|---|
+| Listening | 99% | 59% |
+| The first byte | **116%** | 59% |
+| Each byte after | 82% | 59% |
+
+Over 100% means it falls behind: about 22 ms by the end of the first byte. So either some of the work moves to the second core, or about 22 ms of samples have to be stored while it catches up. This is still an estimate.
+
 ## The simple way is enough
 
 | | Instructions a pattern | Cycles a pattern, with the unit's time |
