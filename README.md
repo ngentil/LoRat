@@ -31,6 +31,11 @@ Change the time, the command or the key, and the whole pattern changes. An old r
 
 It leaves out walls, echoes, antennas, real crystals and how much power the chip really puts out. Full numbers: [`results/results.json`](results/results.json).
 
+## The science
+
+Every claim here should come from a test you can check or repeat. Each one is written up as aim, hypothesis, method, results and conclusion. The guess is published **before** the test is run, and failures stay up too.
+See [the experiments](docs/experiments/README.md). First up: [how strong a tone can a plain ESP32-S3 send?](docs/experiments/01-tone-power.md)
+
 ## Hardware
 
 1. **A plain ESP32-S3** at each end, 2.4 GHz, no extra radio chip.
@@ -52,7 +57,7 @@ python -m sim.figures       # redraw the pictures
 | `lorat` | Reference code: the pattern, and how the gate decides |
 | `sim` | The simulation and its charts |
 | `tests` | Tests, and `vectors.json`: patterns any other version must match exactly |
-| `docs` | Design brief, plan and credits |
+| `docs` | Design brief, plan, experiments and credits |
 
 ## Credits
 

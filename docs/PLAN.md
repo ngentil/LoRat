@@ -8,6 +8,7 @@ Steps 3 to 5 are run from the Ratcomms app: see [the first radio test](FIRST-RAD
 
 - [ ] **1. Walk test ESP-NOW long range, outside.** Pass: a real distance to beat.
 - [x] **2. Simulate it.** Pass: false openings rare enough to trust. First pass done. Still to add: echoes, and two remotes at once.
+- [ ] **2a. How strong is the tone?** [Experiment 1](experiments/01-tone-power.md), before building anything else. Pass: no more than 20 dB weaker than the same board's Wi-Fi.
 - [ ] **3. One tone from an S3.** Pass: it stays inside 2400 to 2483.5 MHz, and its power is known. Needs a receiver that reaches 2.4 GHz.
 - [ ] **4. Fixed pattern, S3 to S3.** Pass: the second board finds the pips by itself, with no PC.
 - [ ] **5. The real HMAC pattern.** Pass: right key opens; wrong keys, old recordings and flooding never do.
