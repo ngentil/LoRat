@@ -14,6 +14,8 @@ uint32_t fake_cycles;
 volatile uint32_t capture_stop_wanted;
 static uint32_t cost = 65000, pushed, seen, gaps, calls, wrong, unit_n = 240, pushed_ok;
 static air_t air;
+static int model;                // the receiver's steps cost what they did on the first board in slow mode, not `cost`
+static uint32_t light = 66 * 240, heavy = 281 * 240, jitter;
 uint64_t hw_raw(void) { return fake_cycles / 960u; }
 unsigned dsp_unit(const dsp_config *c, const uint32_t *cur, const uint32_t *prev, unsigned first, unsigned count, uint32_t start, int hist,
                   uint8_t *out, void (*p)(void)) {
@@ -27,7 +29,20 @@ unsigned dsp_unit_core1(const dsp_config *c, const uint32_t *cur, const uint32_t
                         int hist, uint8_t *out, void (*p)(void)) { return dsp_unit(c, cur, prev, first, count, start, hist, out, p); }
 void air_samples(air_t *a, const int16_t (*iq)[2], int n) {
   for (int i = 0; i < n; i++) if (iq[i][0] != (int16_t)(seen + gaps + (uint32_t)i)) wrong++;
-  seen += (uint32_t)n; calls++; a->ch.rx.tick++; fake_cycles += cost;
+  seen += (uint32_t)n; calls++;
+  if (!model) { a->ch.rx.tick++; fake_cycles += cost * (uint32_t)n / 137; return; }
+  chain_t *c = &a->ch;             // counts samples as chain_samples does: a quarter pip is 64 of 15 made from every 32
+  uint32_t c0 = light * (uint32_t)n / 137;       // mixing and resampling: by the sample
+  for (int i = 0; i < n; i++) {
+    if (++c->nin < 32) continue;
+    c->nin = 0; c->have += 15;
+    if (c->have < 64) continue;
+    c->have -= 64;
+    if (c->rx.slow && ++c->rx.sub < 4) continue;
+    c->rx.sub = 0; c->rx.tick++;
+    c0 += heavy - light + (jitter = (jitter * 5 + 7) % 26) * 240;       // 281 to 306 us
+  }
+  fake_cycles += c0;
 }
 void chain_gap(chain_t *c, uint64_t raw) { (void)c; gaps += (uint32_t)raw; }
 
@@ -35,6 +50,32 @@ static int bad;
 static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) bad++; }
 static uint32_t seq;
 static void unit(void) { if (seq & 1) stream_unit_core1(seq, 0, 0, 0, 0, 0, 0); else stream_unit(seq, 0, 0, 0, 0, 0, 0); seq++; }
+
+// Core 0's time as measured on a board: every two banks (1,920 us) it's busy catching for 1,328 us, then has 592 us before its
+// bank is full. Gives the share of samples lost, in thousandths, and counts the times it switched too late.
+static int too_late;
+static uint32_t catching = 1328, run_cycles = 26;              // us of catching, and pairs of banks in a run (50 ms)
+static uint32_t schedule(int slow, int cycles) {
+  memset(&air, 0, sizeof air); memset(&feed, 0, sizeof feed);
+  air.ch.raw = 1u << 30; air.ch.rx.slow = slow;
+  model = 1; pushed = seen = gaps = seq = 0; too_late = 0;
+  stream_begin(); feed_begin(0);
+  uint32_t t = fake_cycles;
+  for (int i = 0; i < cycles; i++, t += 1920 * 240) {
+    if (i && i % (int)run_cycles == 0) {                       // a new run: what's in the ring is dropped, with the break
+      gaps += feed.head - feed.tail + (feed.lost - feed.lost_taken);
+      stream_begin(); seq = 0; feed_begin(0);
+    }
+    unit();                                                    // the other core's
+    unit();                                                    // and its own, by the end of its catching
+    if ((int32_t)(fake_cycles - (t + catching * 240)) < 0) fake_cycles = t + catching * 240;
+    uint32_t full = t + 1920 * 240;
+    while ((int32_t)(full - fake_cycles) > 0) { stream_poll((full - fake_cycles) / 15); fake_cycles += 240; }
+    if (fake_cycles - full > 512 * 15) too_late++;             // capture.c's margin
+  }
+  model = 0;
+  return (uint32_t)((uint64_t)feed.lost * 1000 / pushed);
+}
 
 int main(void) {
   // the bug the first board found: a bank noticed 20 samples past the mark gave "4 billion samples left"
@@ -76,6 +117,17 @@ int main(void) {
   for (int i = 0; i < 100000; i++) { unit(); stream_poll(MARK); stream_poll(MARK); }   // well past where 32 bits of cycles wrap
   check(feed_receiver_pct() >= 45 && feed_receiver_pct() <= 60, "the load is right after a long time");
   printf("receiver load %u%%\n", feed_receiver_pct());
+  uint32_t l = schedule(1, 20000);
+  printf("slow mode, 38 seconds: %u.%u%% of samples lost, %d switches too late\n", l / 10, l % 10, too_late);
+  check(l == 0 && !too_late, "slow mode keeps up at the times a board measured");
+  int lossy = 0;                                               // the first code lost 12% at 85 us, and a real board lost 10%
+  for (catching = 1300; catching <= 1330; catching += 15)
+    for (uint32_t us = 60; us <= 85; us += 5) { light = us * 240; if (schedule(1, 2000) || too_late) lossy++; }
+  catching = 1328; light = 66 * 240;
+  check(!lossy, "and with every step slower than that");
+  l = schedule(0, 20000);
+  printf("normal speed: %u.%u%% lost, %d too late (known: core 0 can't do it alone)\n", l / 10, l % 10, too_late);
+  check(!too_late, "normal speed never switches late");
   if (bad) printf("%d failed\n", bad);
   return bad != 0;
 }

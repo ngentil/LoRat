@@ -10,7 +10,10 @@
 #define CYCLES_PER_PAIR 15u             // 240 MHz / 16 Msps
 #define CYCLES_PER_RAW 960u             // 240 MHz / 250 kHz
 #define STAGING (DSP_MAX_OUTPUTS)
-#define FIRST_COST 72000u               // cycles to allow for a quarter before one has been timed (300 us)
+#define STEP_RAW 137u                   // samples in a step: a quarter pip
+#define BITE 32u                        // and in a small one: the least the resampler works on
+#define FIRST_COST 72000u               // cycles to allow for a step before one has been timed (300 us)
+#define SPARE_COST 2000u                // and always this much more
 // Never allow more than this, or a single slow quarter would leave no gap long enough and the receiver would never run again.
 // It must fit in the half bank capture.c offers while core 1's bank fills.
 #define MOST_COST 110000u
@@ -66,9 +69,15 @@ void CORE1_CODE stream_unit_core1(uint32_t sequence, const uint32_t *cur, const 
   unit_body(1, sequence, cur, prev, first, count, start);
 }
 
-uint32_t feed_quarter_cost(void) {
-  uint32_t c = feed.quarter_cycles_max ? feed.quarter_cycles_max : FIRST_COST;
-  return c > MOST_COST ? MOST_COST : c;
+// Will the next n samples finish a pip's worth of sound for the receiver to work on? Counted as chain_samples (air.c) does it.
+static inline __attribute__((always_inline)) int next_step(const chain_t *c, uint32_t n) {
+  if ((uint32_t)c->have + ((uint32_t)c->nin + n) / 32 * 15 < 64) return STEP_LIGHT;
+  if (c->rx.slow && c->rx.sub < 3) return STEP_LIGHT;
+  return c->rx.reading ? STEP_READING : STEP_SPECTRUM;
+}
+static inline __attribute__((always_inline)) uint32_t step_time(int step) {
+  uint32_t c = feed.allow[step] ? feed.allow[step] : FIRST_COST;
+  return (c > MOST_COST ? MOST_COST : c) + SPARE_COST;
 }
 uint32_t feed_receiver_pct(void) {
   return feed.busy_samples0 ? (uint32_t)((uint64_t)feed.busy_cycles0 * 100 / ((uint64_t)feed.busy_samples0 * CYCLES_PER_RAW)) : 0;
@@ -90,16 +99,22 @@ void stream_poll(unsigned pairs_left) {
   memory_barrier();
   uint32_t avail = feed.head - feed.tail;
   if (!a) return;
-  if (pairs_left * CYCLES_PER_PAIR < feed_quarter_cost() + 2000) { feed.skipped_polls++; return; }
   if (!avail) {
-    if (lost == feed.lost_taken) return;
+    if (lost == feed.lost_taken || pairs_left * CYCLES_PER_PAIR < FIRST_COST) return;
     chain_gap(&a->ch, lost - feed.lost_taken);   // samples the ring dropped came next: a gap on the timeline
     memory_barrier();
     feed.lost_taken = lost;
     return;
   }
-  uint32_t n = avail > 137 ? 137 : avail, at = feed.tail & (FEED_RING - 1);
+  uint32_t n = avail > STEP_RAW ? STEP_RAW : avail, at = feed.tail & (FEED_RING - 1);
   if (at + n > FEED_RING) n = FEED_RING - at;
+  // What fits: a whole step, or else a bite of 32 samples if it doesn't bring on the slow part. It leaves less to do next time.
+  uint32_t left = pairs_left * CYCLES_PER_PAIR;
+  int step = next_step(&a->ch, n);
+  if (left < step_time(step)) {
+    if (n <= BITE || next_step(&a->ch, BITE) != STEP_LIGHT || left < step_time(STEP_LIGHT) / 2) { feed.skipped_polls++; return; }
+    n = BITE; step = STEP_LIGHT;
+  }
   int before = a->ch.rx.tick;
   air_samples(a, (const int16_t (*)[2])&ring_[at], (int)n);
   memory_barrier();
@@ -107,6 +122,10 @@ void stream_poll(unsigned pairs_left) {
   uint32_t dt = cpu_cycles() - t0;
   if (feed.busy_cycles0 > 1u << 31) { feed.busy_cycles0 /= 2; feed.busy_samples0 /= 2; }   // before they wrap, 18 s in
   feed.busy_cycles0 += dt; feed.busy_samples0 += n;
+  if (n == STEP_RAW || step != STEP_LIGHT) {                   // a bite says nothing about a whole step
+    uint32_t allow = feed.allow[step]; allow -= allow / 64;    // the longest lately: one slow step is forgotten after a while
+    feed.allow[step] = dt > allow ? dt : allow;
+  }
   if (a->ch.rx.tick != before) {
     if (feed.quarter_cycles_sum > 1u << 31) { feed.quarter_cycles_sum /= 2; feed.quarters /= 2; }
     feed.quarters++;
