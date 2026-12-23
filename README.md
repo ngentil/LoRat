@@ -71,7 +71,7 @@ python -m sim.figures       # redraw the pictures
 | `receiver` | A receiver in C, and how much work it is for an S3 |
 | `firmware`, `lorat-app` | Coming: [a clone of Ratcomms that runs on LoRat](docs/FIRMWARE-BUILD.md), firmware and Android app |
 | `tests` | Tests, and `vectors.json`: patterns any other version must match exactly |
-| `docs` | Design brief, plan, experiments and credits |
+| `docs` | Design brief, plan, bench tests and credits |
 
 ## Credits
 

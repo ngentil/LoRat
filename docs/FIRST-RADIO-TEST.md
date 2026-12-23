@@ -36,7 +36,7 @@ The microwatts come from one project's rough estimate, not from a limit of the c
 its own way instead of calling `rftest_set_chan()`. Its research branch found the analog gain (PBUS 5,1 and 5,3) sitting at 119, and the chip's own power sensor reading about five times higher at 127.
 That doesn't explain the whole gap. The rest is either its set-up or its estimate, and only a measurement will tell.
 
-**So measure power first, before building anything else:** [experiment 1](experiments/01-tone-power.md) says how. Things to try, in this order:
+**So measure power first, before building anything else:** [test 1](experiments/01-tone-power.md) says how. Things to try, in this order:
 
 1. **Espressif's own tone test**, unchanged, against ESP-NOW or `esp_tx` packets from the same board. It shows what the chip gives when its maker sets it up. That set-up is the one to copy.
 2. **The full transmit gain**, with the maker's `force_tx_gain()`. esp-sdr-zephyr's code is GPL-3.0: use what it found out, and write our own.

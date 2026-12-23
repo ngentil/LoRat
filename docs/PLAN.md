@@ -10,7 +10,7 @@ LoRat has its own firmware and its own app: see [the build](FIRMWARE-BUILD.md).
 
 - [ ] **1. Walk test ESP-NOW long range, outside.** Pass: a real distance to beat.
 - [x] **2. Simulate it.** Pass: false triggers rare enough to trust. First pass done. Still to add: echoes, and two TX boards at once.
-- [ ] **2a. How strong is the tone?** [Experiment 1](experiments/01-tone-power.md), before building anything else. Pass: no more than 20 dB weaker than the same board's Wi-Fi.
+- [ ] **2a. How strong is the tone?** [Test 1](experiments/01-tone-power.md), before building anything else. Pass: no more than 20 dB weaker than the same board's Wi-Fi.
 - [ ] **3. One tone from an S3.** Pass: it stays inside 2400 to 2483.5 MHz, and its power is known. Needs a receiver that reaches 2.4 GHz.
 - [ ] **4. Fixed pattern, S3 to S3.** Pass: the second board finds the pips by itself, with no PC. [By our estimate](S3-SPEED.md) an S3 can just keep up.
 - [ ] **5. The real HMAC pattern.** Pass: the RX acts on the right key; wrong keys, old recordings and flooding never work.
