@@ -278,7 +278,7 @@ class SetupWizard {
                 "RatRX (receiver): drives relays from what other boards send",
                 "RatTRX (both): sends and receives; its own inputs can drive its own outputs too",
                 "Vehicle (" + Vehicle.BRAND + "): motorbike, car or trailer: pick the features you want"};
-        for (int k = 0; k < 4; k++) {
+        for (int k = 0; k < (Product.LORAT ? 3 : 4); k++) {   // LoRat isn't for vehicles
             RadioButton rb = new RadioButton(a);
             rb.setText(desc[k]);
             rb.setId(200 + k);
@@ -286,6 +286,7 @@ class SetupWizard {
             rb.setPadding(0, 8 * a.dp, 0, 8 * a.dp);
             rg.addView(rb);
         }
+        if (Product.LORAT && role == ROLE_VEHICLE) role = ROLE_SENDER;
         rg.check(200 + role);
         c.addView(rg);
         nav("Next", () -> role = rg.getCheckedRadioButtonId() - 200);

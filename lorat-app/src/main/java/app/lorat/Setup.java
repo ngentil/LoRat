@@ -271,6 +271,7 @@ class Setup extends LivePage {
         if (Product.VEHICLES) { vehicleTypes(); return; }
         for (int i = 0; i < Job.KINDS.length; i++) {
             final String k = Job.KINDS[i];
+            if (Product.LORAT && k.equals("vehicle")) continue;   // LoRat isn't for vehicles
             choice(Job.KIND_NAMES[i], Job.KIND_HELP[i], v -> {
                 if (k.equals("vehicle")) { go(this::vehicles); return; }
                 setType(k);

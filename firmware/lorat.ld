@@ -37,7 +37,7 @@ SECTIONS {
         *lorat.o(.literal .literal.* .text .text.*) *router.o(.literal .literal.* .text .text.*)
         *missing.o(.literal .literal.* .text .text.*) *json.o(.literal .literal.* .text .text.*)
         *selftest.o(.literal .literal.* .text .text.*) *main.o(.literal .literal.* .text .text.*)
-        *start.o(.literal .literal.* .text .text.*)
+        *start.o(.literal .literal.* .text .text.*) *(.slow_code .slow_code.*)
         *proto.o(.literal .literal.* .text .text.*) *radio.o(.literal .literal.* .text .text.*) *libphy.a:*(.literal .literal.* .text .text.*)
         *air.o(.text.names .text.air_init .text.air_set_slow .text.air_rekey .text.air_sent)
         *phy_init_data.o(.literal .literal.* .text .text.*) *rtc_*.o(.literal .literal.* .text .text.*)
@@ -55,6 +55,7 @@ SECTIONS {
 
     .text : ALIGN(16) {
         *(.literal .text .literal.* .text.*)
+        *(.fast_code .fast_code.*)
         *(.iram1 .iram1.*)
     } > core0
 

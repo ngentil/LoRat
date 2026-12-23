@@ -27,6 +27,8 @@ int hw_settings_save(const char *buf, int n); // 1 when saved
 // the radio
 int hw_radio_ok(void);
 int hw_psram_ok(void);
+#define HW_FAILS 10
+const char *hw_listen_note(void);             // the listening test at start-up. "" if there wasn't one
 const char *hw_start_note(void);              // where the last start stopped, if it did (start.h). "" if it didn't
 int hw_set_channel(uint32_t want_hz, uint32_t *fc_hz);   // 1 if it's allowed and set
 int hw_set_gain(int gain);             // how hard the radio listens: a table index, about 1 dB a step from 35 to 76
@@ -36,6 +38,7 @@ int hw_temp_x10(void);
 typedef struct {
   uint32_t core0_busy_pct, core1_busy_pct, quarter_us_max, quarter_us_avg, lost_samples, slips, runs, run_fails;
   uint32_t prep_us, restore_us, prep_max_us, restore_max_us, late_sends, sha_hw, psram_kb;
+  uint32_t fail_by[10], fail_lane, fail_detail, fail_units;   // why the radio's runs failed (ESP_FAIL_*, control.h), and the last one
 } hw_stats_t;
 void hw_stats(hw_stats_t *s);
 int hw_selftest(char *why, int cap, void *scratch, int scratch_len);   // 1 if the board's own checks pass

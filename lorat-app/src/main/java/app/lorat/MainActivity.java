@@ -1560,7 +1560,10 @@ public class MainActivity extends Activity {
     void failed(String msg) { toast(msg, true); }
 
     private void toast(String msg, boolean error) {
+        View old = page.findViewWithTag("message");       // one message at a time: a new one takes the last one's place
+        if (old != null) page.removeView(old);
         LinearLayout box = new LinearLayout(this);
+        box.setTag("message");
         box.setOrientation(LinearLayout.VERTICAL);
         TextView t = new TextView(this);
         t.setText(msg);

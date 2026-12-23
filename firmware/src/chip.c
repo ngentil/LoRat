@@ -21,42 +21,44 @@
 #include "soc/io_mux_reg.h"
 #include "soc/system_reg.h"
 
+#define SLOW __attribute__((section(".slow_code"), noinline))    // runs from flash: never needed while the radio is being caught
+
 // ---- pins -------------------------------------------------------------------------------------------------------------
 // An N16R8 can't use 19 and 20 (USB) or 26 to 37 (flash and PSRAM). 22 to 25 don't exist on the S3. Same list as Ratcomms'
 // RC_FORBIDDEN_PINS for this board.
 static const uint8_t FORBIDDEN[] = {19, 20, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37};
-int hw_pin_ok(int pin) {
+SLOW int hw_pin_ok(int pin) {
   if (pin < 0 || pin > 48 || (pin >= 22 && pin <= 25)) return 0;
   for (unsigned i = 0; i < sizeof FORBIDDEN; i++) if (FORBIDDEN[i] == pin) return 0;
   return 1;
 }
 static volatile uint32_t *iomux(int pin) { return (volatile uint32_t *)(DR_REG_IO_MUX_BASE + 4 + 4 * pin); }
-static void set_level(int pin, int level) {
+SLOW static void set_level(int pin, int level) {
   if (pin < 32) REG(level ? GPIO_OUT_W1TS_REG : GPIO_OUT_W1TC_REG) = 1u << pin;
   else REG(level ? GPIO_OUT1_W1TS_REG : GPIO_OUT1_W1TC_REG) = 1u << (pin - 32);
 }
-static void drive(int pin, int on) {
+SLOW static void drive(int pin, int on) {
   if (pin < 32) REG(on ? GPIO_ENABLE_W1TS_REG : GPIO_ENABLE_W1TC_REG) = 1u << pin;
   else REG(on ? GPIO_ENABLE1_W1TS_REG : GPIO_ENABLE1_W1TC_REG) = 1u << (pin - 32);
 }
-void hw_pin_input(int pin, int pull) {
+SLOW void hw_pin_input(int pin, int pull) {
   if (!hw_pin_ok(pin)) return;
   drive(pin, 0);
   *iomux(pin) = (PIN_FUNC_GPIO << MCU_SEL_S) | FUN_IE | (2u << FUN_DRV_S) | (pull == 1 ? FUN_PU : 0) | (pull == 2 ? FUN_PD : 0);
   REG(GPIO_FUNC0_OUT_SEL_CFG_REG + 4 * pin) = SIG_GPIO_OUT_IDX;
 }
-int hw_pin_read(int pin) {
+SLOW int hw_pin_read(int pin) {
   if (!hw_pin_ok(pin)) return 0;
   return pin < 32 ? (REG(GPIO_IN_REG) >> pin) & 1 : (REG(GPIO_IN1_REG) >> (pin - 32)) & 1;
 }
-void hw_pin_output(int pin, int level) {
+SLOW void hw_pin_output(int pin, int level) {
   if (!hw_pin_ok(pin)) return;
   set_level(pin, level);           // the level first, then the driver: it never starts in the wrong state
   *iomux(pin) = (PIN_FUNC_GPIO << MCU_SEL_S) | FUN_IE | (2u << FUN_DRV_S);
   REG(GPIO_FUNC0_OUT_SEL_CFG_REG + 4 * pin) = SIG_GPIO_OUT_IDX;
   drive(pin, 1);
 }
-void hw_pin_release(int pin) { hw_pin_input(pin, 0); }
+SLOW void hw_pin_release(int pin) { hw_pin_input(pin, 0); }
 
 // ---- the light: a WS2812 on GPIO48 ----------------------------------------------------------------------------------------
 static uint32_t led_now = 0xFFFFFFFFu;
@@ -82,7 +84,7 @@ void hw_led(uint8_t r, uint8_t g, uint8_t b) {
 #define SET_MAGIC 0x4C525431u    // "LRT1"
 typedef struct { uint32_t magic, seq, len, crc; } set_head_t;
 static uint32_t set_seq;
-static uint32_t crc32(const uint8_t *p, int n) {
+SLOW static uint32_t crc32(const uint8_t *p, int n) {
   uint32_t c = 0xFFFFFFFFu;
   while (n--) { c ^= *p++; for (int k = 0; k < 8; k++) c = c & 1 ? (c >> 1) ^ 0xEDB88320u : c >> 1; }
   return ~c;
@@ -100,20 +102,20 @@ static int __attribute__((noinline)) flash_write_sector(uint32_t addr, const uin
   Cache_Resume_ICache(ic);
   return ok;
 }
-static int flash_read(uint32_t addr, uint32_t *data, int len) {
+static int __attribute__((noinline)) flash_read(uint32_t addr, uint32_t *data, int len) {
   uint32_t ic = Cache_Suspend_ICache(), dc = Cache_Suspend_DCache();
   int ok = esp_rom_spiflash_read(addr, data, (len + 3) & ~3) == ESP_ROM_SPIFLASH_RESULT_OK;
   Cache_Resume_DCache(dc);
   Cache_Resume_ICache(ic);
   return ok;
 }
-static int read_copy(uint32_t addr, set_head_t *h) {
+SLOW static int read_copy(uint32_t addr, set_head_t *h) {
   if (!flash_read(addr, set_buf, sizeof set_buf)) return 0;
   memcpy(h, set_buf, sizeof *h);
   if (h->magic != SET_MAGIC || h->len > sizeof set_buf - sizeof *h) return 0;
   return crc32((const uint8_t *)set_buf + sizeof *h, (int)h->len) == h->crc;
 }
-int hw_settings_load(char *buf, int cap) {
+SLOW int hw_settings_load(char *buf, int cap) {
   set_head_t a, b;
   int okA = read_copy(SET_A, &a), okB = read_copy(SET_B, &b);
   if (!okA && !okB) return 0;
@@ -126,7 +128,7 @@ int hw_settings_load(char *buf, int cap) {
   memset(set_buf, 0, sizeof set_buf);
   return (int)h.len;
 }
-int hw_settings_save(const char *buf, int n) {
+SLOW int hw_settings_save(const char *buf, int n) {
   if (n > (int)(sizeof set_buf - sizeof(set_head_t))) return 0;
   set_head_t h = {SET_MAGIC, set_seq + 1, (uint32_t)n, crc32((const uint8_t *)buf, n)};
   memset(set_buf, 0xFF, sizeof set_buf);
@@ -163,7 +165,7 @@ static void sha_unit_block(uint32_t *h, const uint8_t *p) {
   for (int i = 0; i < 8; i++) h[i] = bswap(REG(SHA_H + 4 * i));
   sha_unit_blocks++;
 }
-int sha_unit_start(void) {
+SLOW int sha_unit_start(void) {
   REG(SYSTEM_PERIP_CLK_EN1_REG) |= SYSTEM_CRYPTO_SHA_CLK_EN;
   REG(SYSTEM_PERIP_RST_EN1_REG) &= ~(SYSTEM_CRYPTO_SHA_RST | SYSTEM_CRYPTO_DS_RST | SYSTEM_CRYPTO_HMAC_RST);
   // Both must give the same answers for random states and blocks, or the plain C stays in use.

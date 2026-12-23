@@ -20,16 +20,20 @@
 #include "esp_rom_sys.h"
 #include "hal/cpu_utility_ll.h"
 
+// Called while the radio is being caught: from fast memory, so nothing waits for the flash.
+#define RAM __attribute__((section(".fast_code"), noinline))
 #define CYCLES_PER_RAW 960u                  // 240 MHz / 250 kHz
 #define SERIAL_RAW (RAW_HZ / 100)           // the app's bytes wait this long, so a line of them doesn't mean a break for each
 
 static bool radio_ok, psram_ok, sha_hw;
 static uint32_t run_fails, runs, late_sends;
+static uint32_t fail_by[HW_FAILS];           // failed runs by reason (ESP_FAIL_*)
+static struct { uint32_t why, lane, detail, units; } last_fail;
 static uint64_t run_started_raw;
 
 // ---- hw.h -------------------------------------------------------------------------------------------------------------
 uint32_t hw_ms(void) { return (uint32_t)(timer_ticks() / 16000u); }
-uint64_t hw_raw(void) { return timer_ticks() / 64u; }
+RAM uint64_t hw_raw(void) { return timer_ticks() / 64u; }
 uint32_t hw_random(void) { return REG(0x6003507Cu); }   // RNG_DATA_REG: random while the radio is on
 void hw_mac(uint8_t mac[6]) { read_mac(mac); }
 static int from_uart0;    // the command being answered came in on UART0, not USB
@@ -66,7 +70,9 @@ void hw_stats(hw_stats_t *s) {
   s->runs = runs; s->run_fails = run_fails;
   lorat_turnround(&s->prep_us, &s->restore_us, &s->prep_max_us, &s->restore_max_us);
   s->late_sends = late_sends; s->sha_hw = sha_hw; s->psram_kb = psram_bytes / 1024;
-  s->core1_busy_pct = capture_stat(ESP_STAT_SERVICE_MAX1);   // longest service time of core 1's lane, in its own units
+  s->core1_busy_pct = capture_stat(ESP_STAT_SERVICE_MAX1) / 4608u;   // its longest unit in the last run, of the 460,800 cycles it has
+  memcpy(s->fail_by, fail_by, sizeof s->fail_by);
+  s->fail_lane = last_fail.lane; s->fail_detail = last_fail.detail; s->fail_units = last_fail.units;
 }
 int hw_selftest(char *why, int cap, void *scratch, int scratch_len) {
   if (!selftest_vectors(why, cap, scratch, scratch_len)) return 0;
@@ -81,7 +87,7 @@ static uint64_t run_started_raw;
 static uint32_t prep_guess_raw = RAW_HZ / 30;    // until it's measured: 33 ms to get the transmitter ready
 
 // Core 0, inside the radio's run (stream_poll): when to stop it for the rest of the board.
-void feed_check(void) {
+RAM void feed_check(void) {
   air_t *a = feed_air;
   uint64_t now = hw_raw();
   uint64_t ran = now - run_started_raw;
@@ -107,6 +113,61 @@ static void send_due(air_t *a) {
   air_sent(a, start_raw, end_raw);   // deaf while sending and turning round: the gap is added when listening starts again
 }
 
+// One run of the radio, and a note of why it stopped if it failed.
+static unsigned listen_run(void) {
+  unsigned why = capture_run(0);
+  if (why) {
+    fail_by[why < HW_FAILS ? why : 0]++;
+    last_fail.why = why; last_fail.lane = capture_stat(ESP_STAT_FAIL_LANE); last_fail.detail = capture_stat(ESP_STAT_DETAIL);
+    last_fail.units = capture_stat(ESP_STAT_UNITS0) + capture_stat(ESP_STAT_UNITS1);
+  }
+  return why;
+}
+// Listening tried four ways at start-up, 8 runs of up to 50 ms each. From the least to the most: catching the samples only, then with
+// the filter, then with the main loop's checks, then all of it with the receiver. The first one that fails says where to look.
+static char listen_note[480];
+static char *say(char *o, const char *s) { while (*s && o < listen_note + sizeof listen_note - 1) *o++ = *s++; *o = 0; return o; }
+static char *say_n(char *o, uint32_t v) {
+  char d[11]; int i = 10; d[10] = 0;
+  do { d[--i] = (char)('0' + v % 10); v /= 10; } while (v);
+  return say(o, d + i);
+}
+const char *hw_listen_note(void) { return listen_note; }
+#ifndef LORAT_NO_RADIO
+static void listen_test(air_t *a) {
+  static const uint8_t modes[4] = {FEED_NO_FILTER, FEED_NO_POLL, FEED_NO_RECEIVER, FEED_ALL};
+  static const char *const names[4] = {"catch", "filter", "checks", "all"};
+  char *o = listen_note;
+  for (int m = 0; m < 4; m++) {
+    unsigned good = 0;
+    uint32_t units = 0, busy0 = 0, busy1 = 0;
+    last_fail.why = 0;
+    for (int k = 0; k < 8; k++) {
+      feed_mode = modes[m];
+      feed_air = modes[m] == FEED_ALL ? a : 0;
+      feed_want_stop = 0;
+      run_started_raw = hw_raw();
+      if (feed_air && run_started_raw > a->ch.raw) chain_gap(&a->ch, run_started_raw - a->ch.raw);
+      if (listen_run() == 0) good++;
+      units += capture_stat(ESP_STAT_UNITS0) + capture_stat(ESP_STAT_UNITS1);
+      uint32_t s0 = capture_stat(ESP_STAT_SERVICE_MAX0), s1 = capture_stat(ESP_STAT_SERVICE_MAX1);
+      if (s0 > busy0) busy0 = s0;
+      if (s1 > busy1) busy1 = s1;
+    }
+    if (m) o = say(o, "; ");
+    o = say(o, names[m]); o = say(o, " "); o = say_n(o, good); o = say(o, "/8, "); o = say_n(o, units); o = say(o, " units, busy ");
+    o = say_n(o, busy0 / 240); o = say(o, " "); o = say_n(o, busy1 / 240); o = say(o, " us");
+    if (last_fail.why) {
+      o = say(o, ", stop "); o = say_n(o, last_fail.why); o = say(o, " lane "); o = say_n(o, last_fail.lane);
+      o = say(o, " after "); o = say_n(o, last_fail.units); o = say(o, " at "); o = say_n(o, last_fail.detail & 0xFFFF);
+      o = say(o, " "); o = say_n(o, last_fail.detail >> 16);
+    }
+  }
+  feed_mode = FEED_ALL; feed_air = 0;
+  memset(fail_by, 0, sizeof fail_by);        // the stats count real listening only
+  esp_rom_printf("listening: %s\n", listen_note);
+}
+#endif
 extern uint32_t _bss2_start, _bss2_end;
 extern void (*__init_array_start[])(void), (*__init_array_end[])(void);
 void app_main(void) {
@@ -167,6 +228,9 @@ void app_main(void) {
   esp_rom_printf("LoRat %s: psram %d, sha unit %d, radio %d, vectors %s\n", LORAT_VERSION, psram_ok, sha_hw, radio_ok, vec ? "pass" : why);
   lorat_init(psram_ok ? &mem : 0);
   start_stage(ST_LISTEN);
+#ifndef LORAT_NO_RADIO
+  if (lorat_air() && radio_ok) { start_step(1); listen_test(lorat_air()); start_step(2); }
+#endif
   uint32_t listening_since = hw_ms();
   bool started = false;
   for (;;) {
@@ -178,7 +242,9 @@ void app_main(void) {
       feed_want_stop = 0;
       run_started_raw = hw_raw();
       runs++;
-      if (capture_run(0) != 0) run_fails++;
+      uint64_t now = hw_raw();                    // the time since the last run is caught up on first: it can take a while
+      if (now > a->ch.raw) chain_gap(&a->ch, now - a->ch.raw);
+      if (listen_run() != 0) run_fails++;
       feed_air = 0;
     }
     // the console

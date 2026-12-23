@@ -645,6 +645,7 @@ static void handleLine(const char *line, int n) {
     jw_key_obj(&w, "time"); jw_bool(&w, "known", timeKeep.known()); if (timeKeep.known()) jw_uint(&w, "local", timeKeep.local(now)); jw_end_obj(&w);
     jw_bool(&w, "rules_wait_clock", router.waitingForClock());
     if (*hw_start_note()) jw_str(&w, "start", hw_start_note());
+    if (*hw_listen_note()) jw_str(&w, "listening", hw_listen_note());
     linkJson(&w, now);
     jw_end_obj(&w); return send(&w);
   }
@@ -737,6 +738,8 @@ static void handleLine(const char *line, int n) {
     jw_uint(&w, "core0_busy_pct", s.core0_busy_pct); jw_uint(&w, "core1_busy_pct", s.core1_busy_pct);
     jw_uint(&w, "quarter_us_max", s.quarter_us_max); jw_uint(&w, "quarter_us_avg", s.quarter_us_avg);
     jw_uint(&w, "lost_samples", s.lost_samples); jw_uint(&w, "slips", s.slips); jw_uint(&w, "runs", s.runs); jw_uint(&w, "run_fails", s.run_fails);
+    jw_arr(&w, "run_fails_by"); for (int i = 0; i < HW_FAILS; i++) jw_uint(&w, 0, s.fail_by[i]); jw_end_arr(&w);
+    jw_uint(&w, "fail_lane", s.fail_lane); jw_uint(&w, "fail_detail", s.fail_detail); jw_uint(&w, "fail_units", s.fail_units);
     jw_uint(&w, "turn_prep_us", s.prep_us); jw_uint(&w, "turn_back_us", s.restore_us);
     jw_uint(&w, "turn_prep_us_max", s.prep_max_us); jw_uint(&w, "turn_back_us_max", s.restore_max_us);
     jw_uint(&w, "late_sends", s.late_sends); jw_bool(&w, "sha_unit", s.sha_hw); jw_uint(&w, "psram_kb", s.psram_kb);
