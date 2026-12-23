@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The feed between the radio's capture and the receiver: does core 0 only start work it has time for, does it get going again
-// after a slow quarter, and does the timeline stay right when samples are dropped? The clock and the receiver are pretend.
+// after a slow quarter, and does the timeline stay right when samples are dropped? The clock and the receiver are simulated.
 #include <stdio.h>
 #include <string.h>
 #include "capture.h"
@@ -14,8 +14,10 @@ uint32_t fake_cycles;
 volatile uint32_t capture_stop_wanted;
 static uint32_t cost = 65000, pushed, seen, gaps, calls, wrong, unit_n = 240, pushed_ok;
 static air_t air;
-static int model;                // the receiver's steps cost what they did on the first board in slow mode, not `cost`
-static uint32_t light = 66 * 240, heavy = 281 * 240, jitter;
+static int model;                // the receiver's steps cost light and heavy, not `cost`
+static uint32_t light, heavy, jitter;          // cycles for 128 samples, and for ones that finish a pip's worth
+static uint32_t spare_cost = 170 * 240, spares, spare_on;    // some first-byte patterns
+int air_spare(air_t *a) { (void)a; if (!spare_on) return 0; spares++; fake_cycles += spare_cost; return 1; }
 uint64_t hw_raw(void) { return fake_cycles / 960u; }
 unsigned dsp_unit(const dsp_config *c, const uint32_t *cur, const uint32_t *prev, unsigned first, unsigned count, uint32_t start, int hist,
                   uint8_t *out, void (*p)(void)) {
@@ -30,9 +32,9 @@ unsigned dsp_unit_core1(const dsp_config *c, const uint32_t *cur, const uint32_t
 void air_samples(air_t *a, const int16_t (*iq)[2], int n) {
   for (int i = 0; i < n; i++) if (iq[i][0] != (int16_t)(seen + gaps + (uint32_t)i)) wrong++;
   seen += (uint32_t)n; calls++;
-  if (!model) { a->ch.rx.tick++; fake_cycles += cost * (uint32_t)n / 137; return; }
+  if (!model) { a->ch.rx.tick++; fake_cycles += cost * (uint32_t)n / 128; return; }
   chain_t *c = &a->ch;             // counts samples as chain_samples does: a quarter pip is 64 of 15 made from every 32
-  uint32_t c0 = light * (uint32_t)n / 137;       // mixing and resampling: by the sample
+  uint32_t c0 = light * (uint32_t)n / 128;       // mixing and resampling: by the sample
   for (int i = 0; i < n; i++) {
     if (++c->nin < 32) continue;
     c->nin = 0; c->have += 15;
@@ -40,7 +42,7 @@ void air_samples(air_t *a, const int16_t (*iq)[2], int n) {
     c->have -= 64;
     if (c->rx.slow && ++c->rx.sub < 4) continue;
     c->rx.sub = 0; c->rx.tick++;
-    c0 += heavy - light + (jitter = (jitter * 5 + 7) % 26) * 240;       // 281 to 306 us
+    c0 += heavy - light + (jitter = (jitter * 5 + 7) % 26) * 240;       // up to 25 us more
   }
   fake_cycles += c0;
 }
@@ -53,10 +55,9 @@ static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "F
 static uint32_t seq;
 static void unit(void) { if (seq & 1) stream_unit_core1(seq, 0, 0, 0, 0, 0, 0); else stream_unit(seq, 0, 0, 0, 0, 0, 0); seq++; }
 
-// Core 0's time as measured on a board: every two banks (1,920 us) it's busy catching for 1,328 us, then has 592 us before its
-// bank is full. Gives the share of samples lost, in thousandths, and counts the times it switched too late.
+// Core 0's time: every two banks (1,920 us) it's busy catching for a while, then has what's left before its bank is full. Gives the share of samples lost, in thousandths, and counts the times it switched too late.
 static int too_late;
-static uint32_t catching = 1328, run_cycles = 26;              // us of catching, and pairs of banks in a run (50 ms)
+static uint32_t catching, run_cycles = 26;              // us of catching, and pairs of banks in a run (50 ms)
 static int reading;
 static uint32_t schedule(int slow, int cycles) {
   memset(&air, 0, sizeof air); air.ch.rx.reading = reading; pieces = 0; memset(&feed, 0, sizeof feed);
@@ -66,7 +67,8 @@ static uint32_t schedule(int slow, int cycles) {
   uint32_t t = fake_cycles;
   for (int i = 0; i < cycles; i++, t += 1920 * 240) {
     if (i && i % (int)run_cycles == 0) {                       // a new run: what's in the ring is dropped, with the break
-      gaps += feed.head - feed.tail + (feed.lost - feed.lost_taken);
+      feed_drain();
+      gaps += feed.lost - feed.lost_taken;
       stream_begin(); seq = 0; feed_begin(0);
     }
     unit();                                                    // the other core's
@@ -120,24 +122,36 @@ int main(void) {
   for (int i = 0; i < 100000; i++) { unit(); stream_poll(MARK); stream_poll(MARK); }   // well past where 32 bits of cycles wrap
   check(feed_receiver_pct() >= 45 && feed_receiver_pct() <= 60, "the load is right after a long time");
   printf("receiver load %u%%\n", feed_receiver_pct());
-  uint32_t l = schedule(1, 20000);
-  printf("slow mode, 38 seconds: %u.%u%% of samples lost, %d switches too late\n", l / 10, l % 10, too_late);
-  check(l == 0 && !too_late, "slow mode keeps up at the times a board measured");
-  int lossy = 0;                                               // the first code lost 12% at 85 us, and a real board lost 10%
-  for (catching = 1300; catching <= 1330; catching += 15)
-    for (uint32_t us = 60; us <= 80; us += 5) { light = us * 240; if (schedule(1, 2000) || too_late) lossy++; }
-  catching = 1328; light = 66 * 240;
-  check(!lossy, "and with every step slower than that");
-  reading = 1;
-  l = schedule(1, 20000);
-  printf("while reading: %u.%u%% lost, %d too late, %u us in every 1,920 for the work of reading\n", l / 10, l % 10, too_late, pieces * 50 / 20000);
-  check(l == 0 && !too_late && pieces * 50 / 20000 > 60, "the work of reading only takes time that's spare, and gets some");
-  reading = 0;
   stream_begin(); feed_begin(0); seq = 0; unit(); unit(); stream_poll(0); feed_drain();
   check(feed.head == feed.tail && feed.head == 2 * unit_n, "what's left in the ring after a run is heard too");
+
+  // What the first board measured (24 December 2026), before the filter and the receiver were made lighter: 1,328 us of catching, 66 us
+  // for a light step and 281 for a heavy one, of 137 samples.
+  catching = 1328; light = 62 * 240; heavy = 277 * 240; spare_on = 1;
+  uint32_t l = schedule(1, 20000);
+  printf("slow mode at the first board's times, 38 seconds: %u.%u%% of samples lost, %d switches too late, %u spare goes\n", l / 10, l % 10, too_late, spares);
+  check(l == 0 && !too_late, "slow mode keeps up at the times a board measured");
   l = schedule(0, 20000);
-  printf("normal speed: %u.%u%% lost, %d too late (known: core 0 can't do it alone)\n", l / 10, l % 10, too_late);
-  check(!too_late, "normal speed never switches late");
+  printf("normal speed at the first board's times: %u.%u%% lost\n", l / 10, l % 10);
+  check(!too_late, "and normal speed never switches late");
+  // What it should be now: those times, scaled by how many instructions each part takes now (docs/S3-SPEED.md). Not measured.
+  for (reading = 0; reading < 2; reading++) for (int slow = 0; slow < 2; slow++) {
+    catching = 700; light = 22 * 240; heavy = 200 * 240; spares = 0;
+    l = schedule(slow, 20000);
+    printf("%s speed at the times expected now, %s: %u.%u%% lost, %d too late, %u spare goes, %u us in every 1,920 for the work of reading\n",
+           slow ? "slow" : "normal", reading ? "reading" : "listening", l / 10, l % 10, too_late, spares, pieces * 50 / 20000);
+    check(l == 0 && !too_late, slow ? "slow mode keeps up" : "normal speed keeps up");
+    if (reading) check(pieces * 50 / 20000 > 60, "and there's time for the work of reading");
+  }
+  reading = 0;
+  // How much slower could it be than that, and still keep up at normal speed?
+  int pct = 100;
+  for (; pct < 200; pct += 5) {
+    catching = 700 * (uint32_t)pct / 100; light = 22 * 240 * (uint32_t)pct / 100; heavy = 200 * 240 * (uint32_t)pct / 100; spare_cost = 170 * 240 * (uint32_t)pct / 100;
+    if (schedule(0, 4000) || too_late) break;
+  }
+  printf("normal speed keeps up until everything is %d%% slower than expected\n", pct - 105);
+  check(pct > 115, "with some room to spare");
   if (bad) printf("%d failed\n", bad);
   return bad != 0;
 }

@@ -43,6 +43,7 @@ typedef struct {
 } rx_row_t;
 
 typedef struct {
+  uint16_t acc[STEPS][CALLS][PIPS][2][LANES] ALIGNED;   // listening: the scores so far. First, so that a board can place it (lorat.ld)
   hmac_t key;                         // the key messages, answers and listen-ups are made with now (a session key, often)
   hmac_t lkey;                        // the pair's own key: "lost", the bytes after it, and their answers (slot 0)
   char names[24];                     // "tx>rx": who sends the messages this receiver hears
@@ -54,13 +55,12 @@ typedef struct {
   int tick;                           // quarter pips since the start
   int slow;                           // slow mode: every pip is held four times as long, and so is everything counted in ticks
   int sub;                            // slow mode: quarters of a normal pip taken towards the next tick
-  int16_t usual[2][BINS];             // how loud each bin usually is, x16. [0]: on the spots, [1]: half way between
-  uint8_t loud[2][BINS];              // how loud it is now, against that
+  int16_t usual[2][BINS] ALIGNED;             // how loud each bin usually is, x16. [0]: on the spots, [1]: half way between
+  uint8_t loud[2][BINS] ALIGNED;              // how loud it is now, against that
   uint16_t points[SPOTS];             // score for each spot (the bench only: reading keeps 64 pips of them in acc)
   // listening
   uint8_t call[CALLS][PIPS];
   uint16_t worth[2][BINS + 16] ALIGNED;   // score for every bin
-  uint16_t acc[STEPS][CALLS][PIPS][2][LANES] ALIGNED;
   int best, bslot, bshift, btick, wait;
   // reading bytes
   int reading, pip, pos, number, attempt, done, known;
@@ -113,6 +113,7 @@ void rx_some(rx_t *r, int t, uint32_t slot, int from, int to);  // the same, but
 void rx_set_slow(rx_t *r, int slow);                            // slow mode on or off: needs mem.looks. Starts listening again
 void rx_skip(rx_t *r, int n);                                   // n ticks weren't heard: keep the count, and what's been heard so far
 void rx_lost(rx_t *r);                                          // the table for the first byte after "lost", once a key
+void rx_lost_some(rx_t *r, int from, int to);                   // the same, but patterns from..to of LOSTN
 int rx_work(rx_t *r);                                           // one small piece of the work of reading. 0: nothing to do now
 // Read an answer at a known time: tick is where its first symbol starts, in quarter pips, and shift is the shift found when
 // the message came in. msg is the message it answers. The answer's patterns are worked out here, so call it a little early.
@@ -125,9 +126,15 @@ void rank_spots(rx_t *r, int shift);
 void add_listen(rx_t *r, int step, int pip);
 void add_bytes(uint16_t *sum, const uint8_t *row, const uint16_t *points, int n);
 int resample(const int16_t (*in)[2], int n, int16_t (*out)[2], int16_t (*hist)[32]);
+// 32 samples straight from the radio, whose spectrum is mirrored: turned round, moved down by a quarter of the sample rate, and
+// resampled to 15. turn: where the quarter turns have got to at the first sample (0 to 3).
+void resample_radio(const int16_t (*in)[2], int turn, int16_t (*out)[2], int16_t (*hist)[32]);
 
 // Parts with a version for the S3's vector unit (s3.S) and one in plain C (plain.c). They must give the same answers.
-void v_fft512(int16_t (*x)[2], const int16_t (*w)[2]);          // whole numbers, halved at every stage. Out of order
-void v_window(int16_t (*to)[2], const int16_t (*from)[2], int times);   // 256 samples x times, then 256 zeros
-int v_dot16(const int16_t *x, const int16_t *taps);             // 16 multiply-adds, >> 15
+void v_fft512(int16_t (*x)[2], const int16_t (*w)[2]);          // all but the first stage. Whole numbers, halved at every stage. Out of order
+void v_window(int16_t (*to)[2], const int16_t (*from)[2], int times);   // 256 samples x times and 256 zeros, put through the FFT's first stage
+void v_fir15(const int16_t (*x)[56], const int16_t (*taps)[16], int16_t (*out)[2]);   // 15 outputs of 16 multiply-adds, >> 15
+void v_turn32(const int16_t (*in)[2], int turn, int16_t (*x)[56]);   // see resample_radio. To x[0] + 16 and x[1] + 16
+int v_take(int16_t (*a)[2], int16_t (*b)[2], const int16_t (*x)[2]);   // 64 samples to both places. Gives the biggest, or 1
+void v_levels(const int16_t *db, int16_t *usual, uint8_t *loud);   // BINS bins: how loud against usual, and move usual along
 void v_add_rows(uint16_t *acc, const uint8_t *spots, const uint16_t *worth, int n);   // n pips, going back a row each time

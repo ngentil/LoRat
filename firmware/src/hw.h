@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// What the board logic (lorat.cpp) needs from the chip. main.c gives it on the S3; pc/ gives a pretend board.
+// What the board logic (lorat.cpp) needs from the chip. main.c gives it on the S3; pc/ gives a simulated board.
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
@@ -37,6 +37,7 @@ int hw_temp_x10(void);
 // numbers the board keeps about itself, for the app's stats page
 typedef struct {
   uint32_t core0_busy_pct, core1_busy_pct, quarter_us_max, quarter_us_avg, lost_samples, heard_pct, slips, runs, run_fails;
+  uint32_t core0_rest_pct, core1_rest_pct;      // how much of the time each core has slept since the last time this was asked
   uint32_t prep_us, restore_us, prep_max_us, restore_max_us, late_sends, sha_hw, psram_kb;
   uint32_t fail_by[10], fail_lane, fail_detail, fail_units;   // why the radio's runs failed (ESP_FAIL_*, control.h), and the last one
 } hw_stats_t;

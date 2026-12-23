@@ -15,8 +15,8 @@ void stream_unit(uint32_t sequence, const uint32_t *cur, const uint32_t *prev, u
 void stream_unit_core1(uint32_t sequence, const uint32_t *cur, const uint32_t *prev, unsigned first,
                        unsigned count, uint32_t start, uint32_t out_start);
 /* Core 0, while it waits: pairs_left is how many samples the radio will write before core 0 must act again
- * (16 per microsecond), so the receiver only starts a piece of work it can finish in time. */
-void stream_poll(unsigned pairs_left);
+ * (16 per microsecond), so the receiver only starts a piece of work it can finish in time. 0 if there was nothing to do. */
+int stream_poll(unsigned pairs_left);
 /* A bank is only noticed to be full once it's a little past the mark, so this must never go below zero and wrap. */
 static inline __attribute__((always_inline)) unsigned stream_pairs_left(unsigned filled, unsigned mark)
 {

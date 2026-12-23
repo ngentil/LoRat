@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// A pretend board for the console tests: pins, settings and time in memory, no radio.
+// A simulated board for the console tests: pins, settings and time in memory, no radio.
 #include "hw.h"
 #include <stdio.h>
 #include <string.h>
@@ -41,4 +41,4 @@ int hw_set_gain(int gain) { (void)gain; return 1; }
 int hw_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor) { (void)spot; (void)ms; int s = dbm / 2 + boost + 1; *sensor = 1000 * (s > 15 ? 15 : s); return 0; }
 int hw_temp_x10(void) { return 350; }
 void hw_stats(hw_stats_t *s) { memset(s, 0, sizeof *s); }
-int hw_selftest(char *why, int cap, void *scratch, int n) { (void)scratch; (void)n; snprintf(why, cap, "pretend board"); return 1; }
+int hw_selftest(char *why, int cap, void *scratch, int n) { (void)scratch; (void)n; snprintf(why, cap, "simulated board"); return 1; }

@@ -736,6 +736,7 @@ static void handleLine(const char *line, int n) {
     startOk(&w);
     jw_key_obj(&w, "chip");
     jw_uint(&w, "core0_busy_pct", s.core0_busy_pct); jw_uint(&w, "core1_busy_pct", s.core1_busy_pct);
+    jw_uint(&w, "core0_rest_pct", s.core0_rest_pct); jw_uint(&w, "core1_rest_pct", s.core1_rest_pct);
     jw_uint(&w, "quarter_us_max", s.quarter_us_max); jw_uint(&w, "quarter_us_avg", s.quarter_us_avg);
     jw_uint(&w, "lost_samples", s.lost_samples); jw_uint(&w, "heard_pct", s.heard_pct); jw_uint(&w, "slips", s.slips); jw_uint(&w, "runs", s.runs); jw_uint(&w, "run_fails", s.run_fails);
     jw_arr(&w, "run_fails_by"); for (int i = 0; i < HW_FAILS; i++) jw_uint(&w, 0, s.fail_by[i]); jw_end_arr(&w);

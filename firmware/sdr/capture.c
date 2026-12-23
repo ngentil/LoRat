@@ -32,6 +32,7 @@
 #include "link.h"
 #include "platform.h"
 #include "radio.h"
+#include "rest.h" /* LoRat */
 #include "soc/systimer_reg.h"
 #include "soc/usb_serial_jtag_reg.h"
 #ifdef ESPDR_NARROWBAND
@@ -51,6 +52,10 @@
 /* Samples still in the ADC pipeline land shortly after a bank switch: within
  * 48 CPU cycles at 80 Msps, and five times that at 16 Msps. */
 #define SWITCH_SETTLE_CYCLES_PER_PAIR_TICK 240u
+
+/* LoRat: rests are short (30 us), so a lane is never late to see its bank, and end 50 us before a bank is full. */
+#define REST_CYCLES 7200u
+#define REST_MARGIN_PAIRS 800u
 
 #define ALWAYS_INLINE static inline __attribute__((always_inline))
 
@@ -287,8 +292,9 @@ ALWAYS_INLINE void lane_loop(const unsigned lane, void (*const transmit)(tx_desc
          * publish its start. At 80 Msps that has always happened by now; at
          * 16 Msps a bank fills five times more slowly than a unit transmits. */
         while (!ring.valid[b] && !ring.stopped) {
-            if (lane == 0)
-                stream_poll(LINK_THRESHOLD_PAIRS / 2); /* LoRat: the other lane's bank is filling */
+            /* LoRat: the other lane's bank is filling. A core with nothing to do rests */
+            if (!(lane == 0 ? stream_poll(LINK_THRESHOLD_PAIRS / 2) : feed_spare_core1(LINK_THRESHOLD_PAIRS / 2)))
+                rest(lane, REST_CYCLES);
         }
         if (ring.stopped)
             break;
@@ -334,12 +340,12 @@ ALWAYS_INLINE void lane_loop(const unsigned lane, void (*const transmit)(tx_desc
                 break;
             }
 #ifdef ESPDR_NARROWBAND
-            if (lane == 0) { /* LoRat: the receiver works in the time left before the bank fills. None once it's full: switch now */
-                unsigned left = stream_pairs_left((write_index - ring.start[b]) & RING_MASK, LINK_THRESHOLD_PAIRS);
-                if (left)
-                    stream_poll(left);
-            } else { /* LoRat: core 1's spare time goes to reading */
-                feed_spare_core1(stream_pairs_left((write_index - ring.start[b]) & RING_MASK, LINK_THRESHOLD_PAIRS));
+            /* LoRat: in the time left before the bank fills, core 0 runs the receiver and core 1 does its share of the reading. A core
+             * with nothing to do rests until just before then. None of that once it's full: switch now */
+            unsigned left = stream_pairs_left((write_index - ring.start[b]) & RING_MASK, LINK_THRESHOLD_PAIRS);
+            if (left && !(lane == 0 ? stream_poll(left) : feed_spare_core1(left)) && left > REST_MARGIN_PAIRS) {
+                uint32_t spare = (left - REST_MARGIN_PAIRS) * 15u;
+                rest(lane, spare < REST_CYCLES ? spare : REST_CYCLES);
             }
 #endif
         } while (((write_index - ring.start[b]) & RING_MASK) < LINK_THRESHOLD_PAIRS);
@@ -470,8 +476,10 @@ void CORE1_CODE __attribute__((noreturn)) core1_main(void)
     core1_alive = 1;
     uint32_t seen = core1_request;
     for (;;) {
-        if (core1_request == seen)
+        if (core1_request == seen) {
+            rest(1, 2400u); /* LoRat */
             continue;
+        }
         seen = core1_request;
         ring.core1_ready = 1;
         memory_barrier();

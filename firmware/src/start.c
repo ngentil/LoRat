@@ -46,7 +46,7 @@ static void wdt(uint32_t seconds) {
   REG(RTC_CNTL_WDTWPROTECT_REG) = 0;
 }
 
-static const char *const NAMES[] = {"?", "first steps", "PSRAM", "radio", "settings", "first listening", "running"};
+static const char *const NAMES[] = {"?", "first steps", "PSRAM", "radio", "settings", "first listening", "resting", "running"};
 static char *put(char *o, const char *s) { while (*s && o < note + sizeof note - 12) *o++ = *s++; *o = 0; return o; }
 static char *put_hex(char *o, uint32_t v) {
   char h[11] = "0x00000000";
@@ -83,7 +83,7 @@ void start_begin(void) {
       for (uint32_t i = 0; i < REC->stops; i++) {
         uint32_t s = REC->stop[i][0];
         if (i) o = put(o, "; then ");
-        o = put(o, NAMES[(s >> 24) % 7]);
+        o = put(o, NAMES[(s >> 24) % 8]);
         o = put(o, " step "); o = put_num(o, (s >> 16) & 0xFF);
         if (s & 0x100) {
           o = put(o, " crash "); o = put_num(o, s & 0xFF);

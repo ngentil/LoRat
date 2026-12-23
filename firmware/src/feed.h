@@ -7,7 +7,7 @@
 #define FEED_RING 1024                  // 4 ms of samples at 250 kHz
 
 // What the receiver's next step will do, which decides how long it takes. In slow mode three quarters in four are light.
-enum { STEP_LIGHT, STEP_SPECTRUM, STEP_READING, STEP_WORK, FEED_STEPS };   // STEP_WORK: a piece of rx_work, no samples
+enum { STEP_LIGHT, STEP_SPECTRUM, STEP_READING, STEP_WORK, STEP_SPARE, FEED_STEPS };   // no samples in the last two: a piece of rx_work, and some first-byte patterns
 
 typedef struct {
   // filled by the lanes, emptied by core 0
@@ -31,6 +31,6 @@ enum { FEED_ALL, FEED_NO_RECEIVER, FEED_NO_POLL, FEED_NO_FILTER };
 extern volatile uint32_t feed_mode;
 void feed_begin(uint64_t ticks);        // the 16 MHz timer tick of the run's first sample
 void feed_drain(void);                  // after a run: the samples it left in the ring, which used to be thrown away
-void feed_spare_core1(unsigned pairs_left);   // core 1, while it waits: a piece of the reading
+int feed_spare_core1(unsigned pairs_left);    // core 1, while it waits: a piece of the reading. 0: there was none, or no time
 void feed_check(void);                  // main.c: decides when core 0 needs the radio's run to stop
 uint32_t feed_receiver_pct(void);       // the receiver's share of core 0, from the cycles each sample has cost

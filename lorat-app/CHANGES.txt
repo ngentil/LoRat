@@ -3,6 +3,12 @@
 # The firmware has been run on a real board, but two boards haven't heard each other yet. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
+Much less work for the chip. Catching and filtering the radio's samples takes about half as much, and listening for a message about a third less. The answers are exactly the same. Slow mode should put core 0 at about 45%, down from 92%
+Normal speed should now keep up with the samples, by our sums. It lost about half of them before
+Core 0 was slower than core 1 at the same job because its data shared a block of memory with its own code. They're apart now
+The patterns for the next time slots are worked out in spare moments, not in the breaks, so the breaks are shorter
+The cores sleep while they wait, which should run cooler. If sleeping makes listening any worse at start-up, the board turns it off by itself
+The stats show how much of the time each core sleeps (core0_rest_pct and core1_rest_pct), and the listening test has a fifth part, "resting"
 Reading a message no longer stops the radio part way through. The work is done in small pieces, and core 1 does the heaviest part. On simulated boards with a weak signal, 62 of 66 messages now get through first try. It was 30 or fewer
 Fixed: in slow mode, more than half of pairings started with the RX's clock wrong, sometimes by a whole 10 seconds. That made messages slow or lost
 Less time deaf between listening runs: what was left over at the end of each one is now heard, not thrown away
@@ -36,8 +42,8 @@ Fixed: the app closed itself when an install started, if installer mode was off
 After an install the app now stops and waits. Save the log if you want it, then tap Restart to start the board. The log is always kept during an install, even with installer mode off
 
 The loudness test's listening board now remembers the loudest tone until you read it. Before, it only showed the last few thousandths of a second, so it missed the tone
-Fixed: a board could never have heard another one. It took a break every 50 thousandths of a second and forgot what it had heard so far, and it lost its place waiting for an answer. The pretend boards in our tests didn't take breaks, so they never showed it. Now they do
-Slow mode, under Speed: every tone lasts four times as long, so a weaker signal gets through. On pretend boards it's worth about 4 dB, or roughly half as far again. Set both boards the same
+Fixed: a board could never have heard another one. It took a break every 50 thousandths of a second and forgot what it had heard so far, and it lost its place waiting for an answer. The simulated boards in our tests didn't take breaks, so they never showed it. Now they do
+Slow mode, under Speed: every tone lasts four times as long, so a weaker signal gets through. On simulated boards it's worth about 4 dB, or roughly half as far again. Set both boards the same
 Four more power settings to try in the search: the ones the radio uses for its own Wi-Fi and Bluetooth packets
 Fixed: boards were listening with the gain set far too low, close to deaf. They now start at 60, the setting that receiver was made to run at. Listening gain is a new setting, so you can turn it up for range or down for boards close together
 Find the strongest setting, in the loudness test: the board steps through 25 power settings by itself, reads its own power sensor for each, and says which is strongest. Spare boards only

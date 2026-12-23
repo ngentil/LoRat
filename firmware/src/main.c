@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // LoRat firmware: the S3 catches samples on both cores (esp32-sdr-trx's capture, sdr/), the receiver runs on them as they
 // come (feed.c), and in between core 0 does everything else: the console, inputs and outputs, the protocol and sending.
-// No RTOS, no heap, no interrupts.
+// No RTOS, no heap, and no interrupts but the timer that wakes a resting core (sdr/rest.h).
 #include <string.h>
 
 #include "board.h"
@@ -14,6 +14,7 @@
 #include "lorat_radio.h"
 #include "platform.h"
 #include "radio.h"
+#include "rest.h"
 #include "selftest.h"
 #include "start.h"
 #include "stream.h"
@@ -27,6 +28,8 @@
 
 static bool radio_ok, psram_ok, sha_hw;
 static uint32_t run_fails, runs, late_sends;
+volatile uint32_t rest_ok;
+uint32_t rest_cycles[2];
 static uint32_t fail_by[HW_FAILS];           // failed runs by reason (ESP_FAIL_*)
 static struct { uint32_t why, lane, detail, units; } last_fail;
 static uint64_t run_started_raw, took_since;
@@ -63,6 +66,13 @@ void hw_stats(hw_stats_t *s) {
   memset(s, 0, sizeof *s);
   // Core 0 catches samples and runs the receiver. Over 100 means it can't keep up, and samples are being lost
   s->core0_busy_pct = capture_stat(ESP_STAT_SERVICE_MAX0) / 4608u + feed_receiver_pct();
+  static uint32_t asked_ms;
+  uint32_t now = hw_ms(), ms = now - asked_ms;                 // rest_cycles would wrap after 4 minutes
+  if (asked_ms && ms && ms < 200000) {
+    s->core0_rest_pct = (uint32_t)((uint64_t)rest_cycles[0] * 1600 / (ms * 240000ull));
+    s->core1_rest_pct = (uint32_t)((uint64_t)rest_cycles[1] * 1600 / (ms * 240000ull));
+  }
+  asked_ms = now; rest_cycles[0] = rest_cycles[1] = 0;
   s->quarter_us_max = feed.quarter_cycles_max / 240;
   s->quarter_us_avg = feed.quarters ? feed.quarter_cycles_sum / feed.quarters / 240 : 0;
   s->lost_samples = feed.lost;
@@ -127,9 +137,24 @@ static unsigned listen_run(void) {
   }
   return why;
 }
+#ifdef LORAT_NO_RADIO
+#define REST_TEST_MAX 20000                  // the emulator's timer is only good to a few milliseconds
+#else
+#define REST_TEST_MAX 200
+#endif
+// How long does a rest of 100 us really take, in microseconds?
+static uint32_t rest_time(void) {
+  rest_ok = 1;
+  uint64_t t = timer_ticks();
+  rest(0, 24000);
+  t = timer_ticks() - t;
+  rest_ok = 0;
+  return (uint32_t)(t / 16);
+}
 // Listening tried four ways at start-up, 8 runs of up to 50 ms each. From the least to the most: catching the samples only, then with
 // the filter, then with the main loop's checks, then all of it with the receiver. The first one that fails says where to look.
-static char listen_note[480];
+// Then all of it again with the cores resting while they wait (rest.h). If that's any worse, they don't rest.
+static char listen_note[600];
 static char *say(char *o, const char *s) { while (*s && o < listen_note + sizeof listen_note - 1) *o++ = *s++; *o = 0; return o; }
 static char *say_n(char *o, uint32_t v) {
   char d[11]; int i = 10; d[10] = 0;
@@ -138,12 +163,13 @@ static char *say_n(char *o, uint32_t v) {
 }
 const char *hw_listen_note(void) { return listen_note; }
 #ifndef LORAT_NO_RADIO
-static void listen_test(air_t *a) {
-  static const uint8_t modes[4] = {FEED_NO_FILTER, FEED_NO_POLL, FEED_NO_RECEIVER, FEED_ALL};
-  static const char *const names[4] = {"catch", "filter", "checks", "all"};
-  char *o = listen_note;
-  for (int m = 0; m < 4; m++) {
-    unsigned good = 0;
+static unsigned listen_test(air_t *a, int first, int last) {
+  static const uint8_t modes[5] = {FEED_NO_FILTER, FEED_NO_POLL, FEED_NO_RECEIVER, FEED_ALL, FEED_ALL};
+  static const char *const names[5] = {"catch", "filter", "checks", "all", "resting"};
+  char *o = listen_note + strlen(listen_note);
+  unsigned good = 0;
+  for (int m = first; m <= last; m++) {
+    good = 0;
     uint32_t units = 0, busy0 = 0, busy1 = 0;
     last_fail.why = 0;
     feed.lost = 0;                           // the parts without a receiver drop everything: not the board's fault
@@ -171,7 +197,7 @@ static void listen_test(air_t *a) {
   }
   feed_mode = FEED_ALL; feed_air = 0;
   memset(fail_by, 0, sizeof fail_by);        // the stats count real listening only
-  esp_rom_printf("listening: %s\n", listen_note);
+  return good;
 }
 #endif
 extern uint32_t _bss2_start, _bss2_end;
@@ -225,8 +251,9 @@ void app_main(void) {
     mem.next = ps + SLOTS * PIPS * FIRST;
     mem.lost = mem.next + PIPS * NEXT;
     mem.sum = (uint16_t *)(mem.lost + PIPS * LOSTN);
-    mem.looks = mem.sum + FIRST;                    // slow mode's last four spectra
-    capture_rom_save = (uint32_t *)(mem.looks + LOOKSIZE);
+    static uint16_t looks[LOOKSIZE];                // slow mode's last four spectra: small, and read all the time, so not in PSRAM
+    mem.looks = looks;
+    capture_rom_save = (uint32_t *)(mem.sum + FIRST);
   }
   // a line on the chip's first serial port, for the bench (the app talks over USB)
   static char why[96];
@@ -235,7 +262,23 @@ void app_main(void) {
   lorat_init(psram_ok ? &mem : 0);
   start_stage(ST_LISTEN);
 #ifndef LORAT_NO_RADIO
-  if (lorat_air() && radio_ok) { start_step(1); listen_test(lorat_air()); start_step(2); }
+  unsigned good = 0;
+  if (lorat_air() && radio_ok) { start_step(1); good = listen_test(lorat_air(), 0, 3); start_step(2); }
+#endif
+  // If a core never wakes, the watchdog restarts the board and this part is left out
+  if (!start_skipped(ST_REST)) {
+    start_stage(ST_REST);
+    uint32_t us = rest_time();
+    rest_ok = us >= 90 && us <= REST_TEST_MAX;
+    esp_rom_printf("rest of 100 us took %u: %s\n", (unsigned)us, rest_ok ? "resting" : "not resting");
+#ifndef LORAT_NO_RADIO
+    start_step(1);
+    if (rest_ok && lorat_air() && radio_ok && listen_test(lorat_air(), 4, 4) < good) rest_ok = 0;
+    start_step(2);
+#endif
+  }
+#ifndef LORAT_NO_RADIO
+  esp_rom_printf("listening: %s\n", listen_note);
 #endif
   uint32_t listening_since = hw_ms();
   feed.took = 0; took_since = hw_raw();
@@ -253,7 +296,7 @@ void app_main(void) {
       if (now > a->ch.raw) chain_gap(&a->ch, now - a->ch.raw);
       if (listen_run() != 0) run_fails++;
       feed_air = 0;
-    }
+    } else rest(0, 12000);
     // the console
     int c;
     while ((c = serial_read()) >= 0) { from_uart0 = 0; lorat_serial_byte(c); }

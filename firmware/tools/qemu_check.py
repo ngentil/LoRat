@@ -54,6 +54,7 @@ try:
     boot = read_until("vectors", 60)
     check(boot is not None and "vectors pass" in boot, f"boots and its patterns match the vectors: {boot}")
     check(boot is not None and "sha unit 1" in boot, "the SHA unit gives the same answers as the plain C")
+    check("not" not in (read_until("rest of", 20) or "not"), "a core can sleep, and its timer wakes it on time")
     r = cmd({"cmd": "info"})
     check(r.get("link") == "lorat" and r.get("ok") is True, "info says the link is LoRat")
     check(r.get("lorat", {}).get("psram") is False, "and that there's no PSRAM here (QEMU)")

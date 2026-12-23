@@ -7,11 +7,33 @@
 #include <string.h>
 
 // ---- the sound path -------------------------------------------------------------------------------------------------
+// 32 raw samples make 15 for the receiver, and 64 of those are a quarter pip.
+static void chain_32(chain_t *c, const int16_t (*iq)[2], int turn, void (*after)(void *ctx), void *ctx) {
+  // The radio gives LO minus RF, so its spectrum is mirrored: resample_radio turns it round, then moves it down by a quarter of the
+  // sample rate, 62.5 kHz, which puts the spots in the middle and the radio's DC spike out at -62.5 kHz, where the receiver doesn't look.
+  resample_radio(iq, turn, c->got + c->have, c->hist);
+  c->have += 15;
+  if (c->have < 64) return;
+  rx_quarter(&c->rx, (const int16_t (*)[2])c->got);
+  c->have -= 64;
+  memmove(c->got, c->got + 64, c->have * sizeof c->got[0]);
+  if (!c->rx.sub) {                      // where that tick really ended: what's left over came after it
+    uint64_t end = c->raw * QUARTER_RAW_DEN - (uint64_t)c->have * 32;
+    c->tick_raw = end / QUARTER_RAW_DEN; c->quarter_frac = end % QUARTER_RAW_DEN; c->tick_val = c->rx.tick;
+  }
+  if (after) after(ctx);
+}
 void chain_samples(chain_t *c, const int16_t (*iq)[2], int n, void (*after)(void *ctx), void *ctx) {
-  for (int i = 0; i < n; i++) {
-    if (c->skip) { c->skip--; c->raw++; c->phase++; continue; }      // up to the next line of the grid, after a break
+  for (int i = 0; i < n;) {
+    // samples to drop: up to the next line of the grid after a break, or up to where an answer's quarters start
+    uint64_t drop = c->skip ? c->skip : c->restart_at > c->raw ? c->restart_at - c->raw : 0;
+    if (drop) {
+      if (drop > (uint64_t)(n - i)) drop = n - i;
+      if (c->skip) c->skip -= (uint32_t)drop;
+      c->raw += drop; c->phase += (uint32_t)drop; i += (int)drop;
+      continue;
+    }
     if (c->restart_at) {
-      if (c->raw < c->restart_at) { c->raw++; c->phase++; continue; }
       c->restart_at = 0; c->nin = c->have = 0;
       memset(c->hist, 0, sizeof c->hist);
       c->tick_raw = c->raw; c->tick_val = c->rx.tick;
@@ -21,31 +43,17 @@ void chain_samples(chain_t *c, const int16_t (*iq)[2], int n, void (*after)(void
         c->rx.btick = c->rx.tick + c->lead - c->late; c->lead = 0;
       }
     }
-    int I = iq[i][0], Q = iq[i][1], a, b;
-    // The radio gives LO minus RF: turn it round (conjugate), then move it down by a quarter of the sample rate, 62.5 kHz,
-    // which puts the spots in the middle and the radio's DC spike out at -62.5 kHz, where the receiver doesn't look.
-    switch (c->phase++ & 3) {
-    case 0: a = I; b = -Q; break;
-    case 1: a = -Q; b = -I; break;
-    case 2: a = -I; b = Q; break;
-    default: a = Q; b = I; break;
+    if (!c->nin) c->turn = c->phase & 3;
+    int k = 32 - c->nin < n - i ? 32 - c->nin : n - i;
+    const int16_t (*from)[2] = iq + i;
+    c->raw += k; c->phase += k; i += k;
+    if (k < 32) {                          // not a whole 32 here: put them together first
+      memcpy(c->in[c->nin], from, k * sizeof c->in[0]);
+      if ((c->nin += k) < 32) continue;
+      c->nin = 0;
+      from = (const int16_t (*)[2])c->in;
     }
-    c->in[c->nin][0] = a < -32768 ? -32768 : a > 32767 ? 32767 : a;
-    c->in[c->nin][1] = b < -32768 ? -32768 : b > 32767 ? 32767 : b;
-    c->raw++;
-    if (++c->nin < 32) continue;
-    c->nin = 0;
-    c->have += resample((const int16_t (*)[2])c->in, 32, c->got + c->have, c->hist);
-    while (c->have >= 64) {
-      rx_quarter(&c->rx, (const int16_t (*)[2])c->got);
-      c->have -= 64;
-      memmove(c->got, c->got + 64, c->have * sizeof c->got[0]);
-      if (!c->rx.sub) {                      // where that tick really ended: what's left over came after it
-        uint64_t end = c->raw * QUARTER_RAW_DEN - (uint64_t)c->have * 32;
-        c->tick_raw = end / QUARTER_RAW_DEN; c->quarter_frac = end % QUARTER_RAW_DEN; c->tick_val = c->rx.tick;
-      }
-      if (after) after(ctx);
-    }
+    chain_32(c, from, c->turn, after, ctx);
   }
 }
 // One tick of the receiver, in fifteenths of a raw sample.
@@ -101,8 +109,8 @@ void air_rekey(air_t *a, int peer) {
   memcpy(a->keyed, k, 32);
   rx_rekey(&a->ch.rx, k, 32);
   rx_lost_key(&a->ch.rx, ok ? a->p->peer[peer].pair : none, 32);
-  a->tables_next = 0; a->table_t = 0; a->table_slot = 0;
-  a->lost_todo = a->fresh = 1;
+  a->tables_next = -1; a->table_t = 0; a->table_slot = 0;
+  a->lost_todo = a->fresh = 1; a->lost_next = 0;
 }
 void air_init(air_t *a, proto_t *p, const rx_mem_t *mem) {
   memset(a, 0, sizeof *a);
@@ -123,7 +131,13 @@ void air_set_slow(air_t *a, int slow) {
 static int table_work(air_t *a, uint32_t slot, int n) {
   rx_t *r = &a->ch.rx;
   if (a->listen < 0) return 0;
-  if (a->lost_todo) { rx_lost(r); a->lost_todo = 0; return 1; }   // "lost" is made with the pair's own key: needs no clock
+  if (a->lost_todo) {                                             // "lost" is made with the pair's own key: needs no clock
+    int to = a->lost_next + n > LOSTN ? LOSTN : a->lost_next + n;
+    rx_lost_some(r, a->lost_next, to);
+    a->lost_next = to;
+    if (to >= LOSTN) a->lost_todo = 0;
+    return 1;
+  }
   if (!slot) return 0;
   if (a->tables_next < 0 || a->tables_next >= FIRST) {
     // which slot is missing, in the order it'll be needed: this one, the next, the last
@@ -148,6 +162,12 @@ static int table_work(air_t *a, uint32_t slot, int n) {
   rx_some(r, a->table_t, a->table_slot, a->tables_next, to);
   a->tables_next = to >= FIRST ? -1 : to;
   return 1;
+}
+// The board has nothing to do until more samples come: get on with the patterns. 1 if there were any to do. Not while a message is
+// being read, as its patterns are in use.
+int air_spare(air_t *a) {
+  if (a->tx_due || a->ch.rx.reading || air_news(a)) return 0;
+  return table_work(a, a->last_slot, SPARE_PATTERNS);
 }
 int air_break_ok(const air_t *a, uint64_t ran_raw) {
   const rx_t *r = &a->ch.rx;
@@ -185,8 +205,6 @@ static void quarter(void *ctx) {
   for (int i = 1; i < 4; i++) if (r->peak[i] < level) level = r->peak[i];
   if (level > a->loudest) a->loudest = level;
   a->loud_quarters++;
-  // Slow mode has a spectrum to work out one quarter in four, so there's time between samples to get on with the tables
-  if (a->slow && r->sub && !r->reading && !r->done && !a->tx_due && !a->lost_todo) table_work(a, a->last_slot, 1);
 }
 // A message or an answer has been read, or an answer didn't come. Dealing with it (keys, the reply's patterns, the outputs) takes
 // longer than the radio can wait, so the board ends the radio's run first (main.c), and air_poll does it.

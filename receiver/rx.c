@@ -107,31 +107,27 @@ static void setup(void) {
   ready = 1;
 }
 // 32 samples in, 15 out. hist: I and Q apart, 16 old samples each, and room to work.
+static int16_t X[2][56] ALIGNED;
+static void filter(int16_t (*out)[2], int16_t (*hist)[32]) {
+  memcpy(X[0], hist[0], 32); memcpy(X[1], hist[1], 32);
+  v_fir15((const int16_t (*)[56])X, (const int16_t (*)[16])TAPS, out);
+  memcpy(hist[0], X[0] + 32, 32); memcpy(hist[1], X[1] + 32, 32);
+}
 int resample(const int16_t (*in)[2], int n, int16_t (*out)[2], int16_t (*hist)[32]) {
-  static int16_t x[2][56] ALIGNED;
   int made = 0;
-  for (; n >= 32; n -= 32, in += 32) {
-    memcpy(x[0], hist[0], 32); memcpy(x[1], hist[1], 32);
-    for (int i = 0; i < 32; i++) { x[0][16 + i] = in[i][0]; x[1][16 + i] = in[i][1]; }
-    for (int f = 0; f < 15; f++, made++) {
-      int k = f * 32 / 15 + 1;
-      out[made][0] = v_dot16(x[0] + k, TAPS[f]); out[made][1] = v_dot16(x[1] + k, TAPS[f]);
-    }
-    memcpy(hist[0], x[0] + 32, 32); memcpy(hist[1], x[1] + 32, 32);
+  for (; n >= 32; n -= 32, in += 32, made += 15) {
+    for (int i = 0; i < 32; i++) { X[0][16 + i] = in[i][0]; X[1][16 + i] = in[i][1]; }
+    filter(out + made, hist);
   }
   return made;
 }
+void resample_radio(const int16_t (*in)[2], int turn, int16_t (*out)[2], int16_t (*hist)[32]) {
+  v_turn32(in, turn, X);
+  filter(out, hist);
+}
 void take(rx_t *r, const int16_t (*x)[2]) {
-  int top = 1;
   int16_t (*a)[2] = r->ring + r->at;
-  for (int i = 0; i < 64; i++) {
-    int p = x[i][0], q = x[i][1];
-    a[i][0] = a[i + SAMP][0] = p; a[i][1] = a[i + SAMP][1] = q;
-    p = p < 0 ? -p : p; q = q < 0 ? -q : q;
-    if (p > top) top = p;
-    if (q > top) top = q;
-  }
-  r->peak[r->at >> 6] = top;
+  r->peak[r->at >> 6] = v_take(a, a + SAMP, x);
   r->at = (r->at + 64) & (SAMP - 1);
   r->tick++;
 }
@@ -147,17 +143,15 @@ void spectrum(rx_t *r) {
   v_fft512(x, (const int16_t (*)[2])TW);
   const int less = 32 * up - 1000;                   // a quieter sound was turned up first: take that back off
   for (int h = 0; h < 2; h++) {
-    int16_t *m = r->usual[h];
-    uint8_t *l = r->loud[h];
-    const uint16_t *at = AT[h];
-    for (int i = 0; i < BINS; i++) {
-      const int16_t *o = x[at[i]];
-      int db = log16(o[0] * o[0] + o[1] * o[1]) - less;
-      if (r->tick < 8) m[i] = db << 4;
-      int d = db - (m[i] >> 4);
-      m[i] += d > 0 ? 1 : d < 0 ? -1 : 0;            // creeps towards the middle value
-      l[i] = d < -127 ? 1 : d > 127 ? 255 : d + 128;
+    static int16_t db[BINS] ALIGNED;
+    int16_t *d = db;
+    for (const uint16_t *at = AT[h], *end = at + BINS; at < end; at++) {
+      const int16_t *o = x[*at];
+      int a = o[0], b = o[1];
+      *d++ = log16(a * a + b * b) - less;
     }
+    if (r->tick < 8) for (int i = 0; i < BINS; i++) r->usual[h][i] = db[i] * 16;
+    v_levels(db, r->usual[h], r->loud[h]);
   }
 }
 // Slow mode: a tick is one normal pip, and the slow pip that just ended is the last four of them. Add up how much energy each bin had
@@ -288,10 +282,15 @@ void rx_some(rx_t *r, int t, uint32_t slot, int from, int to) {
   }
   if (to >= FIRST) r->tabslot[t] = slot;
 }
-void rx_lost(rx_t *r) {
-  for (int a = 0; a < 5; a++) group(r, 0, 0, a, 0, r->mem.lost, LOSTN, a * NEXT, 0, NEXT);
-  r->lost_ready = 1;
+void rx_lost_some(rx_t *r, int from, int to) {
+  while (from < to) {
+    int g = from / NEXT, b = from % NEXT, e = to - g * NEXT < NEXT ? to - g * NEXT : NEXT;
+    group(r, 0, 0, g, 0, r->mem.lost, LOSTN, g * NEXT, b, e);
+    from = g * NEXT + e;
+  }
+  if (to >= LOSTN) r->lost_ready = 1;
 }
+void rx_lost(rx_t *r) { rx_lost_some(r, 0, LOSTN); }
 static void calls(rx_t *r) {
   char m[60];
   for (int s = 0; s < SLOTS; s++) {

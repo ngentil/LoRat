@@ -28,7 +28,7 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 /* Window overflow/underflow handlers from the ESP-IDF Xtensa vectors. Every
- * other exception, and any interrupt, is fatal: this firmware uses none. */
+ * other exception, and any interrupt but one, is fatal. LoRat: level 3 is the timer that ends a rest (rest.h). */
 .section .vectors,"ax"
 .global exception_vectors
 exception_vectors:
@@ -120,7 +120,16 @@ _WindowUnderflow12:
 
 
 .org 0x180
-.rept 22
+    j fatal_error
+    .space 29
+.org 0x1c0      /* level 3: writing the timer's compare register clears it */
+    wsr a0, excsave3
+    movi a0, 0
+    wsr a0, ccompare1
+    rsr a0, excsave3
+    rfi 3
+.org 0x200
+.rept 18
     j fatal_error
     .space 29
 .endr

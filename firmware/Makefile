@@ -61,7 +61,7 @@ SDK_CFLAGS := $(COMMON_FLAGS) -Os -std=gnu17 -freorder-blocks -fstrict-volatile-
 	-Wno-unused-parameter $(SDK_INCLUDES)
 ASFLAGS := -g -mlongcalls -mtext-section-literals -Isdr
 
-SDR_SOURCES := app_desc.c capture.c dsp.c libc.c platform.c radio.c
+SDR_SOURCES := app_desc.c capture.c dsp_fast.c libc.c platform.c radio.c
 SRC_SOURCES := air.c chip.c feed.c flashcode.c json.c main.c proto.c selftest.c start.c
 SDK_SOURCES := \
 	$(IDF)/esp_hw_support/port/esp32s3/rtc_clk.c \
@@ -75,7 +75,7 @@ SDK_SOURCES := \
 
 OBJECTS := \
 	$(addprefix $(BUILD)/,$(SDR_SOURCES:.c=.o)) $(addprefix $(BUILD)/,$(SRC_SOURCES:.c=.o)) \
-	$(BUILD)/rx.o $(BUILD)/s3.o $(BUILD)/lorat.o $(BUILD)/router.o $(BUILD)/missing.o $(BUILD)/dsp_core1.o \
+	$(BUILD)/rx.o $(BUILD)/s3.o $(BUILD)/lorat.o $(BUILD)/router.o $(BUILD)/missing.o $(BUILD)/dsp_fast_s.o $(BUILD)/dsp_fast_core1.o $(BUILD)/dsp_fast_core1_s.o \
 	$(addprefix $(BUILD)/sdk/,$(notdir $(SDK_SOURCES:.c=.o))) $(BUILD)/startup.o $(BUILD)/vectors.o
 
 ROM_LD := $(IDF)/esp_rom/esp32s3/ld
@@ -90,6 +90,7 @@ QEMU ?= qemu-system-xtensa
 BOOTLOADER ?= flash/bootloader.bin
 qemu-test:
 	$(MAKE) BUILD=build-qemu EXTRA_CFLAGS=-DLORAT_NO_RADIO=1 build-qemu/lorat.bin build-qemu/partitions.bin
+	sh tools/dsp_check.sh $(QEMU)
 	python3 tools/qemu_check.py $(QEMU) $(BOOTLOADER) build-qemu
 	for n in 1 2 3 5; do $(MAKE) BUILD=build-qemu-$$n EXTRA_CFLAGS="-DLORAT_NO_RADIO=1 -DLORAT_CRASH_AT=$$n" build-qemu-$$n/lorat.bin build-qemu-$$n/partitions.bin && \
 	  python3 tools/qemu_crash.py $(QEMU) $(BOOTLOADER) build-qemu-$$n $$n || exit 1; done
@@ -113,8 +114,14 @@ $(BUILD)/rx.o: $(R)/rx.c $(R)/rx.h $(R)/tables.h | $(BUILD)
 	$(CC) $(APP_CFLAGS) -c $< -o $@
 $(BUILD)/s3.o: $(R)/s3.S | $(BUILD)
 	$(CC) $(ASFLAGS) -c $< -o $@
-$(BUILD)/dsp_core1.o: sdr/dsp.c sdr/dsp.h sdr/dsp_taps.h | $(BUILD)
-	$(CC) $(APP_CFLAGS) -DDSP_TAPS_EXTERN -DDSP_FUNC=dsp_unit_core1 '-DDSP_ATTR=__attribute__((section(".core1_text")))' -c $< -o $@
+# The radio's filter, built twice so each core has its own copy in its own memory. sdr/dsp.c is the plain version it's checked against.
+CORE1 := '-DDSP_NAME(x)=x\#\#_core1'
+$(BUILD)/dsp_fast_s.o: sdr/dsp_fast.S | $(BUILD)
+	$(CC) $(ASFLAGS) -c $< -o $@
+$(BUILD)/dsp_fast_core1_s.o: sdr/dsp_fast.S | $(BUILD)
+	$(CC) $(ASFLAGS) $(CORE1) -DDSP_SECTION=.core1_text -c $< -o $@
+$(BUILD)/dsp_fast_core1.o: sdr/dsp_fast.c sdr/dsp.h | $(BUILD)
+	$(CC) $(APP_CFLAGS) $(CORE1) -DDSP_FUNC=dsp_unit_core1 '-DDSP_ATTR=__attribute__((section(".core1_text")))' -c $< -o $@
 $(BUILD)/sdk/%.o: | $(BUILD)/sdk
 	$(CC) $(SDK_CFLAGS) -c $(filter %/$*.c,$(SDK_SOURCES)) -o $@
 $(BUILD)/startup.o: sdr/startup.S | $(BUILD)

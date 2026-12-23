@@ -30,7 +30,7 @@ SECTIONS {
         KEEP(*(.rodata.app_desc))
         *lorat.o(.rodata .rodata.*) *router.o(.rodata .rodata.*) *missing.o(.rodata .rodata.*) *json.o(.rodata .rodata.*)
         *selftest.o(.rodata .rodata.*) *main.o(.rodata .rodata.*) *proto.o(.rodata .rodata.*) *radio.o(.rodata .rodata.*) *libphy.a:*(.rodata .rodata.*)
-        *phy_init_data.o(.rodata .rodata.*)
+        *phy_init_data.o(.rodata .rodata.*) *libm.a:*(.rodata .rodata.*)
     } > drom
 
     .flash.text : ALIGN(16) {
@@ -43,6 +43,7 @@ SECTIONS {
         *air.o(.text.names .text.air_init .text.air_set_slow .text.air_rekey .text.air_sent)
         *phy_init_data.o(.literal .literal.* .text .text.*) *rtc_*.o(.literal .literal.* .text .text.*)
         *log_timestamp.o(.literal .literal.* .text .text.*)
+        *libm.a:*(.literal .literal.* .text .text.*)          /* only used once, to work out the receiver's tables */
     } > irom
 
     .vectors : ALIGN(1024) { KEEP(*(.vectors)) *(.early_text .early_text.*) } > vectors
@@ -60,21 +61,29 @@ SECTIONS {
         *(.iram1 .iram1.*)
     } > core0
 
+    /* 0x3FC97000 to 0x3FC9FFFF is in the same 64 KB block of memory as core 0's code, and 0x3FCA0000 on is a block of its own. A
+     * block does one thing at a time, so data in the first makes core 0 wait for its own instructions: that's why it took 17% longer
+     * than core 1 over the same samples. So the order here matters: what's seldom used goes first, then the receiver's biggest
+     * array (it starts _ZL1A, and laps over into the second block), then everything used for every sample. */
     .data : ALIGN(16) {
         __init_array_start = .;
         KEEP(*(SORT(.init_array.*))) KEEP(*(.init_array))
         __init_array_end = .;
-        *(.rodata .rodata.* .data .data.* .sdata .sdata.*)
+        *(EXCLUDE_FILE(*rx.o *s3.o *dsp_fast.o *dsp_fast_core1.o) .rodata EXCLUDE_FILE(*rx.o *s3.o *dsp_fast.o *dsp_fast_core1.o) .rodata.*)
+        *(EXCLUDE_FILE(*rx.o) .data EXCLUDE_FILE(*rx.o) .data.* .sdata .sdata.*)
         *(.dram1 .dram1.*)
     } > data
 
-    /* the receiver: its own 32 KB below the data cache, and the rest of it beside the other .bss */
     .bss (NOLOAD) : ALIGN(16) {
         _bss_start = .;
-        *(.bss .bss.* COMMON .sbss .sbss.*)
+        *(EXCLUDE_FILE(*rx.o *dsp_fast.o *dsp_fast_core1.o *lorat.o *capture.o *feed.o) .bss EXCLUDE_FILE(*rx.o *dsp_fast.o *dsp_fast_core1.o *lorat.o *capture.o *feed.o) .bss.* COMMON .sbss .sbss.*)
+        *lorat.o(.bss._ZL1A)
+        *lorat.o(.bss .bss.*) *capture.o(.bss .bss.*) *feed.o(.bss .bss.*)
+        *rx.o(.bss .bss.*) *dsp_fast.o(.bss .bss.*) *dsp_fast_core1.o(.bss .bss.*)
         . = ALIGN(16);
         _bss_end = .;
     } > data
+    .hot : ALIGN(16) { *rx.o(.rodata .rodata.* .data .data.*) *s3.o(.rodata .rodata.*) *dsp_fast.o(.rodata .rodata.*) *dsp_fast_core1.o(.rodata .rodata.*) } > data
 
     .bss2 (NOLOAD) : ALIGN(16) {
         _bss2_start = .;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Two pretend boards talking LoRat through simulated noise, on a PC. Each runs the firmware's own protocol (src/proto.c),
+// Two simulated boards talking LoRat through simulated noise, on a PC. Each runs the firmware's own protocol (src/proto.c),
 // air layer (src/air.c) and receiver (receiver/rx.c), fed with the radio's own kind of samples: mirrored, 250 kHz, with a DC
-// spike and a crystal error. Only the radio itself is pretend: no walls, echoes or real crystals.
+// spike and a crystal error. Only the radio itself is simulated: no walls, echoes or real crystals.
 //
 //   twoboards messages <n> <dB>     n of every kind, at that signal strength: none may be read wrong or acted on twice
 //   twoboards attacks               recordings played back, a played-back "lost", the wrong key, every spot blasted
@@ -26,7 +26,7 @@
 static const uint8_t GROUP[32] = "example-group-key-not-a-real-1!";   // made up: never a real key
 static uint64_t now;                                                   // raw samples since the start
 
-// ---- the pretend radio ----------------------------------------------------------------------------------------------
+// ---- the simulated radio ---------------------------------------------------------------------------------------------
 typedef struct { int from; uint64_t start; int n, hold; uint8_t spots[PROTO_MAXSYM][PIPS]; double amp; int blast; } tx_t;
 static tx_t txs[MAXTX];
 static int ntx;
@@ -47,6 +47,7 @@ typedef struct board {
   int acted[65536];                     // how many times each message number was acted on
   int wrong;
   int alive;
+  double spare;                         // raw samples' worth of time core 0 has for first-byte patterns
   double spare0, spare1;                // microseconds each core has for the work of reading
 } board_t;
 static board_t B[2];
@@ -166,6 +167,8 @@ static void step(int who) {
   air_t *a = &b->a;
   air_samples(a, (const int16_t (*)[2])iq, CHUNK);
   work(b);
+  // core 0's spare time while it only listens, taken as an eighth of the core, goes to the patterns
+  for (b->spare += CHUNK / 8.0; b->spare >= SPARE_PATTERNS * PATTERN_RAW; b->spare -= SPARE_PATTERNS * PATTERN_RAW) if (!air_spare(a)) { b->spare = 0; break; }
   int busy = a->ch.rx.reading || a->expecting || air_news(a);
   if (!air_news(a) && !air_break_ok(a, now - b->run_from) && !(a->tx_due && now + PREP_RAW + 1250 >= a->tx_at)) return;
   // a break

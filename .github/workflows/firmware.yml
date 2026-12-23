@@ -21,9 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Firmware PC tests (JSON, vectors, console on a pretend board, Ratcomms router and rules, two pretend boards)
+      - name: Firmware PC tests (JSON, vectors, console on a simulated board, Ratcomms router and rules, two simulated boards)
         run: make -C firmware/pc test
-      - name: Two pretend boards, 1,000 messages of every kind at 5 dB
+      - name: Two simulated boards, 1,000 messages of every kind at 5 dB
         run: |
           cd firmware/pc
           for s in 1 2 3 4; do ./twoboards messages 250 5 $s > tb_$s.json & done; wait

@@ -6,7 +6,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-enum { ST_BOOT = 1, ST_PSRAM, ST_RADIO, ST_SETTINGS, ST_LISTEN, ST_RUNNING };
+enum { ST_BOOT = 1, ST_PSRAM, ST_RADIO, ST_SETTINGS, ST_LISTEN, ST_REST, ST_RUNNING };
 void start_begin(void);          // reads what the last start left, and starts the watchdog
 void start_stage(int stage);     // now doing this
 int start_skipped(int stage);    // it stopped here last time: leave it out

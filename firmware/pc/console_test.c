@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The board's console on a pretend board: settings, pins, safety rules, and the Ratcomms commands it can't do.
+// The board's console on a simulated board: settings, pins, safety rules, and the Ratcomms commands it can't do.
 #include <stdio.h>
 #include <string.h>
 #include "lorat_board.h"
@@ -109,7 +109,7 @@ int main(void) {
   cmd("{\"cmd\":\"set\",\"lorat\":{\"boost\":0}}");
   CHECK(has("\"ok\":true") && lorat_tx_boost() == 0);
   cmd("{\"cmd\":\"lorat\",\"do\":\"strongest\"}");
-  CHECK(has("\"ok\":false"));      // no radio on a pretend board
+  CHECK(has("\"ok\":false"));      // no radio on a simulated board
   // slow mode, kept through a power cut
   cmd("{\"cmd\":\"set\",\"lorat\":{\"slow\":true}}");
   CHECK(has("\"ok\":true") && has("\"slow\":true"));

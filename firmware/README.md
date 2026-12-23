@@ -4,12 +4,14 @@
 
 Firmware for the **ESP32-S3 N16R8** that uses LoRat as its only link. It's a copy of the Ratcomms board firmware's job (inputs, outputs, rules, partners) on top of esp32-sdr-trx's radio code, built with ESP-IDF 5.5 and no Arduino.
 
-**It has been run on a real board, but two boards haven't heard each other yet.** Most checks so far are on a PC, on two pretend boards and in Espressif's QEMU, which has no radio and no PSRAM. What went wrong on the way is in [the challenges thus far](../docs/CHALLENGES.md).
+**It has been run on a real board, but two boards haven't heard each other yet.** Most checks so far are on a PC, on two simulated boards and in Espressif's QEMU, which has no radio and no PSRAM. What went wrong on the way is in [the challenges thus far](../docs/CHALLENGES.md).
 
 ## How it's built
 
-- Bare metal: no RTOS and no heap. ESP-IDF's own bootloader starts it from the `factory` partition at 0x10000.
-- Both cores capture the radio. Between captures core 0 feeds the samples to the receiver (`../receiver`, used as it is), answers the console and runs the board's job.
+- Bare metal: no RTOS, no heap, and one interrupt, the timer that wakes a resting core (`sdr/rest.h`). ESP-IDF's own bootloader starts it from the `factory` partition at 0x10000.
+- Both cores capture the radio. `sdr/dsp_fast.c` cuts 16 million samples a second down to 250,000. It gives the same answers as esp32-sdr-trx's `dsp.c`, bit for bit, for half the work.
+- Between captures core 0 feeds the samples to the receiver (`../receiver`, used as it is), and core 1 adds up patterns while a message is read. Spare time goes to the patterns for the next time slots. Then the cores rest.
+- In the breaks core 0 answers the console and runs the board's job.
 - The patterns are made with the chip's SHA unit. At start-up it checks them against `tests/protocol-vectors.json` and says so on the console.
 - The first-byte patterns (640 KB a slot, three slots) and the receiver's scores live in the 8 MB of PSRAM.
 - Sending: the PHY's test tone, stepped to each spot (457.76 Hz apart) by the PLL's low byte, one pip every 2.1845 ms.
@@ -29,26 +31,29 @@ Firmware for the **ESP32-S3 N16R8** that uses LoRat as its only link. It's a cop
 ## Build and check
 
 ```
-make -C firmware/pc test        # PC: JSON, vectors, console on a pretend board, Ratcomms router and rules, two pretend boards
+make -C firmware/pc test        # PC: JSON, vectors, console on a simulated board, Ratcomms router and rules, two simulated boards
 . $IDF_PATH/export.sh           # ESP-IDF v5.5 (the espressif/idf:v5.5.5 container has it)
 make -C firmware                # build/lorat.bin and how full the chip is (build/fill.txt)
 make -C firmware flash-image    # build/lorat-esp32s3-n16r8.bin: flash at 0x0
 make -C firmware qemu-test      # boots it in QEMU and checks the console, settings and SHA unit
 ```
 
-The two pretend boards (`pc/twoboards`) send 1,000 messages of every kind at 5 dB above the noise, with the crystals off both ways. CI runs it. The last run before release: all 11,000 answered, none read wrong, none acted on twice.
+The two simulated boards (`pc/twoboards`) send 1,000 messages of every kind at 5 dB above the noise, with the crystals off both ways. CI runs it. The last run before release: all 11,000 answered, none read wrong, none acted on twice.
 
 ## How full it is
 
 | Part | Used | Of | |
 |---|---|---|---|
-| Flash code | 72 KB | 1 MB | 6% |
-| Core 0 code (fast RAM) | 26 KB | 28 KB | 92% |
+| Flash code | 83 KB | 1 MB | 8% |
+| Core 0 code (fast RAM) | 24 KB | 28 KB | 86% |
+| Core 1 code (fast RAM) | 5.8 KB | 6 KB | 97% |
 | Data and the receiver | 97 KB | 100 KB | 96% |
 | SRAM2 | 31.8 KB | 32 KB | 99% |
 | Stacks, console, sample feed | 22.5 KB | 24 KB | 93% |
 | Capture banks | 256 KB | 256 KB | 100% (by design) |
 | PSRAM | 2.1 MB | 8 MB | 26% |
+
+**Where things go matters.** Core 0's code and the first 36 KB of its data are in one block of memory, which does one thing at a time. `lorat.ld` keeps everything used for every sample out of that block.
 
 The fast RAM is nearly full. Anything new should go in flash or PSRAM. `build/fill.txt` has the numbers for each build.
 

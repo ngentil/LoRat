@@ -1,4 +1,4 @@
-# PC tests of the firmware: the protocol and air layer with the real receiver, the board's console on a pretend board,
+# PC tests of the firmware: the protocol and air layer with the real receiver, the board's console on a simulated board,
 # and Ratcomms' own tests of the code copied from it.      make -C firmware/pc test
 R = ../../receiver
 CFLAGS = -O2 -g -Wall -Wextra -I$(R) -I../src -I../sdr
@@ -15,8 +15,8 @@ console_test: console_test.c fakehw.c ../src/json.c $(COMMON) ../src/lorat.cpp .
 	$(CC) $(CFLAGS) -c console_test.c fakehw.c ../src/json.c $(COMMON)
 	$(CXX) $(CXXFLAGS) -c ../src/lorat.cpp ../ratcomms/router.cpp ../ratcomms/missing.cpp
 	$(CXX) -o $@ console_test.o fakehw.o json.o proto.o air.o rx.o plain.o lorat.o router.o missing.o -lm
-# feed.c itself, with a pretend clock and receiver (fake/platform.h takes the place of sdr/platform.h)
-test_feed: test_feed.c ../src/feed.c ../src/feed.h ../sdr/stream.h fake/platform.h
+# feed.c itself, with a simulated clock and receiver (fake/platform.h takes the place of sdr/platform.h)
+test_feed: test_feed.c ../src/feed.c ../src/feed.h ../src/air.h ../sdr/stream.h fake/platform.h
 	$(CC) -O2 -g -Wall -Wextra -Ifake -I$(R) -I../src -I../sdr -o $@ test_feed.c ../src/feed.c
 test_json: test_json.c ../src/json.c
 	$(CC) $(CFLAGS) -o $@ $^

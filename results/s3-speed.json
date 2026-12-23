@@ -4,31 +4,38 @@
  "instructions": {
   "differences_in_fft": 0,
   "differences_in_window": 0,
-  "differences_in_dot16": 0,
+  "differences_in_fir15": 0,
+  "differences_in_turn32": 0,
+  "differences_in_take": 0,
+  "differences_in_levels": 0,
   "differences_in_add_rows": 0,
   "million": 1000000,
-  "resample_15": 1094,
-  "take_64": 1117,
-  "fft512": 6777,
-  "spectrum": 17227,
-  "rank_all": 2471,
-  "rank_spots": 2260,
-  "add_listen": 5664,
-  "add_first": 66576,
+  "resample_15": 836,
+  "resample_radio_15": 635,
+  "take_64": 156,
+  "fft512": 6188,
+  "spectrum": 12896,
+  "rank_all": 2459,
+  "rank_spots": 2259,
+  "add_listen": 6261,
+  "add_first_quarter": 16656,
+  "add_first": 66575,
   "add_next": 3344,
-  "pattern": 19141,
-  "check": 18522
+  "pattern": 19152,
+  "check": 18505
  },
+ "catching_measured_on_a_board": 0.64,
+ "filter_instructions_now_against_then": 0.521,
  "share_of_both_cores": {
-  "catching samples": 0.59,
+  "catching samples": 0.333,
   "working out patterns ahead": 0.061,
-  "listening": 0.192,
-  "first byte": 0.273,
-  "each byte after": 0.285
+  "listening": 0.154,
+  "first byte": 0.25,
+  "each byte after": 0.262
  },
  "totals": {
-  "listening": 0.844,
-  "first byte": 0.925,
-  "each byte after": 0.936
+  "listening": 0.549,
+  "first byte": 0.645,
+  "each byte after": 0.657
  }
 }

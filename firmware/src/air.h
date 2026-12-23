@@ -19,7 +19,7 @@
 typedef struct {
   rx_t rx;
   int16_t hist[2][32], got[64 + 15][2], in[32][2];
-  int have, nin;
+  int have, nin, turn;                  // turn: the mixer's quarter turn at in[0]
   uint32_t phase;                       // where the quarter-turn mixer is: (-j)^n
   uint64_t raw;                         // raw samples taken, on the board's timeline (gaps included)
   uint64_t tick_raw;                    // the raw sample where the receiver's last quarter ended...
@@ -45,6 +45,7 @@ typedef struct {
   int tables_next;                      // background work on the first-byte tables: next pattern to do, -1 when all done
   int table_t; uint32_t table_slot;
   uint32_t lost_todo;                   // the table for "lost" needs working out
+  int lost_next;                        // and this is its next pattern to do
   int fresh;                             // a new key: work out all its slots' patterns at the quick pace
   // sending
   int tx_due;                           // symbols waiting to go out at tx_at
@@ -74,8 +75,12 @@ int air_poll(air_t *a, uint64_t now_raw, int budget);  // budget: how many first
 #define READ_RUN_RAW (RAW_HZ / 4)
 int air_break_ok(const air_t *a, uint64_t ran_raw);
 int air_news(const air_t *a);           // something has been read, or an answer didn't come: end the run, so air_poll can deal with it
-#define BREAK_PATTERNS 112              // first-byte patterns worked out in a break
-#define FIRST_PATTERNS 512              // and while there's no table at all
+// First-byte patterns are worked out in core 0's spare time, this many at a go. A few are done in each break as well, so they still
+// get done on a board with no time to spare, and more of them while there's no table at all.
+#define SPARE_PATTERNS 8
+int air_spare(air_t *a);
+#define BREAK_PATTERNS 16
+#define FIRST_PATTERNS 128
 // 1: patterns are needed soon for this time slot, so nothing can be read: worth a longer break to make it.
 int air_no_table(const air_t *a);
 // Something is due to go out at a->tx_at: the caller sends a->out.spots, then calls this with the raw time it ended.

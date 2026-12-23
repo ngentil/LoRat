@@ -8,7 +8,10 @@ static void dec(uint32_t v) { char b[11]; int i = 10; b[10] = 0; do b[--i] = '0'
 static inline uint32_t clock_(void) { uint32_t v; __asm__ volatile("rsr %0, ccount" : "=a"(v)); return v; }
 void p_fft512(int16_t (*)[2], const int16_t (*)[2]);
 void p_window(int16_t (*)[2], const int16_t (*)[2], int);
-int p_dot16(const int16_t *, const int16_t *);
+void p_fir15(const int16_t (*)[56], const int16_t (*)[16], int16_t (*)[2]);
+void p_turn32(const int16_t (*)[2], int, int16_t (*)[56]);
+int p_take(int16_t (*)[2], int16_t (*)[2], const int16_t (*)[2]);
+void p_levels(const int16_t *, int16_t *, uint8_t *);
 void p_add_rows(uint16_t *, const uint8_t *, const uint16_t *, int);
 static rx_t rx ALIGNED;
 static uint8_t pats[PIPS];            // not the full table: too big for this memory. The row below stands in for it
@@ -41,12 +44,38 @@ int main(void) {
     bad += memcmp(a, b, sizeof a) != 0;
   }
   same("window", bad); bad = 0;
-  for (int t = 0; t < 400; t++) {
-    int16_t *x = (int16_t *)a + dice() % 32, *y = (int16_t *)b;
-    for (int i = 0; i < 16; i++) { x[i] = (int16_t)dice() >> 2; y[i] = (int16_t)dice() >> 2; }
-    bad += v_dot16(x, y) != p_dot16(x, y);
+  static int16_t x1[2][56] ALIGNED, x2[2][56] ALIGNED, taps[15][16] ALIGNED, o1[15][2], o2[15][2];
+  for (int t = 0; t < 100; t++) {
+    for (int c = 0; c < 2; c++) for (int i = 0; i < 56; i++) x1[c][i] = (int16_t)dice() >> 2;
+    for (int f = 0; f < 15; f++) for (int i = 0; i < 16; i++) taps[f][i] = (int16_t)dice() >> 2;
+    v_fir15((const int16_t (*)[56])x1, (const int16_t (*)[16])taps, o1); p_fir15((const int16_t (*)[56])x1, (const int16_t (*)[16])taps, o2);
+    bad += memcmp(o1, o2, sizeof o1) != 0;
   }
-  same("dot16", bad); bad = 0;
+  same("fir15", bad); bad = 0;
+  for (int t = 0; t < 64; t++) {
+    int16_t (*x)[2] = a + dice() % 4;
+    for (int i = 0; i < 40; i++) { x[i][0] = (int16_t)dice() >> 1; x[i][1] = (int16_t)dice() >> 1; }   // the vector unit never gives -32768, and the filter never gets near it
+    v_turn32((const int16_t (*)[2])x, t & 3, x1); p_turn32((const int16_t (*)[2])x, t & 3, x2);
+    for (int c = 0; c < 2; c++) bad += memcmp(x1[c] + 16, x2[c] + 16, 64) != 0;
+  }
+  same("turn32", bad); bad = 0;
+  for (int t = 0; t < 64; t++) {
+    static int16_t r1[2][64][2] ALIGNED, r2[2][64][2] ALIGNED;
+    int16_t (*x)[2] = a + dice() % 8;
+    for (int i = 0; i < 64; i++) { x[i][0] = (int16_t)dice() >> t % 17; x[i][1] = (int16_t)dice() >> t % 17; }
+    if (t == 5) x[63][1] = -32767;
+    bad += v_take(r1[0], r1[1], (const int16_t (*)[2])x) != p_take(r2[0], r2[1], (const int16_t (*)[2])x);
+    bad += memcmp(r1, r2, sizeof r1) != 0;
+  }
+  same("take", bad); bad = 0;
+  for (int t = 0; t < 50; t++) {
+    static int16_t d[BINS] ALIGNED, u1[BINS] ALIGNED, u2[BINS] ALIGNED;
+    static uint8_t l1[BINS] ALIGNED, l2[BINS] ALIGNED;
+    for (int i = 0; i < BINS; i++) { d[i] = (int)(dice() % 1500) - 1000; u1[i] = u2[i] = d[i] * 16 + (int)(dice() % 8000 >> t % 13) - (i % 3 ? 2000 >> t % 13 : 0); }
+    v_levels(d, u1, l1); p_levels(d, u2, l2);
+    bad += (memcmp(u1, u2, sizeof u1) != 0) + (memcmp(l1, l2, sizeof l1) != 0);
+  }
+  same("levels", bad); bad = 0;
   for (int t = 0; t < 50; t++) {
     static uint16_t p[PIPS][2][LANES] ALIGNED;
     uint8_t s[PIPS];
@@ -61,11 +90,12 @@ int main(void) {
 
   TIME("million", 1, spin(250000));      // checks the clock: should say about 1000000
   for (int i = 0; i < FIRST; i++) row[i] = dice() & 127;
-  rx_mem_t mem = {{pats, pats, pats}, pats, pats, sums};   // every table points at the one row: only the timing matters here
+  rx_mem_t mem = {{pats, pats, pats}, pats, pats, sums, 0};   // every table points at the one row: only the timing matters here
   rx_init(&rx, &mem, (const uint8_t *)"example-key-not-a-real-one", 26, "tx>rx", 1000);
   for (int i = 0; i < 64; i++) { in[i][0] = (int)(dice() & 1023) - 512; in[i][1] = (int)(dice() & 1023) - 512; }
   for (int q = 0; q < 8; q++) take(&rx, (const int16_t (*)[2])in);
   TIME("resample_15", 200, check += resample((const int16_t (*)[2])in, 32, got, hist));
+  TIME("resample_radio_15", 200, resample_radio((const int16_t (*)[2])in, q & 3, got, hist));
   TIME("take_64", 100, take(&rx, (const int16_t (*)[2])in));
   for (int i = 0; i < SAMP * 2; i++) { rx.ring[i][0] = (int)(dice() & 1023) - 512; rx.ring[i][1] = (int)(dice() & 1023) - 512; }
   TIME("fft512", 50, v_fft512(a, (const int16_t (*)[2])w));
@@ -75,6 +105,7 @@ int main(void) {
   TIME("rank_all", 200, rank_all(&rx, q & 1));
   TIME("rank_spots", 200, rank_spots(&rx, q % 32 - 16));
   TIME("add_listen", 64, add_listen(&rx, q & 3, q >> 2));
+  TIME("add_first_quarter", 20, add_bytes(sums, row, rx.points, FIRST / 4));
   TIME("add_first", 20, add_bytes(sums, row, rx.points, FIRST));
   TIME("add_next", 200, add_bytes(sums, row, rx.points, NEXT));
   uint8_t s[64];
