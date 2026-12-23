@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Start-up that can't loop. Each part of starting is noted in memory that a restart keeps. If the board crashes or hangs in one, it
+// restarts, leaves that part out, and says over USB where it stopped. Unplugging it, or Restart in the app, tries everything again.
+#pragma once
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+enum { ST_BOOT = 1, ST_PSRAM, ST_RADIO, ST_SETTINGS, ST_LISTEN, ST_RUNNING };
+void start_begin(void);          // reads what the last start left, and starts the watchdog
+void start_stage(int stage);     // now doing this
+int start_skipped(int stage);    // it stopped here last time: leave it out
+void start_done(void);           // up and running: the watchdog is off
+const char *start_note(void);    // what happened last time, for the app and the log. "" if nothing did
+#ifdef __cplusplus
+}
+#endif

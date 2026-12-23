@@ -30,27 +30,33 @@ SECTIONS {
         KEEP(*(.rodata.app_desc))
         *lorat.o(.rodata .rodata.*) *router.o(.rodata .rodata.*) *missing.o(.rodata .rodata.*) *json.o(.rodata .rodata.*)
         *selftest.o(.rodata .rodata.*) *main.o(.rodata .rodata.*) *proto.o(.rodata .rodata.*) *radio.o(.rodata .rodata.*) *libphy.a:*(.rodata .rodata.*)
-        *phy_init_data.o(.rodata .rodata.*) *esp_psram_impl_octal.o(.rodata .rodata.*)
+        *phy_init_data.o(.rodata .rodata.*)
     } > drom
 
     .flash.text : ALIGN(16) {
         *lorat.o(.literal .literal.* .text .text.*) *router.o(.literal .literal.* .text .text.*)
         *missing.o(.literal .literal.* .text .text.*) *json.o(.literal .literal.* .text .text.*)
         *selftest.o(.literal .literal.* .text .text.*) *main.o(.literal .literal.* .text .text.*)
+        *start.o(.literal .literal.* .text .text.*)
         *proto.o(.literal .literal.* .text .text.*) *radio.o(.literal .literal.* .text .text.*) *libphy.a:*(.literal .literal.* .text .text.*)
         *air.o(.text.names .text.air_init .text.air_set_slow .text.air_rekey .text.air_sent)
         *phy_init_data.o(.literal .literal.* .text .text.*) *rtc_*.o(.literal .literal.* .text .text.*)
-        *log_timestamp.o(.literal .literal.* .text .text.*) *esp_psram_impl_octal.o(.literal .literal.* .text .text.*)
+        *log_timestamp.o(.literal .literal.* .text .text.*)
     } > irom
 
     .vectors : ALIGN(1024) { KEEP(*(.vectors)) } > vectors
+
+    /* The PSRAM's start-up code (core 0 runs it once) sits in the spare room here. It must not run from flash: it works the bus the
+     * flash is on. ESP-IDF marks it "noflash" for the same reason. */
+    .core1_text : ALIGN(16) {
+        *(.core1_text .core1_text.*)
+        *esp_psram_impl_octal.o(.literal .literal.* .text .text.*)
+    } > core1
 
     .text : ALIGN(16) {
         *(.literal .text .literal.* .text.*)
         *(.iram1 .iram1.*)
     } > core0
-
-    .core1_text : ALIGN(16) { *(.core1_text .core1_text.*) } > core1
 
     .data : ALIGN(16) {
         __init_array_start = .;

@@ -203,8 +203,19 @@ uint8_t *psram_start(void) {
   return (uint8_t *)PSRAM_BASE;
 }
 // What esp_psram_impl_octal.c asks of the rest of ESP-IDF, here with no RTOS.
-void mspi_timing_enter_low_speed_early(void) {}
-void mspi_timing_enter_high_speed_early(void) {}
+// Its commands go out on SPI1, which the bootloader leaves at 80 MHz: too fast before any tuning, so 20 MHz while it starts, as ESP-IDF
+// does. Then the PSRAM at 40 MHz. The flash's own clock (SPI0) isn't touched, so code can go on running from it.
+#include "hal/mspi_ll.h"
+static uint32_t spi1_clock;
+void mspi_timing_enter_low_speed_early(void) {
+  spi1_clock = REG(SPI_MEM_CLOCK_REG(1));
+  mspi_timing_ll_set_flash_clock(1, 4);
+  mspi_timing_ll_set_psram_clock(0, 4);
+}
+void mspi_timing_enter_high_speed_early(void) {
+  REG(SPI_MEM_CLOCK_REG(1)) = spi1_clock;
+  mspi_timing_ll_set_psram_clock(0, 2);
+}
 void mspi_timing_psram_tuning(void) {}           // not needed at 40 MHz
 uint64_t esp_gpio_reserve(uint64_t mask) { (void)mask; return 0; }
 // The N16R8's flash is quad, not octal: nothing for these to do but put back what the PSRAM start-up changed.

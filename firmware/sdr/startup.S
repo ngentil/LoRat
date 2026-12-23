@@ -55,13 +55,28 @@ core1_start:
     j fatal_error
     .size core1_start, . - core1_start
 
-/* Unrecoverable error: send '!' to the host and stop. */
+/* Unrecoverable error. LoRat: keep where it happened, then report it and restart (src/start.c). The registers are put aside
+ * first, because setting up a clean stack to call from uses them. */
     .align 4
     .global fatal_error
 fatal_error:
-    movi a2, 0x60038000 /* USB_SERIAL_JTAG_EP1_REG */
-    movi a3, '!'
-    s32i a3, a2, 0
-    movi a3, 1          /* USB_SERIAL_JTAG_EP1_CONF_REG: WR_DONE */
-    s32i a3, a2, 4
-3:  j 3b
+    wsr a0, excsave5
+    rsr a2, epc1
+    wsr a2, excsave2
+    rsr a2, exccause
+    wsr a2, excsave3
+    rsr a2, excvaddr
+    wsr a2, excsave4
+    rsync
+    rsr a2, prid
+    bbsi a2, 13, 3f
+    CORE_SETUP core0_stack_top
+    movi a14, 0
+    j 4f
+3:  CORE_SETUP core1_stack_top
+    movi a14, 1
+4:  rsr a10, excsave2
+    rsr a11, excsave3
+    rsr a12, excsave4
+    rsr a13, excsave5
+    call8 fatal_report

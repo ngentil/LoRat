@@ -492,6 +492,7 @@ static int peerArg(const jdoc_t *d) {
 }
 static const char *startTool(const char *what, int peer, const uint8_t *m, int len) {
   if (!linkUp) return "This board isn't set up with a partner yet";
+  if (!radioUp && *hw_start_note()) return hw_start_note();
   if (!radioUp) return hw_psram_ok() ? "The radio didn't start" : "This board has no PSRAM: LoRat needs an ESP32-S3 N16R8";
   if (tooHot) return "The chip is too hot to send. Let it cool down";
   if (peer < 0) return "That board isn't one of this board's partners";
@@ -643,6 +644,7 @@ static void handleLine(const char *line, int n) {
     jw_arr(&w, "analog_in"); jw_end_arr(&w);
     jw_key_obj(&w, "time"); jw_bool(&w, "known", timeKeep.known()); if (timeKeep.known()) jw_uint(&w, "local", timeKeep.local(now)); jw_end_obj(&w);
     jw_bool(&w, "rules_wait_clock", router.waitingForClock());
+    if (*hw_start_note()) jw_str(&w, "start", hw_start_note());
     linkJson(&w, now);
     jw_end_obj(&w); return send(&w);
   }

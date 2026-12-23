@@ -15,6 +15,7 @@
 #include "platform.h"
 #include "radio.h"
 #include "selftest.h"
+#include "start.h"
 #include "stream.h"
 #include "esp_rom_sys.h"
 #include "hal/cpu_utility_ll.h"
@@ -34,6 +35,7 @@ void hw_mac(uint8_t mac[6]) { read_mac(mac); }
 static int from_uart0;    // the command being answered came in on UART0, not USB
 void hw_serial_write(const char *s, int n) { if (from_uart0) uart0_write(s, n); else serial_write(s, (size_t)n); }
 void hw_restart(void) {
+  start_done();                  // asked for: not a start that failed
   delay_us(100000);              // the answer gets out first
   cpu_utility_ll_stall_cpu(1);   // as ESP-IDF's restart does: core 1 stopped first
   esp_rom_software_reset_system();
@@ -41,6 +43,7 @@ void hw_restart(void) {
 }
 int hw_radio_ok(void) { return radio_ok; }
 int hw_psram_ok(void) { return psram_ok; }
+const char *hw_start_note(void) { return start_note(); }
 int hw_set_channel(uint32_t want_hz, uint32_t *fc_hz) {
   if (!lorat_plan(want_hz, fc_hz)) return 0;
   uint32_t eff;
@@ -110,25 +113,30 @@ void app_main(void) {
   for (uint32_t *p = &_bss2_start; p < &_bss2_end; p++) *p = 0;
   for (void (**f)(void) = __init_array_start; f < __init_array_end; f++) (*f)();   // C++ objects (Ratcomms' router)
   platform_init();
+  start_begin();
   hw_led(0, 0, 0);
   esp_rom_printf("LoRat %s starting\n", LORAT_VERSION);
+  if (*start_note()) esp_rom_printf("%s\n", start_note());
   start_core1();
+  start_stage(ST_PSRAM);
 #ifdef LORAT_NO_RADIO
   uint8_t *ps = 0;   // the emulator's build: QEMU has no octal PSRAM either
 #else
-  uint8_t *ps = psram_start();
+  uint8_t *ps = start_skipped(ST_PSRAM) ? 0 : psram_start();
 #endif
   esp_rom_printf("psram %d\n", ps != 0);
   psram_ok = ps != 0;
   sha_hw = sha_unit_start();
   esp_rom_printf("sha unit %d\n", sha_hw);
+  start_stage(ST_RADIO);
 #ifdef LORAT_NO_RADIO
   radio_ok = 0;   // the emulator's build: QEMU has no radio
 #else
-  radio_ok = radio_init() == ESP_RADIO_OK;
+  radio_ok = !start_skipped(ST_RADIO) && !start_skipped(ST_LISTEN) && radio_init() == ESP_RADIO_OK;
 #endif
   uint32_t eff;
   if (radio_ok) radio_ok = radio_set(ESP_SET_RATE, ESP_RATE_16M, &eff) == CTL_OK && radio_set(ESP_SET_WIDTH, 20, &eff) == CTL_OK;
+  start_stage(ST_SETTINGS);
   rx_mem_t mem = {{0}, 0, 0, 0, 0};
   if (psram_ok) {
     // PSRAM: three first-byte tables, the next-byte and "lost" tables, the scores, and the ROM's data during a run
@@ -144,7 +152,11 @@ void app_main(void) {
   int vec = selftest_vectors(why, sizeof why, (void *)CAPTURE_BANK_BASE, 0x10000);   // bank 0: free until the first run
   esp_rom_printf("LoRat %s: psram %d, sha unit %d, radio %d, vectors %s\n", LORAT_VERSION, psram_ok, sha_hw, radio_ok, vec ? "pass" : why);
   lorat_init(psram_ok ? &mem : 0);
+  start_stage(ST_LISTEN);
+  uint32_t listening_since = hw_ms();
+  bool started = false;
   for (;;) {
+    if (!started && hw_ms() - listening_since > 5000) { started = true; start_done(); }
     air_t *a = lorat_air();
     // the radio's run: samples go to the receiver until something else needs core 0
     if (a && radio_ok) {

@@ -27,6 +27,7 @@ int hw_settings_save(const char *buf, int n); // 1 when saved
 // the radio
 int hw_radio_ok(void);
 int hw_psram_ok(void);
+const char *hw_start_note(void);              // where the last start stopped, if it did (start.h). "" if it didn't
 int hw_set_channel(uint32_t want_hz, uint32_t *fc_hz);   // 1 if it's allowed and set
 int hw_set_gain(int gain);             // how hard the radio listens: a table index, about 1 dB a step from 35 to 76
 int hw_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor);

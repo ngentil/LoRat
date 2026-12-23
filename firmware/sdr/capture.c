@@ -465,8 +465,10 @@ void CORE1_CODE __attribute__((noreturn)) core1_main(void)
     core1_alive = 1;
     uint32_t seen = core1_request;
     for (;;) {
-        if (core1_request == seen)
+        if (core1_request == seen) {
+            core1_alive = 1; /* LoRat: said again, for a restart that doesn't reset this core (Espressif's emulator) */
             continue;
+        }
         seen = core1_request;
         ring.core1_ready = 1;
         memory_barrier();
