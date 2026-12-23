@@ -273,7 +273,7 @@ final class LoRat extends LivePage {
         String[] items = {"Normal" + (slow ? "" : " (now)"), "Slow: more range" + (slow ? " (now)" : "")};
         new android.app.AlertDialog.Builder(a).setTitle("Speed").setItems(items, (d, w) -> {
             if (w == 0) setLoRat("slow", false, null);
-            else a.confirm("Use slow mode?", "Every tone lasts four times as long, so a weaker signal gets through. A command and its answer take about 2 seconds, and messages can be up to 23 letters.\n\nSet the other board to slow too, or they won't hear each other.", () -> setLoRat("slow", true, null));
+            else a.confirm("Use slow mode?", "Every tone lasts four times as long, so a weaker signal gets through. A command and its answer take about 2 seconds, and messages can be up to 23 letters.\n\nSet the other board to slow too, or they won't hear each other. Pair them at normal speed first: a first pairing in slow mode can take many minutes.", () -> setLoRat("slow", true, null));
         }).show();
     }
 

@@ -183,6 +183,12 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
   }
   if (!p->busy || p->waiting || (int32_t)(now_ms - p->due_ms) < 0) return;
   peer_t *q = &p->peer[p->cur];
+  // A new session means new patterns on both boards. Until they've been worked out the other one can't hear a message, and five
+  // tries that nobody hears would throw the session away again.
+  if (!p->lost_msg && q->sess_ms) {
+    if ((int32_t)(now_ms - q->sess_ms) < PROTO_READY_MS) { p->due_ms = q->sess_ms + PROTO_READY_MS; return; }
+    q->sess_ms = 0;
+  }
   if (!p->lost_msg) {
     if (p->number < 0) {                                // a number in this slot, kept for every try
       uint32_t s = proto_slot(p, now_ms);
@@ -212,9 +218,10 @@ void proto_no_answer(proto_t *p, uint32_t now_ms) {
     p->peer[p->cur].has_sess = 0;                       // five tries and nothing: start a new session before the next one
     return;
   }
-  // 50 to 300 ms, picked at random. "lost" waits longer: both boards often send it at once after a power cut, and it's
+  // 50 to 300 ms, picked at random, and up to 250 ms more for each try after that, so two boards that both have something to
+  // say stop talking over each other. "lost" waits longer: both boards often send it at once after a power cut, and it's
   // five symbols long, so short waits would keep them talking over each other.
-  p->due_ms = now_ms + (p->lost_msg ? p->stretch * (300 + rnd32(p) % 2200) : 50 + rnd32(p) % 251);
+  p->due_ms = now_ms + (p->lost_msg ? p->stretch * (300 + rnd32(p) % 2200) : 50 + rnd32(p) % (250u * p->attempt + 1));
 }
 
 static void answered(proto_t *p, const uint8_t *ans, int len, uint32_t now_ms) {
@@ -227,7 +234,7 @@ static void answered(proto_t *p, const uint8_t *ans, int len, uint32_t now_ms) {
         // Their slot, from when they answered: we land somewhere inside it. The time tool sorts out the rest.
         if (!p->has_clock || proto_slot(p, now_ms) != s) { p->clock_at = now_ms - (s - 1) * PROTO_SLOT_MS - PROTO_SLOT_MS / 2; p->has_clock = 1; }
         session_key(q->pair, p->rnd, q->sess);
-        q->has_sess = 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0;
+        q->has_sess = 1; q->sess_ms = now_ms | 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0;
         q->lost_answered++;
         if (!p->pend_len) { uint8_t b = B_TIME; proto_send(p, p->cur, &b, 1, now_ms); }   // then tighten the clock
         return;
@@ -289,7 +296,7 @@ void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, 
     // arrives in the new one; this firmware listens with one key at a time, so it moves at once (see firmware/README.md).
     air->send = 1; air->peer = peer;
     air->nsym = proto_symbols(p, peer, "answer", 0, 0, attempt, msg, 4, ans, n, 1, air->spots);
-    if (n == 5) { session_key(q->pair, msg, q->sess); q->has_sess = 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0; }
+    if (n == 5) { session_key(q->pair, msg, q->sess); q->has_sess = 1; q->sess_ms = now_ms | 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0; }
     return;
   }
   if (!p->has_clock || !q->has_sess) return;            // no clock or no session yet: act on nothing

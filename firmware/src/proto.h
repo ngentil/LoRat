@@ -7,6 +7,7 @@
 
 #define PROTO_PEERS 4                 // one TX can have up to 4 RXs; an RX has one TX
 #define PROTO_TRIES 5
+#define PROTO_READY_MS 4000           // from a new session to its first message: working out this slot's patterns and the next's
 #define PROTO_NUMBERS 4               // messages a pair can start in one time slot (the RX's first-byte tables cover 4)
 #define PROTO_SLOT_MS 10000u
 #define PROTO_MAXSYM (1 + MAXLEN)     // a listen-up and 64 bytes
@@ -23,6 +24,7 @@ typedef struct {
   uint8_t pair[32];                   // the pair's key, made from the group key
   uint8_t sess[32];                   // the session key, after a lost clock
   int has_sess;
+  uint32_t sess_ms;                     // when that session started, until its first message may go
   // receiving from this peer
   uint32_t got_slot; int got_num;     // the last message accepted: never acted on twice
   uint8_t got_ans[MAXLEN]; int got_ans_len;

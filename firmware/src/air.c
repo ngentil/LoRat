@@ -102,7 +102,7 @@ void air_rekey(air_t *a, int peer) {
   rx_rekey(&a->ch.rx, k, 32);
   rx_lost_key(&a->ch.rx, ok ? a->p->peer[peer].pair : none, 32);
   a->tables_next = 0; a->table_t = 0; a->table_slot = 0;
-  a->lost_todo = 1;
+  a->lost_todo = a->fresh = 1;
 }
 void air_init(air_t *a, proto_t *p, const rx_mem_t *mem) {
   memset(a, 0, sizeof *a);
@@ -141,7 +141,7 @@ static int table_work(air_t *a, uint32_t slot, int n) {
       a->table_t = free_t; a->table_slot = want; a->tables_next = 0;
       break;
     }
-    if (a->tables_next < 0 || a->tables_next >= FIRST) return 0;
+    if (a->tables_next < 0 || a->tables_next >= FIRST) { a->fresh = 0; return 0; }   // they're all there
   }
   int to = a->tables_next + n > FIRST ? FIRST : a->tables_next + n;
   rx_some(r, a->table_t, a->table_slot, a->tables_next, to);
@@ -158,6 +158,7 @@ int air_no_table(const air_t *a) {
   if (a->listen < 0) return 0;
   if (a->lost_todo) return 1;
   if (!a->last_slot) return 0;
+  if (a->fresh) return 1;
   for (int t = 0; t < SLOTS; t++) if (r->tabslot[t] == a->last_slot) return 0;
   return 1;
 }

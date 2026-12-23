@@ -180,7 +180,7 @@ static void start(double xtal) {
   run_for(12);                           // the receivers settle, then "lost" and the time check go through
   // A board that has never heard the other reads answers at a different shift each try, until one fits: up to two minutes
   // ...and stays up for 10 seconds, so the "lost" tries still in flight have died down
-  for (int i = 0, up = 0; i < 180 && up < 10; i++) {
+  for (int i = 0, up = 0; i < (slow_mode ? 900 : 180) && up < 10; i++) {
     run_for(1);
     up = B[0].p.peer[0].has_sess && B[1].p.peer[0].has_sess && B[1].p.has_clock ? up + 1 : 0;
   }
@@ -326,11 +326,11 @@ static int powercut(void) {
   for (int who = 1; who >= 0; who--) {
     if (who) boot(1, "5e6f7081", "1a2b3c4d", 0); else boot(0, "1a2b3c4d", "5e6f7081", 1);
     if (who) B[1].xtal = -2500;
-    run_for(20);
+    run_for(slow_mode ? 80 : 20);
     uint8_t m[1] = {B_PING};
     while (B[0].p.busy) run_for(0.05);
     proto_send(&B[0].p, 0, m, 1, raw_ms(now));
-    int r = wait_done(0, 40);
+    int r = wait_done(0, slow_mode ? 160 : 40);
     printf("after the %s lost power: %s\n", who ? "RX" : "TX", r == R_ANSWERED ? "found each other" : "NOT found");
     if (r != R_ANSWERED) for (int w = 0; w < 2; w++) {
       air_t *a = &B[w].a; rx_t *rr = &a->ch.rx;
