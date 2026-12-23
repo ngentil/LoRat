@@ -1,0 +1,34 @@
+{
+ "status": "estimate: instructions counted on an emulated ESP32-S3, the SHA unit's time from published figures",
+ "counts": {
+  "differences_dropin": 0,
+  "differences_tight": 0,
+  "pattern_as_now": 19136,
+  "pattern_plain_c_trimmed": 18427,
+  "pattern_dropin": 1358,
+  "pattern_tight": 535,
+  "waits": 0
+ },
+ "cycles_a_pattern": {
+  "now": 28712,
+  "dropin": 4837,
+  "tight": 3602
+ },
+ "totals": {
+  "now": {
+   "listening": 0.844,
+   "first byte": 0.925,
+   "each byte after": 0.936
+  },
+  "dropin": {
+   "listening": 0.792,
+   "first byte": 0.873,
+   "each byte after": 0.703
+  },
+  "tight": {
+   "listening": 0.79,
+   "first byte": 0.871,
+   "each byte after": 0.691
+  }
+ }
+}

@@ -1,8 +1,10 @@
 # LoRat
 
-**Low Rate Authenticated Tones.** A new radio format for one job: sending short, secure commands like "open gate", and knowing they landed.
+**Low Rate Authenticated Tones.** An idea for a new radio format, for one job: sending short, secure commands like "turn on", and knowing they landed.
 
-> **Status: simulation only.** Nothing has been sent over the air. Don't use this on a real gate, door or alarm.
+There are two boards. The **TX** sends the command. The **RX** receives it and switches something: a light, a pump or a gate, for example.
+
+> **It's all simulated so far.** LoRat is an idea that works on a computer. Nothing has been sent over the air, and no real radio has been tested. It might not work on real boards. Don't use it to control anything real.
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. **LoRat isn't LoRa.** It isn't made, approved or supported by Semtech or the LoRa Alliance, and it has no connection with either. It doesn't use LoRa's modulation or chips, and it can't talk to LoRa devices.
 >
@@ -13,7 +15,7 @@
 A normal radio puts a command inside a message, with the protocol and the security added on top. LoRat has no message, and nothing sits on top. **The pattern of tones is the command.**
 
 A secret key, the command and the time go into HMAC-SHA256. What comes out picks 64 spots out of 128 frequencies, and the
-radio plays them one after another. The gate works out the same pattern and opens only if it hears it.
+radio plays them one after another. The RX works out the same pattern and acts only if it hears it.
 
 ![Three patterns: the same command in two time slots, and with the wrong key](docs/img/pattern.png)
 
@@ -25,28 +27,25 @@ Change the time, the command or the key, and the whole pattern changes. An old r
 
 ## What the simulation says
 
-![How often a weak command is heard, and how close attacks get to opening the gate](docs/img/results.png)
+These are computer results, not radio tests.
 
-- **Weak signals:** 99 in 100 commands are heard at 4.5 dB per tone. On paper that's 9 dB better than fast LoRa (SF7), and
-  3.5 dB short of the slowest (SF12), in 64 ms instead of over a second. LoRa is carrying a whole message in that time; LoRat
-  only picks one of about ten commands here.
-- **False openings:** the pass mark is set for one in 100 years. That holds for noise, interference and flooding alike.
-- **Flooding:** a gate that only adds up loudness opens when someone blasts a third of the frequencies. This one ranks the
-  spots by loudness instead, and without the key that's always pure luck.
-- **Interference:** with a fifth of the frequencies buried under something much louder, it needs about 1 dB more signal.
+![How often a weak command is heard, and how close attacks get to fooling the RX](docs/img/results.png)
 
-It leaves out walls, echoes, antennas, real crystals and how much power the chip really puts out. Full numbers: [`results/results.json`](results/results.json).
+- **Weak signals:** it heard 99 in 100 commands at a level where, on paper, fast LoRa wouldn't get through. The slowest LoRa still reaches further, but takes over a second and carries a whole message. LoRat only picks one of about ten commands here.
+- **Fakes:** wrong keys, old recordings and flooding never fooled it, in 4,000 tries of each.
+- **Interference:** with a fifth of the frequencies buried, it needed a slightly stronger signal.
+
+Walls, echoes, antennas and real crystals are all left out, and so is how much power the chip really puts out. Real life will probably be worse. The numbers are in [`results/results.json`](results/results.json).
 
 ## Sending and answering
 
-The next piece is a full protocol with no header: sender, message number, "got it" and resends are all baked into the pattern. It carries bytes, so it can send anything, about 7 bytes a second. Commands such as "open" are names for certain bytes. Ping, signal strength, status, time, roll call and dummy messages are built in. [Read the draft](docs/PROTOCOL.md).
+The next piece is a full protocol with no header: sender, message number, "got it" and resends are all baked into the pattern. It carries bytes, so it can send anything, about 7 bytes a second. Commands such as "on" are names for certain bytes. Ping, signal strength, status, time, roll call and dummy messages are built in. [Read the draft](docs/PROTOCOL.md).
 
-## The science
+## What's next
 
-Every claim here should come from a test you can check or repeat. Each one is written up as aim, hypothesis, method, results and conclusion. The guess is published **before** the test is run, and failures stay up too.
-See [the experiments](docs/experiments/README.md). First up: [how strong a tone can a plain ESP32-S3 send?](docs/experiments/01-tone-power.md)
+Trying it on real boards. The first question is [how strong a tone a plain ESP32-S3 can send](docs/experiments/01-tone-power.md). If it's too weak, the plan changes.
 
-**Got some boards? Repeat a test and [send us your result](https://github.com/ngentil/LoRat/issues/new?template=experiment-result.yml), whether it matches ours or not.**
+Results will go up [here](docs/experiments/README.md), good or bad. If you've got the boards and want to try it too, [tell us what you got](https://github.com/ngentil/LoRat/issues/new?template=experiment-result.yml).
 
 ## Hardware
 
@@ -73,13 +72,13 @@ python -m sim.figures       # redraw the pictures
 
 | Folder | What's in it |
 |---|---|
-| `lorat` | Reference code: the pattern, and how the gate decides |
+| `lorat` | Reference code: the pattern, and how the RX decides |
 | `sim` | The simulation and its charts |
 | `receiver` | A receiver in C, and how much work it is for an S3 |
 | `firmware` | Board firmware for the ESP32-S3 N16R8 (ESP-IDF 5.5, no Arduino). `make -C firmware/pc test` runs its PC tests |
 | `lorat-app` | The LoRat Android app (`app.lorat`), which installs beside Ratcomms. `sh lorat-app/pctest/run.sh` runs its PC tests |
 | `tests` | Tests, and `vectors.json`: patterns any other version must match exactly |
-| `docs` | Design brief, plan, experiments and credits |
+| `docs` | Design brief, plan, bench tests and credits |
 
 ## Credits
 

@@ -17,9 +17,9 @@ plt.rcParams.update({"font.size": 11, "axes.spines.top": False, "axes.spines.rig
 
 def main():
     fig, ax = plt.subplots(1, 3, figsize=(12, 4), sharey=True)
-    key = b"gate-example-key"
-    for a, (title, k, slot, col) in zip(ax, [("open gate, slot 1000", key, 1000, GREEN), ("open gate, slot 1001", key, 1001, GREEN), ("open gate, wrong key", b"someone-elses-key", 1000, RED)]):
-        a.scatter(range(64), pattern(k, "open gate", slot), marker="s", s=14, color=col)
+    key = b"lorat-example-key"
+    for a, (title, k, slot, col) in zip(ax, [("turn on, slot 1000", key, 1000, GREEN), ("turn on, slot 1001", key, 1001, GREEN), ("turn on, wrong key", b"someone-elses-key", 1000, RED)]):
+        a.scatter(range(64), pattern(k, "turn on", slot), marker="s", s=14, color=col)
         a.set(title=title, xlabel="time (ms)", xlim=(-1, 64), ylim=(-2, 129))
         a.grid(alpha=0.25)
     ax[0].set_ylabel("frequency spot")
@@ -38,7 +38,7 @@ def main():
     vals = [100] + [v["best_score"] / r["max_score"] * 100 for v in r["attacks"].values()]
     ax[1].barh(names[::-1], vals[::-1], color=([RED] * (len(names) - 1) + [GREEN]))
     ax[1].axvline(need, color=INK, lw=1.5, ls="--")
-    ax[1].text(need + 1, 1, "opens past\nthis line", va="center")
+    ax[1].text(need + 1, 1, "RX acts past\nthis line", va="center")
     ax[1].set(title="Best score out of 4,000 tries each", xlabel="% of a perfect score")
     fig.tight_layout()
     fig.savefig(ROOT / "docs/img/results.png", dpi=130)
