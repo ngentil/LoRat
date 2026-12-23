@@ -2,6 +2,8 @@
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
 # Nothing here has been tried on a board yet. Only the owner marks something as tested.
 
+After an install the app now stops and waits. Save the log if you want it, then tap Restart to start the board. The log is always kept during an install, even with installer mode off
+
 The loudness test's listening board now remembers the loudest tone until you read it. Before, it only showed the last few thousandths of a second, so it missed the tone
 Fixed: a board could never have heard another one. It took a break every 50 thousandths of a second and forgot what it had heard so far, and it lost its place waiting for an answer. The pretend boards in our tests didn't take breaks, so they never showed it. Now they do
 Slow mode, under Speed: every tone lasts four times as long, so a weaker signal gets through. On pretend boards it's worth about 4 dB, or roughly half as far again. Set both boards the same

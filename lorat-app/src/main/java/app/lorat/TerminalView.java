@@ -187,7 +187,7 @@ final class TerminalView {
         return Product.NAME.toLowerCase(Locale.ROOT) + "-log-" + new SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.ROOT).format(new Date()) + ".txt";
     }
 
-    private void save() {
+    void save() {
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("text/plain").putExtra(Intent.EXTRA_TITLE, fileName());
         a.startActivityForResult(i, REQ_SAVE);

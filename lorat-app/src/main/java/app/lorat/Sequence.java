@@ -84,6 +84,9 @@ class Sequence {
     /** Live progress inside a stage (no hold). */
     void progress(int pct) { post(new Object[]{"pct", null, pct, now()}); }
 
+    /** Runs `r` on the UI thread once what's queued before it has been shown, and carries on. */
+    void pause(Runnable r) { post(new Object[]{"run", r, -1, now()}); }
+
     /** Runs `then` on the UI thread once everything queued has been shown. */
     void finish(Runnable then) {
         ui.post(() -> {
@@ -128,6 +131,9 @@ class Sequence {
                 if (kind.equals("note")) log.setSpan(new ForegroundColorSpan(Cine.AMBER), s1, log.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 logView.setText(log);
                 hold = HOLD_LINE;
+                break;
+            case "run":
+                ((Runnable) e[1]).run();
                 break;
             default:
                 setPct((int) e[2]);

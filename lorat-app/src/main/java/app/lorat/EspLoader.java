@@ -44,6 +44,7 @@ class EspLoader {
                     Trace.log("esp", "SYNC ok");
                     detectChip();
                     Trace.log("esp", "chip " + chip + " (id " + chipId + ")");
+                    if (chipId == 9 && port.nativeUsb()) watchdogsOff();
                     return;
                 }
             }
@@ -109,6 +110,18 @@ class EspLoader {
             writeReg(0x600080B0, 0, -1);
         } catch (IOException ignored) { /* already restarting */ }
         sleep(500);
+    }
+
+    /** Over built-in USB the S3's watchdogs can be left on by what ran before, and would restart it during the pause after an install. As esptool does. */
+    private void watchdogsOff() {
+        try {
+            writeReg(0x600080B0, 0x50D83AA1, -1);
+            writeReg(0x60008098, 0, -1);
+            writeReg(0x600080B0, 0, -1);
+            writeReg(0x600080B8, 0x8F1D312A, -1);
+            writeReg(0x600080B4, readReg(0x600080B4) | (1 << 31), -1);   // the second one feeds itself
+            writeReg(0x600080B8, 0, -1);
+        } catch (IOException e) { Trace.log("esp", "watchdogs: " + e.getMessage()); }
     }
 
     private void writeReg(int addr, int value, int mask) throws IOException {

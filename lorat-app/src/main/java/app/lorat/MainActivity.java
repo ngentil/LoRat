@@ -1383,6 +1383,7 @@ public class MainActivity extends Activity {
         final UsbSerial p = port;
         if (p == null) { home(); return; }
         busy = true;
+        if (!Trace.on) { Trace.on = true; term.sync(); }   // so there's a log to save at the end; the setting itself doesn't change
         final Sequence sq = new Sequence(this, full ? "Installing" : "Updating");
         text(page, "Keep the cable plugged in.", 13, false).setTextColor(Cine.DIM);
         final long t0 = System.currentTimeMillis();
@@ -1430,11 +1431,12 @@ public class MainActivity extends Activity {
                 if (!d && !p.nativeUsb()) sq.done("link speed raised to 460 kbit/s");
                 if (full) l.flash(img, 0, bd.flashSize, pr); else l.update(img, bd.flashSize, pr);
                 sq.done(d ? "integrity verified" : "integrity verified (MD5)");
+                waitForRestartTap(sq);
                 sq.step("Starting " + Product.NAME, 94);
-                l.hardReset();
                 // On built-in USB the board drops off the phone when it restarts and comes back as a new
                 // device a moment later; the old connection is dead then, so that's handled below, not here.
                 try {
+                    l.hardReset();
                     p.setBaud(115200);
                     Thread.sleep(1500);
                     Node n = new Node(p);
@@ -1478,6 +1480,24 @@ public class MainActivity extends Activity {
                 }
             });
         });
+    }
+
+    /** Installed, and the board is still in its installer: nothing starts until Restart is tapped. Called off the UI thread. */
+    private void waitForRestartTap(Sequence sq) throws InterruptedException {
+        final java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        Trace.log("app", "installed and checked, waiting for Restart");
+        sq.step("Installed", 92);
+        sq.pause(() -> {
+            final LinearLayout c = new LinearLayout(this);
+            c.setOrientation(LinearLayout.VERTICAL);
+            text(c, "It's on the board but hasn't started yet. Save the log, then tap Restart.", 14, false);
+            button(c, "Save log", v -> term.save());
+            mainButton(c, "Restart", v -> { v.setEnabled(false); page.removeView(c); go.countDown(); });
+            page.addView(c, Math.min(4, page.getChildCount()), new LinearLayout.LayoutParams(-1, -2));
+        });
+        while (!go.await(500, java.util.concurrent.TimeUnit.MILLISECONDS))
+            if (isDestroyed()) throw new InterruptedException("The app was closed");
+        Trace.log("app", "Restart tapped");
     }
 
     byte[] asset(String path) throws IOException {
