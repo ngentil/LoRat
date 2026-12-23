@@ -1,5 +1,7 @@
 # Credits
 
+> **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
+
 No code from these projects is in this repo. They showed what the chips can do. Check their licences before borrowing any.
 
 - [ESP-SDR](https://github.com/ESPARGOS/esp-sdr): raw receive on ESP32 chips

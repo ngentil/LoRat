@@ -1,5 +1,7 @@
 # Building LoRat: a clone of Ratcomms, on LoRat
 
+> **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
+
 **The job:** copy Ratcomms, the app and the firmware, into this repo, and make LoRat its only link. It should look and work like Ratcomms, with everything in [the protocol](PROTOCOL.md) underneath. Agreed 23 December 2026. Nothing here has run on a real board yet.
 
 ## Decided

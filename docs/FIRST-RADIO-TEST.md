@@ -1,5 +1,7 @@
 # First radio test, inside Ratcomms
 
+> **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
+
 > **Replaced, 23 December 2026.** The build is now [the LoRat firmware](FIRMWARE-BUILD.md). Kept for its evidence on [transmit power](#getting-more-power), which still stands.
 
 The job: send LoRat's tones from one plain ESP32-S3 (N16R8), hear them on another, and run it all from the Ratcomms app.

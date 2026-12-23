@@ -1,5 +1,7 @@
 # Plan
 
+> **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
+
 One step at a time. Each has a pass mark. If a step fails, stop and rethink before the next.
 
 ## Plain ESP32-S3, 2.4 GHz

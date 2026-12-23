@@ -1,5 +1,7 @@
 # Can an ESP32-S3 keep up?
 
+> **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
+
 **Status: estimate, 23 December 2026.** Real code, run on an emulated S3. Not measured on a board.
 
 ## The answer

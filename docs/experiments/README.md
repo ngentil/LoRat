@@ -1,5 +1,7 @@
 # Experiments
 
+> **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../../README.md).
+
 LoRat's claims have to come from results anyone can check. Each test gets one page: **aim, hypothesis, method, results, conclusion.**
 
 ## Rules

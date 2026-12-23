@@ -1,5 +1,7 @@
 # The LoRat protocol, version 1
 
+> **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
+
 **Status: draft for review, 23 December 2026. Not built, not on air.** The numbers come from [a simulation](../results/protocol.json). Nobody outside the project has checked the security yet.
 
 ## The idea

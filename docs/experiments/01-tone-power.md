@@ -1,5 +1,7 @@
 # Experiment 1: how strong a tone can a plain ESP32-S3 send?
 
+> **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../../README.md).
+
 **Status: not run yet.** Hypothesis written 23 December 2026.
 
 ## Aim

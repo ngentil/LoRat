@@ -21,7 +21,7 @@ pg=[0]
 def page(title,sub):
     if pg[0]: c.showPage()
     pg[0]+=1
-    c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 8'); c.drawRightString(W-M,26,f'{pg[0]} of 21')
+    c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 9'); c.drawRightString(W-M,26,f'{pg[0]} of 21')
     y=para(title,M,H-40,CW,25,font='Helvetica-Bold',lead=30); return para(sub,M,y-6,CW,13.5,MUT)
 def grid(x,y,w,h,pips,col=GO,ph=4,rings=None,noise=(),axes=True):
     """y = bottom. pips: list of spot or None."""
@@ -53,8 +53,8 @@ c.setFillColor(GO); c.rect(0,H-190,W,190,fill=1,stroke=0)
 WH=C('#ffffff'); c.setFillColor(C('#2f8a70'))
 for i,q in enumerate(A): c.roundRect(i*W/64+1,H-190+(q+.5)/128*190-2,W/64-2,4,1,fill=1,stroke=0)
 c.setFillColor(GO); c.rect(M-10,H-152,330,104,fill=1,stroke=0)
-c.setFillColor(WH); c.setFont('Helvetica-Bold',44); c.drawString(M,H-92,'LoRat'); c.setFont('Helvetica',15); c.drawString(M,H-116,'Low Rate Authenticated Tones'); c.setFont('Helvetica-Bold',13); c.drawString(M,H-140,'Design brief, draft 8. December 2026')
-c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 8'); c.drawRightString(W-M,26,'1 of 21')
+c.setFillColor(WH); c.setFont('Helvetica-Bold',44); c.drawString(M,H-92,'LoRat'); c.setFont('Helvetica',15); c.drawString(M,H-116,'Low Rate Authenticated Tones'); c.setFont('Helvetica-Bold',13); c.drawString(M,H-140,'Design brief, draft 9. December 2026')
+c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 9'); c.drawRightString(W-M,26,'1 of 21')
 y=H-206
 for t,b in [('What we\'re making','A new radio format for one job: sending short, secure commands like "open gate", and knowing they landed.'),
 ('Why','ESP-NOW is quick but doesn\'t go far through a house. LoRa goes far, but it was built to carry any data, with security and answers added on top. Neither was made just for commands.'),
@@ -68,7 +68,8 @@ y=para('<b>Limits we\'ve set</b>',M,y-8,CW,15)
 y=para('Start with a plain ESP32-S3 at each end, on the 2.4 GHz band. Look into the LR2021 chip at 915 MHz alongside it. Stay inside the licence-free bands. Not for updates or big data.',M,y-2,CW,12.5)
 y=para('<b>Where it\'s up to</b>',M,y-8,CW,15)
 y=para('An idea with sums and a first simulation behind it. Nothing has been sent on air. Next job: measure how strong a tone the plain S3 can send.',M,y-2,CW,12.5)
-y=para('<b>Inside:</b> how it works, pages 2 to 5. The protocol, 6 to 14, with the security on 11 to 13. Against LoRa, 15 to 18. The numbers, rules and build order, 19 and 20. The LR2021, 21.',M,y-10,CW,11.5,MUT); print('brief',y)
+y=para('<b>Inside:</b> how it works, pages 2 to 5. The protocol, 6 to 14, with the security on 11 to 13. Against LoRa, 15 to 18. The numbers, rules and build order, 19 and 20. The LR2021, 21.',M,y-10,CW,11.5,MUT)
+y=para('<b>Disclaimer.</b> LoRa is a trademark of Semtech Corporation. LoRat isn\'t LoRa. It isn\'t made, approved or supported by Semtech or the LoRa Alliance, and has no connection with either. It doesn\'t use LoRa\'s modulation or chips, and can\'t talk to LoRa devices. LoRa is only mentioned here to compare the two. No confusion or infringement is meant.',M,y-9,CW,9.5,MUT); print('brief',y)
 # 1
 y=page('What "open gate" looks like on air','Each green dash is one short tone, called a pip. The sender (TX) plays 64 of them, one after another, each on its own frequency.')
 grid(M+8,y-350,CW-8,330,A); y=y-384
