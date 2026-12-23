@@ -16,6 +16,21 @@ This answers one question: **does it work on real radios, and how far?** It does
 **So don't expect it to beat ESP-NOW yet.** By rough sums LoRat hears signals 30 dB or more weaker, but this way of sending is roughly 40 dB weaker. It could land either side. Finding out how
 much power the chip can really give is the main point. The other way to send, the I/Q playback engine (Stage 6 in the research notes), is for later.
 
+## Getting more power
+
+The microwatts are a limit of how that project sets up the chip, not proof of what the chip can do. The same chip sends Wi-Fi at about 100 milliwatts. Its own notes put the strongest tone at about
+-26 dBm, moving by about 10 dB from run to run, and say the setup skips a value that Espressif's own tone test uses. Things to try, in this order:
+
+1. **Espressif's own tone test.** ESP-IDF has a certification API that sends a plain Wi-Fi tone with a power setting (`esp_phy_wifi_tx_tone`). Measure that first: it shows how strong a tone the chip gives when its
+   maker sets it up. Its set-up is the one to copy.
+2. **The full transmit gain, not just the tone's.** [esp-sdr-zephyr](https://github.com/cyber-murmel/esp-sdr-zephyr) picks from 18 steps covering 46 dB with the maker's `force_tx_gain()`. It treats the top step as
+   +20 dBm, but that is assumed, not measured. Its code is GPL-3.0: use what it found out, and write our own.
+3. **The I/Q engine**, if the tone can't be made strong.
+
+Compare every step with an ESP-NOW packet from the same board, same place, on the same receiver. That comparison is the result; absolute milliwatts need proper gear. Go up a step at a time, stop at 20 dBm by
+the maker's scale, send in short bursts and watch the chip's temperature: a tone that never stops works the output stage harder than Wi-Fi packets do. Check that hopping still works at each step. More power also means stronger
+stray signals, so look for harmonics before going outside.
+
 ## How it fits into Ratcomms
 
 It can't be part of the normal firmware image. It's a second image that the Ratcomms app carries and installs, on the N16R8 board only:
@@ -75,7 +90,7 @@ work through it after: say which it's doing. The radio gives its spectrum mirror
 1. Install on a **spare** board. Go back to Ratcomms. Its settings are still there. Do this before anything else.
 2. Listener only, nothing sending: 10 minutes, nothing heard.
 3. Both boards a metre apart, lowest power. Heard, and the wrong key not heard.
-4. Turn the power up, write down signal over noise at each step.
+4. Turn the power up a step at a time, and write down signal over noise next to ESP-NOW's. See "Getting more power".
 5. Other end of the house, then outside, beside ESP-NOW.
 
 One of the projects behind this warns that this kind of thing may change a radio for good. **Spare boards only, never one from a working gate.** Harmonics haven't been measured. Keep tests short,
