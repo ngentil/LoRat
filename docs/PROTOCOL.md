@@ -59,7 +59,8 @@ There are only three kinds of symbol. `tx` and `rx` stand for the two boards' na
 - **Number** counts messages within a time slot, from 0. **Try** goes from 0 to 4. Bytes are written in hex inside the pattern.
 - Each byte's pattern depends on every byte before it. Nobody can swap, drop or add one, and the last symbol proves the whole message.
 - The direction is baked in, so one side's symbols can't be bounced back at it.
-- After a power cut, the RX's random bytes go in as well: see [lost clocks](#lost-clocks).
+- After a power cut the key changes: see [lost clocks](#lost-clocks).
+- **Each pair's key is its own.** It's made from a key the boards already share: HMAC-SHA256 over `lorat-v1/` and both board names. The shared key itself never makes a pattern.
 - Board names can't contain `/` or `|`.
 
 ## What the first byte means
@@ -70,6 +71,7 @@ The first byte says what kind of message it is. This list is public and still a 
 |---|---|---|
 | 0 | Raw data | Up to 63 bytes of anything. LoRat doesn't look at them |
 | 1 to 5 | open, close, stop, on, off | Nothing |
+| 16 | input | 1 byte: the input's number times 2, plus 1 if it's on |
 | 32 to 34 | temperature, humidity, vibration | 2 bytes |
 | 64 | text | Up to 63 bytes of UTF-8. An emoji is 4 |
 | 128 to 239 | **Yours**: 112 names set in the app | Nothing, or up to 63 bytes |
@@ -192,17 +194,19 @@ These treat each try as a fresh chance. In real life a bad spot stays bad, so mo
 
 ## Lost clocks
 
-An RX that loses power forgets the time and which numbers it has already used. Until it knows the time again it must not act on anything.
+A board that loses power forgets the time and which numbers have been used. Until it knows the time again it must not act on anything. It works the same way round for a TX or an RX:
 
-1. After power-up, the RX picks **4 random bytes** and sends them after a "lost" message. That message has no time slot in it, so it works without a clock.
-2. The TX answers with the time slot, as 4 bytes. The RX's random bytes are baked into those patterns, so an old answer doesn't fit.
-3. The RX takes the time only if everything fits.
-4. From then on, those random bytes are baked into **every** byte between the two, until the RX next loses power.
+1. The board that lost its time picks **4 random bytes** and sends them after a "lost" listen-up, `v1/tx>rx/lost`. That has no time slot in it (slot 0), so it works without a clock.
+2. The other board answers with the time slot, as 4 bytes. The random bytes are baked into those patterns, so an old answer doesn't fit.
+3. The first board takes the time only if everything fits.
+4. From then on both use a **session key**: HMAC-SHA256 of the pair's key over `v1/session/` and the random bytes in hex. Every listen-up, byte and answer is made with it, until one of them loses power again. Nothing gets longer, so
+   the RX has no more work to do.
 
-A TX that was asleep misses step 1. So when a TX gets no answer after its five tries, it sends a "lost" message of its own, and an RX without a clock starts again from step 1.
+- **The other board keeps its old session until a message arrives in the new one.** Otherwise anyone could play back an old "lost" and knock a pair apart.
+- **If both have lost the time,** the TX's time wins: from the phone if it has been connected, or counting from 1.
+- **A TX that was asleep** misses the "lost" message. So when a TX gets no answer after its five tries, it sends one of its own.
 
-**Why step 4:** without it, a message recorded just before the power cut would still fit its time slot, and the RX has forgotten it was used. An earlier draft had the RX ignore commands for up to 30 seconds, until old slots had
-passed. With new random bytes after every power-up, old recordings don't fit, so there's no wait.
+**Why the random bytes:** without them, a message recorded just before the power cut would still fit its time slot, and the RX has forgotten it was used. With a new session after every power-up, old recordings don't fit, so there's no wait.
 
 About 1.3 seconds in all, once both are listening. **This is the part most in need of someone else's eyes.**
 

@@ -1,6 +1,6 @@
 # First radio test, inside Ratcomms
 
-> **On hold, 23 December 2026.** Run [experiment 1](experiments/01-tone-power.md) first. This page will then be rewritten to match the [protocol](PROTOCOL.md). Don't build from it yet.
+> **Replaced, 23 December 2026.** The build is now [the whole standard inside Ratcomms](RATCOMMS-BUILD.md). Kept for its evidence on [transmit power](#getting-more-power), which still stands.
 
 The job: send LoRat's tones from one plain ESP32-S3 (N16R8), hear them on another, and run it all from the Ratcomms app.
 This answers one question: **does it work on real radios, and how far?** It doesn't control anything.
