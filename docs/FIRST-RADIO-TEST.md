@@ -18,18 +18,31 @@ much power the chip can really give is the main point. The other way to send, th
 
 ## Getting more power
 
-The microwatts are a limit of how that project sets up the chip, not proof of what the chip can do. The same chip sends Wi-Fi at about 100 milliwatts. Its own notes put the strongest tone at about
--26 dBm, moving by about 10 dB from run to run, and say the setup skips a value that Espressif's own tone test uses. Things to try, in this order:
+The microwatts come from one project's rough estimate, not from a limit of the chip. The evidence that there's more, checked 23 December 2026:
 
-1. **Espressif's own tone test.** ESP-IDF has a certification API that sends a plain Wi-Fi tone with a power setting (`esp_phy_wifi_tx_tone`). Measure that first: it shows how strong a tone the chip gives when its
-   maker sets it up. Its set-up is the one to copy.
-2. **The full transmit gain, not just the tone's.** [esp-sdr-zephyr](https://github.com/cyber-murmel/esp-sdr-zephyr) picks from 18 steps covering 46 dB with the maker's `force_tx_gain()`. It treats the top step as
-   +20 dBm, but that is assumed, not measured. Its code is GPL-3.0: use what it found out, and write our own.
+| What | Shows | How good is it |
+|---|---|---|
+| Espressif's `cert_test` example (ESP-IDF, lists the ESP32-S3): `wifiscwout -e 1 -c 1 -p 0` prints `pwr=20-0.0` | Its maker calls this tone 20 dBm, less the attenuation asked for | A label, not a measurement |
+| ESP32 forum, topic 846: 15.68 dBm (37 mW) from the same command, at the antenna plug, on a spectrum analyser | The tone really is strong | Measured, but on the original ESP32 |
+| esp-sdr-zephyr: an S3 at its **weakest** of 18 gain steps arrived at an SX1280 at about -43 dBm over the air. The steps cover 46 dB | Even with nothing lost in the air, which can't happen, the top step is over +3 dBm (2 mW) | Measured at the bottom step. The 46 dB is from the maker's table, partly measured. Its own waveform, not the tone |
+| esp32-sdr-trx: about -26 dBm at the strongest | The one result against | Uncalibrated receiver, moved about 10 dB from run to run |
+
+**What the compiled library shows** (`espressif/esp-phy-lib` at `cecd9b9`, S3). Espressif's test does `rftest_set_chan()`, `txcal_debuge_mode()`, then `start_tx_tone_step(1, 0, att, 0, 0, 0)` with
+`att = max(asked + 40 - (signed low byte of 0x60006004), 0)`, in quarter dB. esp32-sdr-trx uses the last two calls as well, but only allows `att` 64 to 127, so it's at least 6 dB down if that byte is near 0. It also tunes
+its own way instead of calling `rftest_set_chan()`. Its research branch found the analog gain (PBUS 5,1 and 5,3) sitting at 119, and the chip's own power sensor reading about five times higher at 127.
+That doesn't explain the whole gap. The rest is either its set-up or its estimate, and only a measurement will tell.
+
+**So measure power first, before building anything else.** Things to try, in this order:
+
+1. **Espressif's own tone test**, unchanged, against ESP-NOW or `esp_tx` packets from the same board. It shows what the chip gives when its maker sets it up. That set-up is the one to copy.
+2. **The full transmit gain**, with the maker's `force_tx_gain()`. esp-sdr-zephyr's code is GPL-3.0: use what it found out, and write our own.
 3. **The I/Q engine**, if the tone can't be made strong.
 
-Compare every step with an ESP-NOW packet from the same board, same place, on the same receiver. That comparison is the result; absolute milliwatts need proper gear. Go up a step at a time, stop at 20 dBm by
-the maker's scale, send in short bursts and watch the chip's temperature: a tone that never stops works the output stage harder than Wi-Fi packets do. Check that hopping still works at each step. More power also means stronger
-stray signals, so look for harmonics before going outside.
+**Pass:** the tone is within 20 dB of the same board's Wi-Fi packets, on the same receiver in the same place. LoRat hears roughly 30 dB weaker signals, so that leaves it about 10 dB ahead of ESP-NOW.
+**If it's more than 30 dB down, stop:** a plain S3 won't beat ESP-NOW this way, and the LR2021 is the better board.
+
+Go up a step at a time, stop at 20 dBm by the maker's scale, send in short bursts and watch the chip's temperature: a tone that never stops works the output stage harder than Wi-Fi packets do. Check that hopping
+still works at each step. More power also means stronger stray signals, so look for harmonics before going outside.
 
 ## How it fits into Ratcomms
 
