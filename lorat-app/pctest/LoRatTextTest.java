@@ -53,9 +53,14 @@ public class LoRatTextTest {
         assert s.startsWith("heard 1 min ago, 1.5 kHz high. Here:") : s;
         s = LoRatText.loudness(new JSONObject().put("listening", true).put("gain", 40).put("above_noise_x10", 193).put("tone_x10", -412).put("noise_x10", -605).put("off_hz", 12817));
         assert s.startsWith("Tone found: 19.3 dB above the noise, 12.8 kHz high.") : s;
-        assert LoRatText.quick(null).equals("Not started");
-        assert LoRatText.quick(new JSONObject().put("on", true).put("s", 5)).equals("Looking: 5 seconds so far. No tone heard yet.");
-        assert LoRatText.quick(new JSONObject().put("on", true).put("s", 20).put("took_ms", 13200)).equals("Found in 13 seconds.");
+        JSONObject q = new JSONObject().put("on", true).put("doing", "looking").put("s", 5).put("send_hz", 2425000000L).put("listen_hz", 2425000000L).put("wide", true).put("sent", 2).put("sent_ms_ago", 300);
+        assert LoRatText.pilot(q).equals("Looking: 5 seconds so far. No tone heard yet.") : LoRatText.pilot(q);
+        assert LoRatText.pilotFreqs(q).equals("Sends at    2,425,000.0 kHz\nListens     48 kHz either side of it\nCarriers    2 sent") : LoRatText.pilotFreqs(q);
+        assert LoRatText.pilotState(q).doing == PilotArt.LOOKING && LoRatText.pilotState(q).sentAgo == 300 && LoRatText.pilotState(q).wide;
+        q.put("doing", "found").put("took_ms", 13200).put("wide", false).put("listen_hz", 2425024032L).put("partner_hz", 2425024032L).put("tone_x10", 82);
+        assert LoRatText.pilot(q).equals("Found its partner in 13 seconds.") : LoRatText.pilot(q);
+        assert LoRatText.pilotFreqs(q).contains("Partner at  2,425,024.0 kHz (+24.0)\nTone was    8.2 dB above the noise") : LoRatText.pilotFreqs(q);
+        assert LoRatText.pilotState(null).doing == PilotArt.OFF && LoRatText.pilot(new JSONObject().put("doing", "off")).equals("Off");
         assert LoRatText.loudness(new JSONObject().put("above_noise_x10", 20)).startsWith("No clear tone");
         assert LoRatText.loudness(new JSONObject().put("listening", false)).startsWith("Listening for a tone now");
 

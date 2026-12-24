@@ -588,9 +588,21 @@ static const char *notOverLoRat(const char *cmd) {
   return nullptr;
 }
 
-static void jw_obj_quick(jw_t *w, uint32_t now) {
-  jw_key_obj(w, "quick");
-  jw_bool(w, "on", A.quick_end != 0); jw_uint(w, "s", (now - A.quick_from) / 1000); jw_uint(w, "took_ms", A.quick_took); jw_uint(w, "tones", A.hints);
+// The pilot carrier, for the app's page: what the board is doing about it now, and the exact frequencies.
+static uint32_t spotHz(int spots) { return fcHz + (uint32_t)(int32_t)((int64_t)spots * HALF_SPOT_MHZ / 500); }
+static void pilotJson(jw_t *w, uint32_t now) {
+  bool heard = false, all = P.npeer > 0;
+  int at = 0;
+  for (int i = 0; i < P.npeer; i++) { heard |= P.peer[i].has_xtal; all &= P.peer[i].has_sess && P.peer[i].reached; if (P.peer[i].has_xtal) at = A.home[i]; }
+  const char *doing = !A.pilot_end ? "off" : all ? "found" : heard ? "handshake" : A.hint_until ? "following" : "looking";
+  jw_key_obj(w, "pilot");
+  jw_bool(w, "on", A.pilot_end != 0); jw_str(w, "doing", doing);
+  jw_uint(w, "s", (now - A.pilot_from) / 1000); jw_uint(w, "took_ms", A.pilot_took);
+  jw_uint(w, "send_hz", fcHz); jw_uint(w, "listen_hz", spotHz(A.tuned)); jw_bool(w, "wide", A.pilot_end && !A.tuned);
+  jw_uint(w, "sent", A.pilots_sent); if (A.pilots_sent) jw_uint(w, "sent_ms_ago", now - A.pilot_ms);
+  jw_uint(w, "tones", A.hints);
+  if (A.hints) { jw_uint(w, "tone_hz", spotHz(A.hint_spot)); jw_int(w, "tone_x10", A.hint_db10); jw_uint(w, "tone_ms_ago", now - A.hint_ms); }
+  if (heard) jw_uint(w, "partner_hz", spotHz(at));
   jw_end_obj(w);
 }
 static void linkJson(jw_t *w, uint32_t now) {
@@ -601,9 +613,7 @@ static void linkJson(jw_t *w, uint32_t now) {
   jw_uint(w, "dummy_s", cfg.dummyS); jw_bool(w, "clock", P.has_clock); jw_uint(w, "slot", proto_slot(&P, now));
   jw_bool(w, "too_hot", tooHot); jw_int(w, "temp_x10", lastTemp);
   jw_uint(w, "would_have_switched", wouldCount);
-  if (A.quick_end || A.quick_took) {            // quick find: how long it has been going, and how long it took if it's done
-    jw_obj_quick(w, now);
-  }
+  if (radioUp && linkUp) pilotJson(w, now);
   jw_arr(w, "partners");
   for (int i = 0; i < P.npeer; i++) {
     const peer_t &q = P.peer[i];
@@ -615,7 +625,7 @@ static void linkJson(jw_t *w, uint32_t now) {
     if (q.has_xtal) jw_int(w, "xtal_hz", q.xtal_hz);
     jw_bool(w, "reached", q.reached);             // it has shown that it can hear this board
     int at, of;
-    if (radioUp && linkUp && air_searching(&A, i, &at, &of)) { jw_int(w, "search_at", at); jw_int(w, "search_of", of); }
+    if (radioUp && linkUp && !A.pilot_end && air_searching(&A, i, &at, &of)) { jw_int(w, "search_at", at); jw_int(w, "search_of", of); }
     jw_uint(w, "first_try", q.first_try); jw_uint(w, "after_5", q.after5); jw_uint(w, "no_answer", q.no_answer);
     jw_end_obj(w);
   }
@@ -858,14 +868,14 @@ static void handleLine(const char *line, int n) {
       }
       startOk(&w); runJson(&w, r); jw_end_obj(&w); return send(&w);
     }
-    if (!strcmp(what, "quick")) {                // quick find: forget where the partners are, and find them again with tones
-      if (json_int(&d, json_get(&d, 0, "stop"), 0)) air_quick(&A, now, 0);
+    if (!strcmp(what, "pilot") || !strcmp(what, "quick")) {     // the pilot carrier: forget where the partners are, and find them again with tones
+      if (json_int(&d, json_get(&d, 0, "stop"), 0)) air_pilot(&A, now, 0);
       else {
         if (!linkUp) return replyError("This board isn't set up with a partner yet");
         if (!radioUp) return replyError("The radio didn't start");
         if (tooHot) return replyError("The chip is too hot to send. Let it cool down");
         if (tool.waiting) return replyError("A message is still going out. Try again in a moment");
-        air_quick(&A, now, 1);
+        air_pilot(&A, now, 1);
       }
       startOk(&w); linkJson(&w, now); jw_end_obj(&w); return send(&w);
     }
@@ -930,7 +940,7 @@ static void handleLine(const char *line, int n) {
       A.loudest = 0; A.loud_quarters = 0; A.tone = tone_t{};
       jw_end_obj(&w); return send(&w);
     }
-    return replyError("lorat: do is one of ping, signal, status, time, rollcall, send, range, long, quick, tone, strongest, temp, measure, result");
+    return replyError("lorat: do is one of ping, signal, status, time, rollcall, send, range, long, pilot, tone, strongest, temp, measure, result");
   }
   const char *why = notOverLoRat(cmd);
   if (why) return replyError(why);

@@ -129,14 +129,99 @@ final class LoRatText {
         return String.format(Locale.ROOT, "%.1f kHz %s", Math.abs(hz) / 1000.0, hz < 0 ? "low" : "high");
     }
 
-    /** How quick find is going, from the board's "quick". */
-    static String quick(JSONObject q) {
-        if (q == null) return "Not started";
+    // ---- the pilot carrier ----
+
+    /** What the board is doing about its pilot carrier, from its "pilot". */
+    static String pilot(JSONObject q) {
+        if (q == null) return "Reading the board…";
         int took = q.optInt("took_ms");
-        if (took > 0) return String.format(Locale.ROOT, "Found in %.0f seconds.", Math.max(1, took / 1000.0)) + (q.optBoolean("on") ? "" : " Quick find is off now.");
-        if (!q.optBoolean("on")) return "Off. It didn't find its partner.";
-        return "Looking: " + q.optInt("s") + " seconds so far. " + (q.optInt("tones") == 0 ? "No tone heard yet." : "Tones followed: " + q.optInt("tones") + ".");
+        String found = took > 0 ? String.format(Locale.ROOT, "Found its partner in %.0f seconds.", Math.max(1, took / 1000.0)) : "";
+        switch (q.optString("doing")) {
+            case "found": return found.isEmpty() ? "In touch with its partner." : found;
+            case "handshake": return "Heard its partner, and the key was right. Now they're agreeing a session.";
+            case "following": return "Heard a steady tone. Tuned to it, and waiting for a message with the right key.";
+            case "looking": return "Looking: " + q.optInt("s") + " seconds so far. " + (q.optInt("tones") == 0 ? "No tone heard yet." : "Tones followed: " + q.optInt("tones") + ".");
+            default: return found.isEmpty() ? "Off" : found + " Off now.";
+        }
     }
+
+    /** A frequency to the tenth of a kilohertz: "2,425,024.0 kHz". */
+    static String freq(double hz) { return String.format(Locale.ROOT, "%,.1f kHz", hz / 1000); }
+
+    /** The live frequencies, a line each. */
+    static String pilotFreqs(JSONObject q) {
+        if (q == null || !q.has("send_hz")) return "";
+        double send = q.optDouble("send_hz"), hear = q.optDouble("listen_hz");
+        boolean on = q.optBoolean("on");
+        StringBuilder b = new StringBuilder("Sends at    ").append(freq(send));
+        if (q.optBoolean("wide")) b.append("\nListens     48 kHz either side of it");
+        else b.append("\nListens at  ").append(freq(hear)).append(off(hear - send));
+        if (q.has("partner_hz")) b.append("\nPartner at  ").append(freq(q.optDouble("partner_hz"))).append(off(q.optDouble("partner_hz") - send));
+        else if (q.has("tone_hz")) b.append("\nTone at     ").append(freq(q.optDouble("tone_hz"))).append(off(q.optDouble("tone_hz") - send));
+        if (q.has("tone_x10")) b.append(String.format(Locale.ROOT, "\nTone was    %.1f dB above the noise", q.optInt("tone_x10") / 10.0));
+        if (on) b.append("\nCarriers    ").append(q.optInt("sent")).append(" sent");
+        return b.toString();
+    }
+
+    private static String off(double hz) { return Math.abs(hz) < 50 ? "" : String.format(Locale.ROOT, " (%+.1f)", hz / 1000); }
+
+    /** The same, for the picture. */
+    static PilotArt.State pilotState(JSONObject q) {
+        PilotArt.State s = new PilotArt.State();
+        if (q == null) return s;
+        String d = q.optString("doing");
+        s.doing = d.equals("looking") ? PilotArt.LOOKING : d.equals("following") ? PilotArt.FOLLOWING : d.equals("handshake") ? PilotArt.HANDSHAKE : d.equals("found") ? PilotArt.FOUND : PilotArt.OFF;
+        s.sendHz = q.optDouble("send_hz", 0); s.listenHz = q.optDouble("listen_hz", 0);
+        s.toneHz = q.optDouble("tone_hz", 0); s.partnerHz = s.doing == PilotArt.OFF ? 0 : q.optDouble("partner_hz", 0);
+        s.wide = q.optBoolean("wide");
+        if (q.has("sent_ms_ago")) s.sentAgo = q.optLong("sent_ms_ago");
+        if (q.has("tone_ms_ago")) s.toneAgo = q.optLong("tone_ms_ago");
+        return s;
+    }
+
+    // ---- what everything means, shown under it in the app ----
+
+    static final String PING = "Asks the other board \"are you there?\" and times the answer. Nothing else happens.";
+    static final String SIGNAL = "How well each board hears the other. A ping that also brings back the other board's readings.";
+    static final String STATUS = "Asks how the other board is: its health, its battery, and whether an output is on.";
+    static final String TIME = "Asks for the other board's clock. Both must agree on the time, because the pattern of every message changes each 10 seconds.";
+    static final String ROLL = "Pings every partner in turn, and lists who answered.";
+    static final String MESSAGE = "Sends a few words. The other board has no screen, so this only shows that text gets through.";
+
+    static final String[][] LINK_WORDS = {
+            {"Heard", "How long ago this board last heard its partner."},
+            {"Looking for it, 5 of 17", "The normal search. No two boards are on exactly the same frequency, so it listens in 17 places, one after another."},
+            {"kHz high or low", "How far the partner's frequency is from this board's. A few kHz, even 40, is normal. The board remembers it."},
+            {"Session", "A fresh key the two boards agree when they meet, so old recordings don't work. No session yet means they haven't finished meeting."},
+            {"dBm", "How strong the signal is. They're minus numbers: -50 is strong and -100 is weak. It's a rough guess, not a measurement."},
+            {"dB above the noise", "How far the signal stands out from the hiss. Higher is better. This one matters most."},
+            {"First try, five tries", "A message that gets no answer is sent again, up to five times in all."},
+            {"No answer", "Nothing came back. It may still have worked: the answer could be the part that got lost."},
+    };
+    static final String[][] PILOT_WORDS = {
+            {"Pilot carrier", "A plain steady tone, sent just before a message, so the other board can see where to listen. It carries no information."},
+            {"The lighthouse", "This board. The beam sweeps while it's looking. It stops on the small lighthouse, its partner, once a tone is heard."},
+            {"The rings", "This board has just sent its carrier."},
+            {"The green line", "The carrier itself. A steady tone on one frequency is a straight line. It brightens after each one is sent."},
+            {"The scale at the bottom", "Frequency, in kHz above or below this board's own. The shaded part is where it's listening. The green mark is where it heard its partner."},
+            {"Why they're apart", "Each board's crystal is a little out, so two boards set the same can be up to 48 kHz apart."},
+            {"How exact is it?", "\"Sends at\" is what the board aims for. It can't measure its own crystal's error. Tones are read to within about half a kHz."},
+            {"Is it safe?", "Anyone could send a tone, so it's only a hint. The board believes nothing until a message made with the right key follows it."},
+    };
+    static final String[][] TEST_WORDS = {
+            {"First try", "The share of pings answered without having to repeat. This is the honest measure of the link."},
+            {"Within five tries", "Answered in the end. A command counts as lost only after five tries."},
+            {"Round trip", "From sending the ping to having read the answer."},
+    };
+    static final String[][] LOUD_WORDS = {
+            {"Tone", "One steady frequency. LoRat's messages are made of short tones like it, so this is how strong a message can be."},
+            {"dB above the noise", "How far the tone stands out from the hiss. Under 4, there's no clear tone."},
+            {"kHz high or low", "How far the sender's frequency is from the listener's. Up to 48 is normal."},
+            {"Tone and noise in dB", "Against the most the receiver can take, so they're minus numbers. Only compare them on one board at one gain."},
+            {"Gain", "How much the listener turns up what it hears. Leave it alone during the test."},
+            {"dBm", "Sending power, by the chip maker's scale. Not measured."},
+            {"Boost", "Drives the chip's transmitter harder than the maker's own test does."},
+    };
 
     /** The loudness test's reading, from the board's "measure" answer. */
     static String loudness(JSONObject r) {

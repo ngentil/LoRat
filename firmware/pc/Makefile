@@ -40,9 +40,9 @@ test: all ratcomms_tests
 	./twoboards find 48000 6 2
 	./twoboards find -30000 4 3
 	TB_SLOW=1 ./twoboards find -20000 3 4
-	./twoboards quick 48000 6 1
-	./twoboards quick -30000 6 2 fake
-	TB_SLOW=1 ./twoboards quick 24000 3 3
+	./twoboards pilot 48000 6 1
+	./twoboards pilot -30000 6 2 fake
+	TB_SLOW=1 ./twoboards pilot 24000 3 3
 	./twoboards attacks
 clean:
 	rm -f twoboards console_test test_json test_vectors test_feed t_router t_rules t_timekeep t_missing *.o

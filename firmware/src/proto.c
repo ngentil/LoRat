@@ -321,7 +321,7 @@ void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, 
     if (len != 4 || number != 0) return;
     q->reached = 0;
     if (!q->unreached_ms) q->unreached_ms = now_ms | 1;
-    // Quick find: call straight back, while it's listening. It can't read an answer until it has found us, but it can find a "lost". The
+    // With the pilot carrier on: call straight back, while it's listening. It can't read an answer until it has found us, but it can find a "lost". The
     // next one gets an answer, so two boards doing this don't call each other back for ever.
     if (p->hurry && !(q->asks++ & 1) && (!p->busy || (p->lost_msg && !p->waiting))) {
       q->call_back = 1; p->busy = 0; p->due_ms = now_ms; p->cur = (peer + p->npeer - 1) % p->npeer;
@@ -343,7 +343,7 @@ void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, 
     // arrives in the new one; this firmware listens with one key at a time, so it moves at once (see firmware/README.md).
     air->send = 1; air->peer = peer;
     air->nsym = proto_symbols(p, peer, "answer", 0, 0, attempt, msg, 4, ans, n, 1, air->spots);
-    // Quick find: that was probably heard, as it follows a "lost" of ours. Wait for its first message, and don't start another session
+    // With the pilot carrier on: that was probably heard, as it follows a "lost" of ours. Wait for its first message, and don't start another session
     // over the top of this one. If it wasn't heard, it asks again.
     if (n == 5 && p->hurry) { q->call_back = 0; q->unreached_ms = now_ms | 1; if (p->busy && p->lost_msg && p->cur == peer && !p->waiting) p->busy = 0; }
     if (n == 5) { session_key(q->pair, msg, q->sess); q->has_sess = 1; q->sess_ms = now_ms | 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0; }

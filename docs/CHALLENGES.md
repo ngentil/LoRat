@@ -261,9 +261,9 @@ Commit: [`c47003c`](https://github.com/ngentil/LoRat/commit/c47003c)
 
 **Problem.** The search in 17 works, but it has to sit in each of 17 places long enough to catch a whole message. That usually takes over a minute, or 4 minutes in slow mode.
 
-**Being tried: quick find.** It's separate from the normal search, and off unless it's started in the app, on both boards.
+**Being tried: a pilot carrier.** That's a plain steady tone sent just before a message. It's separate from the normal search, and off unless it's started in the app, on both boards.
 
-- Each board puts a plain steady tone in front of its "lost": 0.28 seconds, or 1.7 in slow mode.
+- Each board puts the tone in front of its "lost": 0.28 seconds, or 1.7 in slow mode.
 - A steady tone shows up anywhere in 48 kHz at one listen, so there are no 17 places to go through. The receiver tunes to it in time to hear the "lost" right behind it.
 - **The tone is only a hint.** Anyone can send one. Nothing is believed, and nothing about the partner is saved, until a "lost" made with the pair's key is read. A fake tone costs a second or two, and after 4 tones with nothing behind them the board takes a turn at the ordinary search.
 - A board that hears its partner's "lost" calls straight back with its own, while the partner is listening.

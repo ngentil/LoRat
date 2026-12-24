@@ -59,7 +59,7 @@ The fast RAM is nearly full. Anything new should go in flash or PSRAM. `build/fi
 
 ## Being tried
 
-- **Quick find** (`{"cmd":"lorat","do":"quick"}`, or the button in the app). Finds the partner with a plain tone in front of each "lost". Start it on both boards. It stops by itself after 10 minutes. See [the protocol](../docs/PROTOCOL.md#first-meeting).
+- **The pilot carrier** (`{"cmd":"lorat","do":"pilot"}`, or its page in the app, which shows it live). Finds the partner with a plain tone in front of each "lost". Start it on both boards. It stops by itself after 10 minutes. See [the protocol](../docs/PROTOCOL.md#first-meeting).
 
 ## Not done
 

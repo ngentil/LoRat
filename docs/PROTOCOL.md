@@ -217,7 +217,7 @@ Two boards' crystals can put them up to 48 kHz apart, and a receiver only looks 
 3. When it hears its partner, it remembers how far off that was and stays there. It answers, but the partner can only read the answer once it has found this board too.
 4. So it goes on sending "lost" until the partner shows it can hear, by answering or by sending in the new session.
 
-**Quick find** is a faster way, being tried. It's only used when it's started on both boards. A plain tone on spot 64 goes in front of each "lost": two symbols long, or three in slow mode. A receiver can see a steady tone anywhere in the 48 kHz at once, so it tunes there and reads the "lost" behind it. The tone has no key in it, so it's only a hint about where to listen. A fake one wastes a second or two and can't make a board believe anything. It does show anyone listening that a LoRat board is there, which is one reason it isn't always on.
+**The pilot carrier** is a faster way, being tried. It's only used when it's started on both boards. A plain tone on spot 64 goes in front of each "lost": two symbols long, or three in slow mode. A receiver can see a steady tone anywhere in the 48 kHz at once, so it tunes there and reads the "lost" behind it. The tone has no key in it, so it's only a hint about where to listen. A fake one wastes a second or two and can't make a board believe anything. It does show anyone listening that a LoRat board is there, which is one reason it isn't always on.
 
 **Why the random bytes:** without them, a message recorded just before the power cut would still fit its time slot, and the RX has forgotten it was used. With a new session after every power-up, old recordings don't fit, so there's no wait.
 

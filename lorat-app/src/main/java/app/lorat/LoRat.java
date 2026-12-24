@@ -38,7 +38,7 @@ final class LoRat extends LivePage {
     /** The Board menu row's line. */
     static String line(JSONObject info) { return "Partners, signal, ping, messages and power"; }
 
-    private static final int MAIN = 0, LINK = 1, RANGE = 2, LONG = 3, LOUD = 5, WIPE = 6, SWITCH = 7;
+    private static final int MAIN = 0, LINK = 1, RANGE = 2, LONG = 3, LOUD = 5, WIPE = 6, SWITCH = 7, PILOT = 8;
     private int mode = MAIN;
     private Runnable afterWipe;
     private volatile JSONObject link;          // the board's "lorat" object, from {"cmd":"partners"}
@@ -68,6 +68,7 @@ final class LoRat extends LivePage {
             case RANGE: buildRun(true); break;
             case LONG: buildRun(false); break;
             case LOUD: buildLoudness(); break;
+            case PILOT: buildPilot(); break;
             case WIPE: buildWipe(); break;
             case SWITCH: buildSwitch(); break;
             default: buildMain(); break;
@@ -159,38 +160,41 @@ final class LoRat extends LivePage {
         LinearLayout tools = a.card();
         TextView result = a.text(tools, "", 14, true);
         a.button(tools, "Ping", v -> runTool("Ping", "ping"));
+        about(tools, LoRatText.PING);
         a.button(tools, "Signal both ways", v -> runTool("Signal", "signal"));
+        about(tools, LoRatText.SIGNAL);
         a.button(tools, "Status", v -> runTool("Status", "status"));
+        about(tools, LoRatText.STATUS);
         a.button(tools, "Time", v -> runTool("Time", "time"));
+        about(tools, LoRatText.TIME);
         a.button(tools, "Roll call", v -> rollCall());
+        about(tools, LoRatText.ROLL);
         EditText msg = a.edit(tools, "", "A short message, up to 63 letters");
         a.button(tools, "Send the message", v -> {
             String t = msg.getText().toString().trim();
             if (t.isEmpty() || t.length() > 63) { a.toastPage("Type 1 to 63 letters"); return; }
             runTool("Message", "send", "text", t);
         });
+        about(tools, LoRatText.MESSAGE);
 
-        a.sub("Quick find (new)");
-        LinearLayout qf = a.card();
-        TextView quickText = a.text(qf, "", 14, true);
-        a.text(qf, "Boards normally search for each other by themselves. This is a faster way to try: each board sends a short plain tone first, so the other can see where it is. The tone is only a hint. The key is still checked.\n\n"
-                + "Start it on both boards. It forgets where the partner was, so it's a fair test, and stops by itself after 10 minutes. The time that counts is the one on the board you started last.", 13, false).setTextColor(Cine.DIM);
-        a.button(qf, "Start quick find", v -> quick(false));
-        a.button(qf, "Stop quick find", v -> quick(true));
+        a.sub("Finding the partner");
+        LinearLayout find = a.list();
+        a.row(find, "Pilot carrier", "A faster way for two boards to find each other, live. The normal search runs by itself: this is an extra to try", v -> { mode = PILOT; show(); });
 
         a.sub("Settings");
         LinearLayout set = a.list();
-        a.row(set, "Power", "Starts low. Goes up 2 dB at a time, with a warning", v -> powerPage());
-        a.row(set, "Speed", "Normal, or slow for more range. Both boards must match", v -> speedPage());
-        a.row(set, "Listening gain", "How hard this board listens. Turn it down if the boards are close together", v -> gainPage());
-        a.row(set, "Channel", "2402 to 2449 MHz, not near 2440", v -> channelPage());
+        a.row(set, "Power", "How hard this board sends, in dBm. More reaches further, and runs hotter. Starts low and goes up 2 dB at a time", v -> powerPage());
+        a.row(set, "Speed", "Slow holds every tone four times as long, so weaker signals get through, but messages take longer. Both boards must match", v -> speedPage());
+        a.row(set, "Listening gain", "How much this board turns up what it hears. 40 for boards in the same room, 60 or more further apart. Too high up close and it's swamped", v -> gainPage());
+        a.row(set, "Channel", "The frequency both boards use, 2402 to 2449 MHz. They must match. Try another if Wi-Fi is busy on this one", v -> channelPage());
         a.row(set, "Dummy messages", "Sends now and then when there's nothing to say, so quiet times don't stand out", v -> dummyPage());
-        a.row(set, "Let LoRat switch outputs", "Off until you turn it on for this RX", v -> {
+        a.row(set, "Let LoRat switch outputs", "Whether a message is allowed to turn this RX's outputs on. Off until you turn it on here", v -> {
             if (link != null && link.optBoolean("switch")) a.confirm("Stop LoRat switching outputs?", "Its outputs go off and stay off.", () -> setLoRat("switch", false, null));
             else { mode = SWITCH; show(); }
         });
-        a.row(set, "Loudness test", "Bench test 1, step by step", v -> loudness());
-        a.row(set, "Share the board's numbers", "Partners, counters, how busy the chip is", v -> shareStats());
+        a.row(set, "Loudness test", "Measures how strong the tone is, with one board sending and one listening. Bench test 1, step by step", v -> loudness());
+        a.row(set, "Share the board's numbers", "Saves everything the board has counted, and how busy the chip is, to send to someone. No keys are in it", v -> shareStats());
+        words("What the words mean", LoRatText.LINK_WORDS);
         a.back(a::boardPage);
 
         work(() -> { while (running) { readLink(); sleep(2000); } });
@@ -198,7 +202,6 @@ final class LoRat extends LivePage {
             JSONObject l = link;
             result.setText(said);
             if (l == null) return;
-            quickText.setText(LoRatText.quick(l.optJSONObject("quick")));
             String s = (l.optBoolean("radio") ? "Radio on" : l.optBoolean("psram") ? "The radio didn't start" : "No PSRAM: LoRat needs an ESP32-S3 N16R8")
                     + ". " + l.optLong("khz") / 1000.0 + " MHz, " + l.optInt("dbm") + " dBm" + (l.optInt("boost") > 0 ? " + boost " + l.optInt("boost") : "") + (l.optBoolean("slow") ? ", slow" : "") + ". Chip " + l.optInt("temp_x10") / 10.0 + " °C"
                     + (l.optBoolean("too_hot") ? ", too hot to send" : "") + ".\nSwitch outputs: " + (l.optBoolean("switch") ? "on" : "off")
@@ -229,15 +232,63 @@ final class LoRat extends LivePage {
         return n.isEmpty() ? "Board " + node : n;
     }
 
-    private void quick(boolean stop) {
+    // ================= the pilot carrier =================
+
+    private void buildPilot() {
+        a.title("Pilot carrier");
+        LinearLayout c = a.card();
+        c.setPadding(0, 0, 0, 14 * a.dp);
+        PilotView art = new PilotView(a);
+        c.addView(art, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout in = new LinearLayout(a);
+        in.setOrientation(LinearLayout.VERTICAL);
+        in.setPadding(18 * a.dp, 10 * a.dp, 18 * a.dp, 0);
+        c.addView(in);
+        TextView doing = a.text(in, "Reading the board…", 16, true);
+        TextView freqs = a.text(in, "", 12, false);
+        freqs.setTypeface(Cine.MONO);
+        a.button(in, "Start", v -> pilot(false));
+        a.button(in, "Stop", v -> pilot(true));
+        about(in, "Start it on both boards. Each one forgets where its partner was, so it's a fair test. It stops by itself after 10 minutes. The time that counts is on the board you started last.");
+        words("What you're looking at", LoRatText.PILOT_WORDS);
+        a.back(this::main);
+        work(() -> { while (running) { readLink(); JSONObject q = link == null ? null : link.optJSONObject("pilot"); sleep(q != null && q.optBoolean("on") ? 800 : 2000); } });
+        JSONObject[] last = new JSONObject[1];
+        every(200, () -> {
+            JSONObject l = link, q = l == null ? null : l.optJSONObject("pilot");
+            if (l == null || q == last[0] && q != null) return;
+            last[0] = q;
+            art.set(LoRatText.pilotState(q));
+            doing.setText(q == null ? "Not ready: " + (l.optBoolean("radio") ? "this board isn't set up with a partner yet" : "the radio isn't on") : LoRatText.pilot(q));
+            freqs.setText(LoRatText.pilotFreqs(q));
+        });
+    }
+
+    private void main() { mode = MAIN; show(); }
+
+    private void pilot(boolean stop) {
         if (toolBusy) { a.toastPage("Wait for the last one to finish"); return; }
         bg(() -> {
             JSONObject r = null;
-            try { JSONObject c = cmd("cmd", "lorat", "do", "quick"); if (stop) c.put("stop", 1); r = ask(c, 5000); } catch (Exception ignored) {}
+            try { JSONObject c = cmd("cmd", "lorat", "do", "pilot"); if (stop) c.put("stop", 1); r = ask(c, 5000); } catch (Exception ignored) {}
             String e = err(r);
             if (r != null && r.optJSONObject("lorat") != null) link = r.optJSONObject("lorat");
             ui.post(() -> { if (!e.isEmpty()) a.failed(e); else a.toastPage(stop ? "Stopped" : "Started. Now start it on the other board"); });
         });
+    }
+
+    /** What something is, in small print under it. */
+    private void about(LinearLayout parent, String s) {
+        TextView t = a.text(parent, s, 13, false);
+        t.setTextColor(Cine.DIM);
+        t.setPadding(0, 0, 0, 10 * a.dp);
+    }
+
+    /** A card of words and what they mean. */
+    private void words(String title, String[][] list) {
+        a.sub(title);
+        LinearLayout c = a.card();
+        for (String[] w : list) { a.text(c, w[0], 14, true); about(c, w[1]); }
     }
 
     private void rollCall() {
@@ -355,6 +406,7 @@ final class LoRat extends LivePage {
             }
             readLink();
         }));
+        words("What the words mean", LoRatText.TEST_WORDS);
         a.back(a::boardPage);
         every(500, () -> out.setText(said));
     }
@@ -408,6 +460,8 @@ final class LoRat extends LivePage {
             f.put("lorat-range.csv", LoRatText.csv(rows).getBytes(StandardCharsets.UTF_8));
             a.shareFiles(f, "LoRat range test", "Rows from a LoRat range test.");
         });
+        if (range) about(c, "On the map, green answered first try, amber within five, and red didn't answer.");
+        words("What the words mean", LoRatText.TEST_WORDS);
         a.back(a::boardPage);
         every(1000, () -> {
             JSONObject g = runNow;
@@ -494,6 +548,7 @@ final class LoRat extends LivePage {
             f.put("lorat-loudness.csv", ("time_ms,step,answer\n" + String.join("\n", loud) + "\n").getBytes(StandardCharsets.UTF_8));
             a.shareFiles(f, "LoRat loudness test", "Readings from LoRat's loudness test.");
         });
+        words("What the words mean", LoRatText.LOUD_WORDS);
         a.back(a::boardPage);
         every(500, () -> out.setText(said));
     }

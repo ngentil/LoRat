@@ -3,7 +3,10 @@
 # The firmware has been run on a real board, but two boards haven't heard each other yet. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
-New: Quick find, on the LoRat page. A faster way for two boards to find each other, with a short plain tone in front of the first messages. Start it on both boards. It's off unless you start it, and the normal search is unchanged
+Quick find is now called the pilot carrier, which is the proper name for it. Its page has a lighthouse that shows what the board is really doing, the tone as a green line, and the exact frequencies, live
+Every button, setting and number on the LoRat pages now has a line saying what it is
+
+New: the pilot carrier, with its own page. A faster way for two boards to find each other, with a short plain tone in front of the first messages. Start it on both boards. It's off unless you start it, and the normal search is unchanged
 On simulated boards it usually took about 13 seconds, against 76 for the normal search. In slow mode, about 36 seconds against 4 minutes
 Fixed: the loudness test could take the other board's messages for a tone. It now only counts a tone that stays put
 

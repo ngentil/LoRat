@@ -6,7 +6,7 @@
 //   twoboards messages <n> <dB>     n of every kind, at that signal strength: none may be read wrong or acted on twice
 //   twoboards attacks               recordings played back, a played-back "lost", the wrong key, every spot blasted
 //   twoboards find <Hz> <dB> <seed> two boards that have never met, with crystals this far apart. How long until they're in touch?
-//   twoboards quick <Hz> <dB> <seed> [fake]   the same with quick find on both, and with someone else sending tones too
+//   twoboards pilot <Hz> <dB> <seed> [fake]   the same with the pilot carrier on both, and with someone else sending tones too
 //   twoboards tone                  the loudness test finds a steady tone, and how far off it is
 //   twoboards powercut              each board loses power in turn; they must find each other again
 #include <math.h>
@@ -408,16 +408,16 @@ static int tone(void) {
   printf("a loud message: clearest %.1f dB above the noise\n", up / 10.);
   return fails + (up > 40);
 }
-// Quick find on both boards, the second started a few seconds after the first. fake: someone else sends steady tones as well.
-static int quick(double hz, double db, int fake) {
+// The pilot carrier on both boards, the second started a few seconds after the first. fake: someone else sends steady tones as well.
+static int pilot(double hz, double db, int fake) {
   db_now = db;
   boot(0, "1a2b3c4d", "5e6f7081", 1); boot(1, "5e6f7081", "1a2b3c4d", 0);
   B[0].xtal = 0; B[1].xtal = hz;
   proto_set_time(&B[0].p, raw_ms(now), 1767225600000ull);
   run_for(2 + uni() * 3);
-  air_quick(&B[0].a, raw_ms(now), 1);
+  air_pilot(&B[0].a, raw_ms(now), 1);
   run_for(uni() * 5);
-  air_quick(&B[1].a, raw_ms(now), 1);
+  air_pilot(&B[1].a, raw_ms(now), 1);
   const uint64_t t0 = now;
   double met = 0;
   uint64_t next = 0;
@@ -430,10 +430,10 @@ static int quick(double hz, double db, int fake) {
     }
     run_for(.1);
     if (B[0].p.peer[0].has_xtal && B[1].p.peer[0].has_xtal && !met) met = (now - t0) / FS;
-    if (B[0].a.quick_took && B[1].a.quick_took) break;
+    if (B[0].a.pilot_took && B[1].a.pilot_took) break;
   }
-  const int ok = B[0].a.quick_took && B[1].a.quick_took;
-  printf("%.0f Hz apart, quick find%s: %s after %.0f s (offsets known at %.0f s), %u and %u tones followed, they make it %d and %d Hz\n", hz, fake ? " with fake tones about" : "", ok ? "found" : "NOT found",
+  const int ok = B[0].a.pilot_took && B[1].a.pilot_took;
+  printf("%.0f Hz apart, pilot carrier on%s: %s after %.0f s (offsets known at %.0f s), %u and %u tones followed, they make it %d and %d Hz\n", hz, fake ? " with fake tones about" : "", ok ? "found" : "NOT found",
          (now - t0) / FS, met, B[0].a.hints, B[1].a.hints, B[0].p.peer[0].xtal_hz, B[1].p.peer[0].xtal_hz);
   if (!ok) return 1;
   const uint8_t m[1] = {B_PING};
@@ -477,7 +477,7 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "powercut")) return powercut();
   if (!strcmp(argv[1], "find")) return find(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10);
   if (!strcmp(argv[1], "tone")) return tone();
-  if (!strcmp(argv[1], "quick")) return quick(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10, argc > 5);
+  if (!strcmp(argv[1], "pilot")) return pilot(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10, argc > 5);
   if (!strcmp(argv[1], "one")) {         // debugging: only the RX sends ("lost"); does the TX hear it?
     quiet[0] = 1; db_now = 10; start(0);
     rx_t *r = &B[0].a.ch.rx;
