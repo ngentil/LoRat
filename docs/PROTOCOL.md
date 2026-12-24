@@ -208,6 +208,15 @@ A board that loses power forgets the time and which numbers have been used. Unti
 - **If both have lost the time,** the TX's time wins: from the phone if it has been connected, or counting from 1.
 - **A TX that was asleep** misses the "lost" message. So when a TX gets no answer after its five tries, it sends one of its own.
 
+### First meeting
+
+Two boards' crystals can put them up to 48 kHz apart, and a receiver only looks about 3.4 kHz either side of where it's tuned. So until a board knows where its partner is:
+
+1. It tunes its receiver to one place after another, 6.4 kHz apart, and listens for "lost" in each.
+2. In between, it sends its own "lost". It always sends on the channel itself.
+3. When it hears its partner, it remembers how far off that was and stays there. It answers, but the partner can only read the answer once it has found this board too.
+4. So it goes on sending "lost" until the partner shows it can hear, by answering or by sending in the new session.
+
 **Why the random bytes:** without them, a message recorded just before the power cut would still fit its time slot, and the RX has forgotten it was used. With a new session after every power-up, old recordings don't fit, so there's no wait.
 
 About 1.3 seconds in all, once both are listening. **This is the part most in need of someone else's eyes.**
@@ -216,7 +225,7 @@ About 1.3 seconds in all, once both are listening. **This is the part most in ne
 
 1. **Slot length.** 10 seconds proposed. Shorter limits recordings, longer forgives clocks. Two ordinary crystals can drift 10 seconds apart in about three days, so boards use the built-in time command at least once a day.
 2. **Can an S3 keep up?** Yes by [our estimate](S3-SPEED.md), at about 66% at the busiest. Not measured on a board.
-3. **First meeting.** Finding a new board's crystal error means a much wider search. Do it once, when pairing, and remember it.
+3. **First meeting.** Finding a new board's crystal error means a much wider search. It's done once and remembered: see [below](#first-meeting). Simulated, not measured on a board.
 4. **How fast the radio turns round** from sending to listening.
 5. **Two TXs at once.** Not simulated.
 6. **Outside review** of the security, before it controls anything real.

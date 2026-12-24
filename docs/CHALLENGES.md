@@ -29,6 +29,7 @@ No two boards have been shown to hear each other yet. Each entry says how far it
 | 14 | [Paired boards didn't agree on the time](#14-paired-boards-didnt-agree-on-the-time) | Simulated |
 | 15 | [Core 0 was slower than core 1 at the same job](#15-core-0-was-slower-than-core-1-at-the-same-job) | Simulated |
 | 16 | [Deaf for 8% of the time, and warm](#16-deaf-for-8-of-the-time-and-warm) | Simulated |
+| 17 | [The search for a partner was far too narrow](#17-the-search-for-a-partner-was-far-too-narrow) | Simulated |
 
 ## The radio
 
@@ -81,6 +82,8 @@ Commit: [`ac3fcf0`](https://github.com/ngentil/LoRat/commit/ac3fcf0)
 **Problem.** Two faults. Only the first 0.14 seconds of the 2-second test tone was steady. And the listener reported just the last few milliseconds, so the tone was gone by the time anyone read it.
 
 **Fix.** The tone holds one spot for its whole length. The listener keeps the loudest level that lasted a whole pip, by taking the lowest of four quarters, so a click doesn't count. Reading it clears it.
+
+**Improved since.** That level covered the whole width the radio hears, so Wi-Fi could pass for the tone. The listener now averages 32 pips' spectrums over 48 kHz either side and picks the one spot that stands out (`rx_tone()`). It reports how far that is above the noise and how far off frequency, to within a spot (458 Hz). While it does this the board sends nothing. In simulation, tones from 3 to 20 dB above the noise were found up to 48 kHz off, reading up to about 2 dB out. With nothing sending, the clearest was 2.4 dB. Wi-Fi itself wasn't simulated. Not tried on a board. Commit: [`c47003c`](https://github.com/ngentil/LoRat/commit/c47003c)
 
 Commits: [`a6c2d60`](https://github.com/ngentil/LoRat/commit/a6c2d60), [`fce2139`](https://github.com/ngentil/LoRat/commit/fce2139)
 
@@ -221,6 +224,35 @@ Commit: [`d6bcfd9`](https://github.com/ngentil/LoRat/commit/d6bcfd9)
 **Still open.** Someone else should check this part.
 
 Commit: [`0f3397d`](https://github.com/ngentil/LoRat/commit/0f3397d)
+
+### 17. The search for a partner was far too narrow
+
+**Problem.** Each board's crystal can be out by about 10 parts in a million, so two boards can be up to 48 kHz apart. The receiver only looked 3.4 kHz either side. Simulated boards read 40 of 40 messages at 3.4 kHz apart, 20 of 40 at 3.8 kHz and none from 4.2 kHz. So two real boards might never have met, however strong the signal. The limit was listed in the firmware's "Not done", but the plan for the first two-board test didn't allow for it.
+
+**Fix.**
+
+- Until it knows where a partner is, a board retunes its receiver through 17 places, 6.4 kHz apart. That covers 54 kHz either side. It stays 2.5 seconds of listening in each, or 10 in slow mode. Only the receiver moves: boards always send on the channel.
+- Once found, the place is remembered, even after a restart. A partner that goes quiet is looked for there first, then everywhere.
+- An answer can only be read if you know where the other board is. So a board that has found its partner keeps sending its own "lost" until the partner shows that it can hear it.
+- The app shows how far the search has got, then how far off the partner is.
+
+**How well it works,** on simulated boards, 20 pairs at each setting, up to 48 kHz apart. All of them met.
+
+| Speed | Signal over the noise | Usual time | Longest |
+|---|---|---|---|
+| Normal | 6 dB | 76 s | 3 min |
+| Normal | 4 dB | 142 s | 4 min |
+| Slow | 3 dB | 4 min | 11 min |
+
+The 4 dB row was run just before the last small change to when "lost" is sent.
+
+**What went wrong on the way.** At first, a ping straight after meeting failed for 6 of 40 pairs at normal speed. An earlier change to shorten the breaks had also slowed down working out a new session's patterns, so boards were listening before they were ready. A board with no patterns yet now does 512 in a break, not 128. After that, none failed.
+
+**Also fixed.** A TX with several RXs could get stuck waiting on one it had no session with.
+
+**Still open.** Not tried on a board. Heat moves crystals too, and that isn't simulated.
+
+Commit: [`c47003c`](https://github.com/ngentil/LoRat/commit/c47003c)
 
 ### 14. Paired boards didn't agree on the time
 

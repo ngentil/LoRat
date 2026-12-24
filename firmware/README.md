@@ -59,8 +59,7 @@ The fast RAM is nearly full. Anything new should go in flash or PSRAM. `build/fi
 
 ## Not done
 
-- **Wide crystal search at pairing.** It finds a partner up to about ±3.6 kHz off, not the 48 kHz the design allows. Two boards further off than that won't pair.
-- **Answers are read at one fixed shift**, from the partner's last known crystal error. If the crystal drifts, answers are missed until five misses in a row make it guess again.
+- **Following a crystal as it warms up.** Answers are read at one fixed shift, from where the partner was last heard. If it moves, answers are missed until the partner's next message is heard, or five misses in a row start the search again.
 - **Keeping the old session key until a message arrives with the new one.** It uses one key at a time.
 - **Wi-Fi packets for the loudness test.** Use Espressif's `cert_test` for that step.
 - **The gap between send and listen** stays at 60 ms. The real turnaround is measured and shown, but not used yet.
