@@ -395,13 +395,13 @@ final class RadioPage extends LivePage {
         if (b.me) {
             JSONObject me = live.meNow;
             String strongest = strongest();
-            signal.setText(strongest == null ? "No partner heard right now" : "Strongest partner: " + strongest);
+            signal.setText(strongest == null ? "No peer heard right now" : "Strongest peer: " + strongest);
             mode.setText(me == null ? "Asking the board…" : me.optBoolean("finding") ? "Looking for its group on the other channels right now"
-                    : me.optJSONObject("lr") != null && me.optJSONObject("lr").optBoolean("on") ? "Sending in long range mode" : "Sending at normal speed");
+                    : me.optJSONObject("lr") != null && me.optJSONObject("lr").optBoolean("on") ? "Sending in long range mode" : "Sending in normal mode");
         } else {
             signal.setText(b.heard && !b.gone && b.rssi != 0 ? "Signal " + b.rssi + "\u00A0dBm" : live.line(b, now));
             mode.setText((b.heard && !b.gone ? "As the board you're connected to hears it · " : "")
-                    + (b.lr ? "sending in long range mode" : "sending at normal speed"));
+                    + (b.lr ? "sending in long range mode" : "sending in normal mode"));
         }
     }
 
@@ -489,9 +489,9 @@ final class RadioPage extends LivePage {
         }
         a.confirm(on ? "Turn long range on?" : "Turn long range off?", on
                 ? "Every board switches together in about 8 seconds. They hear about 4 dB weaker signals, so they may reach further, often much less than that through walls. "
-                  + "Messages take 2 to 4 times longer. Boards with a starter, a hold-to-run output or a brake stay at normal speed. "
+                  + "Messages take 2 to 4 times longer. Boards with a starter, a hold-to-run output or a brake stay in normal mode. "
                   + "A board on older firmware, off or out of range switches when you next open its page. Every board hears both modes meanwhile."
-                : "Every board goes back to normal speed together in about 8 seconds. A board on older firmware, off or out of range switches when you next open its page. "
+                : "Every board goes back to normal mode together in about 8 seconds. A board on older firmware, off or out of range switches when you next open its page. "
                   + "Every board hears both modes meanwhile, so nothing stops working.",
                 () -> send(0, on));
     }

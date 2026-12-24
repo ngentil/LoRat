@@ -15,7 +15,7 @@ No two boards have been shown to hear each other yet. Each entry says how far it
 |---|---|---|
 | 1 | [Is the tone strong enough?](#1-is-the-tone-strong-enough) | Open |
 | 2 | [Listening was too much work for the chip](#2-listening-was-too-much-work-for-the-chip) | Fits on paper |
-| 3 | [Core 0 can't keep up at normal speed](#3-core-0-cant-keep-up-at-normal-speed) | Simulated |
+| 3 | [Core 0 can't keep up in normal mode](#3-core-0-cant-keep-up-in-normal-mode) | Simulated |
 | 4 | [Boards could never have heard each other](#4-boards-could-never-have-heard-each-other) | Simulated |
 | 5 | [The receiver was nearly deaf](#5-the-receiver-was-nearly-deaf) | Not measured |
 | 6 | [New sessions threw themselves away](#6-new-sessions-threw-themselves-away) | Simulated |
@@ -23,14 +23,15 @@ No two boards have been shown to hear each other yet. Each entry says how far it
 | 8 | [Every try at listening stopped early](#8-every-try-at-listening-stopped-early) | Board |
 | 9 | [Slow mode lost a tenth of its samples](#9-slow-mode-lost-a-tenth-of-its-samples) | Board, 6 minutes |
 | 10 | [Old recordings after a power cut](#10-old-recordings-after-a-power-cut) | Simulated |
-| 11 | [The loudness test missed the tone](#11-the-loudness-test-missed-the-tone) | Simulated |
+| 11 | [The signal report missed the tone](#11-the-signal-report-missed-the-tone) | Simulated |
 | 12 | [App and build faults](#12-app-and-build-faults) | Fixed |
 | 13 | [Reading a message stopped the radio](#13-reading-a-message-stopped-the-radio) | Simulated |
 | 14 | [Paired boards didn't agree on the time](#14-paired-boards-didnt-agree-on-the-time) | Simulated |
 | 15 | [Core 0 was slower than core 1 at the same job](#15-core-0-was-slower-than-core-1-at-the-same-job) | Simulated |
-| 16 | [Deaf for 8% of the time, and warm](#16-deaf-for-8-of-the-time-and-warm) | Simulated |
-| 17 | [The search for a partner was far too narrow](#17-the-search-for-a-partner-was-far-too-narrow) | Simulated |
-| 18 | [The first meeting is slow](#18-the-first-meeting-is-slow) | Simulated |
+| 16 | [8% dead time, and warm](#16-8-dead-time-and-warm) | Simulated |
+| 17 | [The scan for a peer was far too narrow](#17-the-scan-for-a-peer-was-far-too-narrow) | Simulated |
+| 18 | [Signal acquisition is slow](#18-signal-acquisition-is-slow) | Simulated |
+| 19 | [The chip's fast memory ran out](#19-the-chips-fast-memory-ran-out) | Simulated |
 
 ## The radio
 
@@ -63,9 +64,9 @@ Commits: [`9a40d6b`](https://github.com/ngentil/LoRat/commit/9a40d6b), [`0604828
 
 **Fix.**
 
-- After a break, samples are dropped up to the next line of the quarter-pip grid. What was heard before it still lines up with what comes after.
+- After a break, samples are dropped up to the next line of the quarter-tone grid. What was heard before it still lines up with what comes after.
 - If an answer has already started, the receiver joins on the next quarter and counts how many it missed.
-- `air_break_ok()` picks when to break: at least 50 ms into a run when idle. While reading, only after 250 ms and between pips 4 and 47 of a byte.
+- `air_break_ok()` picks when to break: at least 50 ms into a run when idle. While reading, only after 250 ms and between tones 4 and 47 of a byte.
 - The simulated boards now take the same breaks, plus the time to set up the transmitter and go back to listening.
 
 Commit: [`fd1ca2d`](https://github.com/ngentil/LoRat/commit/fd1ca2d)
@@ -78,13 +79,13 @@ Commit: [`fd1ca2d`](https://github.com/ngentil/LoRat/commit/fd1ca2d)
 
 Commit: [`ac3fcf0`](https://github.com/ngentil/LoRat/commit/ac3fcf0)
 
-### 11. The loudness test missed the tone
+### 11. The signal report missed the tone
 
 **Problem.** Two faults. Only the first 0.14 seconds of the 2-second test tone was steady. And the listener reported just the last few milliseconds, so the tone was gone by the time anyone read it.
 
-**Fix.** The tone holds one spot for its whole length. The listener keeps the loudest level that lasted a whole pip, by taking the lowest of four quarters, so a click doesn't count. Reading it clears it.
+**Fix.** The tone holds one spot for its whole length. The RX keeps the loudest level that lasted 2.2 ms, the length of one of LoRat's tones, by taking the lowest of four quarters, so a click doesn't count. Reading it clears it.
 
-**Improved since.** That level covered the whole width the radio hears, so Wi-Fi could pass for the tone. The listener now averages 32 pips' spectrums over 48 kHz either side and picks the one spot that stands out (`rx_tone()`). It reports how far that is above the noise and how far off frequency, to within a spot (458 Hz). While it does this the board sends nothing. In simulation, tones from 3 to 20 dB above the noise were found up to 48 kHz off, reading up to about 2 dB out. With nothing sending, the clearest was 2.4 dB. Wi-Fi itself wasn't simulated. **A fault in that,** fixed since: a loud message's hopping tones could pass for the test tone. A tone now has to stay in one spot for most of the 32 pips to count.
+**Improved since.** That level covered the whole width the radio hears, so Wi-Fi could pass for the tone. The RX now averages 32 spectrums, one every 2.2 ms, over 48 kHz either side and picks the one spot that stands out (`rx_tone()`). It reports how far that is above the noise and how far off frequency, to within a spot (458 Hz). While it does this the board sends nothing. In simulation, tones from 3 to 20 dB above the noise were found up to 48 kHz off, reading up to about 2 dB out. With nothing sending, the clearest was 2.4 dB. Wi-Fi itself wasn't simulated. **A fault in that,** fixed since: a loud message's hopping tones could pass for the test tone. A tone now has to stay in one spot for most of the 32 tones to count.
 
 Not tried on a board. Commit: [`c47003c`](https://github.com/ngentil/LoRat/commit/c47003c)
 
@@ -107,9 +108,9 @@ Listening fell to 19%, or 84% with everything beside it, and 79% with the SHA un
 
 Commits: [`457aa9a`](https://github.com/ngentil/LoRat/commit/457aa9a), [`cc3be2a`](https://github.com/ngentil/LoRat/commit/cc3be2a), [`7be5c43`](https://github.com/ngentil/LoRat/commit/7be5c43)
 
-### 3. Core 0 can't keep up at normal speed
+### 3. Core 0 can't keep up in normal mode
 
-**Problem.** The totals above are for both cores together, but the receiver runs on core 0 alone. [The estimate for one core](SHA-SPEED.md#the-two-cores-arent-equally-busy) was 99% for listening and 116% for the first byte. Real timings were worse. With a board's numbers put into the timing model in `firmware/pc/test_feed.c`, normal speed lost about 63% of its samples.
+**Problem.** The totals above are for both cores together, but the receiver runs on core 0 alone. [The estimate for one core](SHA-SPEED.md#the-two-cores-arent-equally-busy) was 99% for listening and 116% for the first byte. Real timings were worse. With a board's numbers put into the timing model in `firmware/pc/test_feed.c`, normal mode lost about 63% of its samples.
 
 **Fix.** We expected to move work to core 1. Most of it turned out not to be needed.
 
@@ -117,9 +118,9 @@ Commits: [`457aa9a`](https://github.com/ngentil/LoRat/commit/457aa9a), [`cc3be2a
 - **The receiver** takes about a third fewer instructions to listen. Mixing, resampling and measuring levels now use the vector unit, and the FFT's first stage is folded into the step before it. It gave the same answers as the old one on 400 simulated messages.
 - **Core 1 adds up the patterns** while a message is read: see [13](#13-reading-a-message-stopped-the-radio).
 
-At the times we now expect, the model loses nothing at normal speed, and would cope with everything being 25% slower than that.
+At the times we now expect, the model loses nothing in normal mode, and would cope with everything being 25% slower than that.
 
-**Still open.** Those times are the first board's, scaled by instruction counts from an emulator. A board has to confirm them. So does reading at normal speed: we've only estimated how long core 1 takes to add up a pip.
+**Still open.** Those times are the first board's, scaled by instruction counts from an emulator. A board has to confirm them. So does reading in normal mode: we've only estimated how long core 1 takes to add up a tone.
 
 Commits: [`c202cb7`](https://github.com/ngentil/LoRat/commit/c202cb7), [`6441976`](https://github.com/ngentil/LoRat/commit/6441976), [`a1729d5`](https://github.com/ngentil/LoRat/commit/a1729d5)
 
@@ -133,7 +134,7 @@ Commits: [`c202cb7`](https://github.com/ngentil/LoRat/commit/c202cb7), [`6441976
 
 Commit: [`a1729d5`](https://github.com/ngentil/LoRat/commit/a1729d5)
 
-### 16. Deaf for 8% of the time, and warm
+### 16. 8% dead time, and warm
 
 **Problem.** A board stopped listening for about 4.7 ms in every 55, and sat at 60 to 61 °C. LoRat stops sending at 75 °C.
 
@@ -173,19 +174,19 @@ Commits: [`33c1ef1`](https://github.com/ngentil/LoRat/commit/33c1ef1), [`53b3a13
 
 **A smaller miss on the way.** The first version of the test claimed this held up to 85 µs a step. It failed in CI. The checked limit is 80 µs.
 
-**On a board (firmware 0.1.25):** 7,213 samples lost in 6 minutes of listening, about 0.01%. Core 0 was at 92% and the chip at 61 °C. That was with no partner, so it was listening, not reading. The load should be about 48% now: see [3](#3-core-0-cant-keep-up-at-normal-speed).
+**On a board (firmware 0.1.25):** 7,213 samples lost in 6 minutes of listening, about 0.01%. Core 0 was at 92% and the chip at 61 °C. That was with no peer, so it was listening, not reading. The load should be about 48% now: see [3](#3-core-0-cant-keep-up-in-normal-mode).
 
 Commits: [`6441976`](https://github.com/ngentil/LoRat/commit/6441976), [`03af1e4`](https://github.com/ngentil/LoRat/commit/03af1e4)
 
 ### 13. Reading a message stopped the radio
 
-**Problem.** Found by reading the code, before two boards were tried. Core 0 gets about 0.6 ms at a time between samples. Adding up the 10,240 first-byte patterns takes about 1 ms for every pip, and working out the next byte's 512 patterns about 10 ms. Either would have ended the radio's run part way through a message. These times are estimates.
+**Problem.** Found by reading the code, before two boards were tried. Core 0 gets about 0.6 ms at a time between samples. Adding up the 10,240 first-byte patterns takes about 1 ms for every tone, and working out the next byte's 512 patterns about 10 ms. Either would have ended the radio's run part way through a message. These times are estimates.
 
 **Why the tests missed it.** The simulated boards did that work in no time at all.
 
 **Fix.**
 
-- `rx_work()` does it in small pieces when there's time. The last 64 pips are kept, so the adding up can fall behind and catch up.
+- `rx_work()` does it in small pieces when there's time. The last 64 tones are kept, so the adding up can fall behind and catch up.
 - Core 1 adds up the patterns, in its spare time (`rx_row_piece()`).
 - What a message leads to, such as the reply and its keys, is dealt with between runs.
 - In slow mode the simulated boards now get only the time a real board has left: about a tenth of core 0 and four tenths of core 1.
@@ -193,6 +194,23 @@ Commits: [`6441976`](https://github.com/ngentil/LoRat/commit/6441976), [`03af1e4
 **How much it matters,** on simulated boards in slow mode at 3 dB: 26 of 66 messages got through first try with the stops put in, and 64 of 66 with the fix. With a strong signal the old way mostly coped.
 
 Commit: [`667ab24`](https://github.com/ngentil/LoRat/commit/667ab24)
+
+### 19. The chip's fast memory ran out
+
+**Problem.** The receiver has to keep up with every sample, so its code and data live in the small memory on the chip itself. The 8 MB of PSRAM is too slow for that. With the pilot carrier in, the main block was 99% full: 344 bytes left of 100 KB.
+
+**Fix.** Things that are only used now and then moved out:
+
+- The pilot carrier's working space (2.1 KB) and the space for reading JSON (6 KB) went to PSRAM.
+- The radio's calibration record (1.9 KB) is only needed at power-up. It borrows a block that's free until listening starts.
+- The settings buffer and the start-up reports (5.3 KB) went to another block on the chip. The settings can hold the link key, so they stay off PSRAM, which is a separate chip that could be tapped.
+- The code that deals with a finished message runs from flash. That happens between listening runs, so it doesn't need the speed.
+
+The main block is now 90% full, with 9.7 KB left. The receiver's big array also moved 2 KB further from core 0's own code, which should help a little: see [15](#15-core-0-was-slower-than-core-1-at-the-same-job).
+
+**Still open.** Not tried on a board. The two stacks take 7.5 KB, and nobody knows how much of that is really used. The board now counts it (`stack0_left` and `stack1_left` in `stats`), so they can be cut to fit.
+
+Commit: [`16dec9d`](https://github.com/ngentil/LoRat/commit/16dec9d)
 
 ## Starting up
 
@@ -228,16 +246,16 @@ Commit: [`d6bcfd9`](https://github.com/ngentil/LoRat/commit/d6bcfd9)
 
 Commit: [`0f3397d`](https://github.com/ngentil/LoRat/commit/0f3397d)
 
-### 17. The search for a partner was far too narrow
+### 17. The scan for a peer was far too narrow
 
 **Problem.** Each board's crystal can be out by about 10 parts in a million, so two boards can be up to 48 kHz apart. The receiver only looked 3.4 kHz either side. Simulated boards read 40 of 40 messages at 3.4 kHz apart, 20 of 40 at 3.8 kHz and none from 4.2 kHz. So two real boards might never have met, however strong the signal. The limit was listed in the firmware's "Not done", but the plan for the first two-board test didn't allow for it.
 
 **Fix.**
 
-- Until it knows where a partner is, a board retunes its receiver through 17 places, 6.4 kHz apart. That covers 54 kHz either side. It stays 2.5 seconds of listening in each, or 10 in slow mode. Only the receiver moves: boards always send on the channel.
-- Once found, the place is remembered, even after a restart. A partner that goes quiet is looked for there first, then everywhere.
-- An answer can only be read if you know where the other board is. So a board that has found its partner keeps sending its own "lost" until the partner shows that it can hear it.
-- The app shows how far the search has got, then how far off the partner is.
+- Until it knows where a peer is, a board retunes its receiver through 17 places, 6.4 kHz apart. That covers 54 kHz either side. It stays 2.5 seconds of listening in each, or 10 in slow mode. Only the receiver moves: boards always send on the channel.
+- Once it's locked, the place is remembered, even after a restart. A peer that goes quiet is looked for there first, then everywhere.
+- An answer can only be read if you know where the other board is. So a board that has found its peer keeps sending its own "lost" until the peer shows that it can hear it.
+- The app shows how far the scan has got, then the CFO.
 
 **How well it works,** on simulated boards, 20 pairs at each setting, up to 48 kHz apart. All of them met.
 
@@ -249,7 +267,7 @@ Commit: [`0f3397d`](https://github.com/ngentil/LoRat/commit/0f3397d)
 
 The 4 dB row was run just before the last small change to when "lost" is sent.
 
-**What went wrong on the way.** At first, a ping straight after meeting failed for 6 of 40 pairs at normal speed. An earlier change to shorten the breaks had also slowed down working out a new session's patterns, so boards were listening before they were ready. A board with no patterns yet now does 512 in a break, not 128. After that, none failed.
+**What went wrong on the way.** At first, a ping straight after meeting failed for 6 of 40 pairs in normal mode. An earlier change to shorten the breaks had also slowed down working out a new session's patterns, so boards were listening before they were ready. A board with no patterns yet now does 512 in a break, not 128. After that, none failed.
 
 **Also fixed.** A TX with several RXs could get stuck waiting on one it had no session with.
 
@@ -257,20 +275,20 @@ The 4 dB row was run just before the last small change to when "lost" is sent.
 
 Commit: [`c47003c`](https://github.com/ngentil/LoRat/commit/c47003c)
 
-### 18. The first meeting is slow
+### 18. Signal acquisition is slow
 
-**Problem.** The search in 17 works, but it has to sit in each of 17 places long enough to catch a whole message. That usually takes over a minute, or 4 minutes in slow mode.
+**Problem.** The scan in 17 works, but it has to sit in each of 17 places long enough to catch a whole message. That usually takes over a minute, or 4 minutes in slow mode.
 
-**Being tried: a pilot carrier.** That's a plain steady tone sent just before a message. It's separate from the normal search, and off unless it's started in the app, on both boards.
+**Being tried: a pilot carrier.** That's a plain steady tone sent just before a message. It's separate from the scan, and off unless it's started in the app, on both boards.
 
 - Each board puts the tone in front of its "lost": 0.28 seconds, or 1.7 in slow mode.
 - A steady tone shows up anywhere in 48 kHz at one listen, so there are no 17 places to go through. The receiver tunes to it in time to hear the "lost" right behind it.
-- **The tone is only a hint.** Anyone can send one. Nothing is believed, and nothing about the partner is saved, until a "lost" made with the pair's key is read. A fake tone costs a second or two, and after 4 tones with nothing behind them the board takes a turn at the ordinary search.
-- A board that hears its partner's "lost" calls straight back with its own, while the partner is listening.
+- **The tone is only a hint.** Anyone can send one. Nothing is believed, and nothing about the peer is saved, until a "lost" made with the pair's key is read. A fake tone costs a second or two, and after 4 tones with nothing behind them the board takes a turn at the ordinary scan.
+- A board that hears its peer's "lost" calls straight back with its own, while the peer is listening.
 
 **How well it works,** on simulated boards, 40 pairs at each setting, up to 48 kHz apart. All of them met.
 
-| Speed | Signal over the noise | Usual time | Longest | Normal search, usual time |
+| Speed | Signal over the noise | Usual time | Longest | Scan, usual time |
 |---|---|---|---|---|
 | Normal | 6 dB | 13 s | 39 s | 76 s |
 | Normal | 6 dB, with someone else sending tones | 15 s | 32 s | not tried |
@@ -279,9 +297,9 @@ Commit: [`c47003c`](https://github.com/ngentil/LoRat/commit/c47003c)
 
 Each board usually knows where the other is after about 4 seconds, or 16 in slow mode. The rest is the handshake.
 
-**What went wrong on the way.** The first version found the partner just as fast, but 8 of 40 pings straight afterwards failed at 6 dB. The boards were starting a second session over the top of the first. A board now gives its partner time to use an answer before asking again. After that, 1 of the 160 pings above failed, at 4 dB.
+**What went wrong on the way.** The first version found the peer just as fast, but 8 of 40 pings straight afterwards failed at 6 dB. The boards were starting a second session over the top of the first. A board now gives its peer time to use an answer before asking again. After that, 1 of the 160 pings above failed, at 4 dB.
 
-**Still open.** Not tried on a board. A steady signal from something else that never stops could hide the tone. Then only the turns at the ordinary search are left. And there's almost no fast memory left on the chip: 360 bytes in the main block.
+**Still open.** Not tried on a board. A steady signal from something else that never stops could hide the tone. Then only the turns at the ordinary scan are left. It left almost no fast memory on the chip: see [19](#19-the-chips-fast-memory-ran-out).
 
 Commit: [`8763030`](https://github.com/ngentil/LoRat/commit/8763030)
 
@@ -294,7 +312,7 @@ Commit: [`8763030`](https://github.com/ngentil/LoRat/commit/8763030)
 
 **Fix.** The time on the air is counted, and a time check always gets a fresh answer. An RX that finds itself a slot behind on a first try moves forward one slot. It never moves back, so late playback can't hold its clock back. Now 0 of 24 are more than a second out.
 
-**What didn't work.** We first blamed the crystal estimate. Listening to one side on each retry, and measuring the shift from the message just read, both made things worse: 95 and 96 of 110 first tries at normal speed, against 103 without. Both were taken out.
+**What didn't work.** We first blamed the crystal estimate. Listening to one side on each retry, and measuring the shift from the message just read, both made things worse: 95 and 96 of 110 first tries in normal mode, against 103 without. Both were taken out.
 
 **Still open.** A 17-byte message takes about 10 seconds to send in slow mode, so its later tries are outside the time slots the RX listens for. Some of them fail.
 

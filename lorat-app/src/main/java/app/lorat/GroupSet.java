@@ -99,7 +99,7 @@ final class GroupSet {
 
     /** Why this group can't have it at all, or null. */
     static String lrNotHere(JSONObject g) {
-        if (vehicle(g)) return "Not on vehicles: the starter cut-off and brake priority were timed for normal speed.";
+        if (vehicle(g)) return "Not on vehicles: the starter cut-off and brake priority were timed for normal mode.";
         if ("lora".equals(g.optString("link"))) return "This group uses LoRa only, so it doesn't send over normal wireless.";
         return null;
     }
@@ -132,7 +132,7 @@ final class GroupSet {
         return out;
     }
 
-    static String lrWords(boolean on) { return on ? "On: slower, and hears weaker signals" : "Off: normal speed"; }
+    static String lrWords(boolean on) { return on ? "On: slower, and hears weaker signals" : "Off: normal mode"; }
 
     /** Why a board with long range set keeps sending at normal speed (the board's "blocked"), in words. */
     static String lrBlockedWords(String why) {

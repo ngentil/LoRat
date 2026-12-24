@@ -19,7 +19,7 @@ final class PilotView extends View implements PilotArt.Pen {
     PilotView(Context c) {
         super(c);
         d = c.getResources().getDisplayMetrics().density;
-        setContentDescription("A lighthouse. Its beam sweeps while the board looks for its partner, and stops on the other lighthouse once it hears it.");
+        setContentDescription("A lighthouse. Its beam sweeps while the board looks for its peer, and stops on the other lighthouse once it hears it.");
     }
 
     void set(PilotArt.State s) { state = s; at = SystemClock.uptimeMillis(); invalidate(); }

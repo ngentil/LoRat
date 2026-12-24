@@ -2,7 +2,7 @@
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
 
-Firmware for the **ESP32-S3 N16R8** that uses LoRat as its only link. It's a copy of the Ratcomms board firmware's job (inputs, outputs, rules, partners) on top of esp32-sdr-trx's radio code, built with ESP-IDF 5.5 and no Arduino.
+Firmware for the **ESP32-S3 N16R8** that uses LoRat as its only link. It's a copy of the Ratcomms board firmware's job (inputs, outputs, rules, peers) on top of esp32-sdr-trx's radio code, built with ESP-IDF 5.5 and no Arduino.
 
 **It has been run on a real board, but two boards haven't heard each other yet.** Most checks so far are on a PC, on two simulated boards and in Espressif's QEMU, which has no radio and no PSRAM. What went wrong on the way is in [the challenges thus far](../docs/CHALLENGES.md).
 
@@ -14,13 +14,13 @@ Firmware for the **ESP32-S3 N16R8** that uses LoRat as its only link. It's a cop
 - In the breaks core 0 answers the console and runs the board's job.
 - The patterns are made with the chip's SHA unit. At start-up it checks them against `tests/protocol-vectors.json` and says so on the console.
 - The first-byte patterns (640 KB a slot, three slots) and the receiver's scores live in the 8 MB of PSRAM.
-- Sending: the PHY's test tone, stepped to each spot (457.76 Hz apart) by the PLL's low byte, one pip every 2.1845 ms.
+- Sending: the PHY's test tone, stepped to each spot (457.76 Hz apart) by the PLL's low byte, one tone every 2.1845 ms.
 - Settings are kept in two copies at 0x9000 and 0xA000, each with a counter and a checksum, so a power cut while saving loses at most the last change.
 - `info` says `"link":"lorat"`. Ratcomms commands that can't work over LoRat answer with a plain reason.
 
 ## Safety
 
-- Transmitting is off at power-up until the board has a partner. It starts at 0 dBm, goes up 2 dB a step (by the chip maker's scale, not measured) and stops at 20 dBm.
+- Transmitting is off at power-up until the board has a peer. It starts at 0 dBm, goes up 2 dB a step (by the chip maker's scale, not measured) and stops at 20 dBm.
 - It refuses anything outside 2402 to 2449 MHz, and within 1 MHz of 2440 MHz.
 - Test tones last 2 seconds at most. Range test runs stop after 10 minutes.
 - It checks the chip's temperature every 10 seconds and stops sending above 75 °C.
@@ -59,13 +59,13 @@ The fast RAM is nearly full. Anything new should go in flash or PSRAM. `build/fi
 
 ## Being tried
 
-- **The pilot carrier** (`{"cmd":"lorat","do":"pilot"}`, or its page in the app, which shows it live). Finds the partner with a plain tone in front of each "lost". Start it on both boards. It stops by itself after 10 minutes. See [the protocol](../docs/PROTOCOL.md#first-meeting).
+- **The pilot carrier** (`{"cmd":"lorat","do":"pilot"}`, or its page in the app, which shows it live). Finds the peer with a plain tone in front of each "lost". Start it on both boards. It stops by itself after 10 minutes. See [the protocol](../docs/PROTOCOL.md#signal-acquisition).
 
 ## Not done
 
-- **Following a crystal as it warms up.** Answers are read at one fixed shift, from where the partner was last heard. If it moves, answers are missed until the partner's next message is heard, or five misses in a row start the search again.
+- **Following a crystal as it warms up.** Answers are read at one fixed shift, from where the peer was last heard. If it moves, answers are missed until the peer's next message is heard, or five misses in a row start the search again.
 - **Keeping the old session key until a message arrives with the new one.** It uses one key at a time.
-- **Wi-Fi packets for the loudness test.** Use Espressif's `cert_test` for that step.
+- **Wi-Fi packets for the signal report.** Use Espressif's `cert_test` for that step.
 - **The gap between send and listen** stays at 60 ms. The real turnaround is measured and shown, but not used yet.
 - **The decimator's delay** isn't corrected for in the timing.
 - Not carried over LoRat: the relay finder, alarms, readings, sequences, card readers and swapping a dead board.

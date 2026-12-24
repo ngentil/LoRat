@@ -24,7 +24,7 @@ final class Screens {
             BACKUP = "Backup", SETTINGS = "Settings", LIGHTS = "What the light means", RESTART_THIS = "Restart a board",
             RULES = "Rules", READINGS = "Readings", REWIRE = "Rewire this board",
             SURVEY = "Site survey", RELAYS = "Relay finder", CARDS = "Card reader tester", NFC = "Write an NFC tag", GATEWAY = "Gateway", ADD_GATEWAY = "Add a gateway", DETAILED = "Detailed setup",
-            LORAT = "LoRat", RANGE = "Range test", LONG = "Long test", LOUDNESS = "Loudness test";
+            LORAT = "LoRat", RANGE = "Range test", LONG = "Long test", LOUDNESS = "Signal report";
 
     /** The plain line under Rewire this board (item 39). */
     static String rewireLine(boolean tx) {

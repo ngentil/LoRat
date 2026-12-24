@@ -435,7 +435,7 @@ class ComboPage extends LivePage {
         });
         LinearLayout s = a.card();
         a.text(s, "The sequence", 17, true);
-        a.text(s, "Any inputs this board listens to, on this board or its partners. Put steps on switches far apart and "
+        a.text(s, "Any inputs this board listens to, on this board or its peers. Put steps on switches far apart and "
                 + "give it a short time limit, and it takes two people.", 13, false).setAlpha(0.7f);
         sequenceCard(s, 1);
         a.back(() -> to(this::list));

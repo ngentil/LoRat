@@ -1,4 +1,4 @@
-# LoRat
+<h1><img src="docs/img/rat.svg" alt="A gnarly rat" width="84" align="center"> LoRat</h1>
 
 **Low Rate Authenticated Tones.**
 
@@ -43,22 +43,35 @@ Walls, echoes, antennas and real crystals are all left out, and so is how much p
 
 ## Sending and answering
 
-The next piece is a full protocol with no header: sender, message number, "got it" and resends are all baked into the pattern. It carries bytes, so it can send anything, about 7 bytes a second. Commands such as "on" are names for certain bytes. Ping, signal strength, status, time, roll call and dummy messages are built in. [Read the draft](docs/PROTOCOL.md).
+The next piece is a full protocol with no header: who it's from, message number, "got it" and resends are all baked into the pattern. It carries bytes, so it can send anything, about 7 bytes a second. Commands such as "on" are names for certain bytes. Ping, RSSI, status, time, roll call and dummy messages are built in. [Read the draft](docs/PROTOCOL.md).
+
+## Simulated against real world
+
+What each improvement does on simulated boards, and what a real one has shown so far. The right-hand column is only filled in from a board's own log.
+
+| Improvement | Simulated | Real world |
+|---|---|---|
+| Work for the busiest core, slow mode | About 48%, down from 92% | 92% before it. Not measured since |
+| Samples lost, slow mode | None | About 0.01% over 6 minutes, before the lighter firmware |
+| Samples lost, normal mode | None, down from 52% | Not yet |
+| Messages through first try, weak signal, slow mode | 62 of 66, up from 30 or fewer | Not yet |
+| Signal acquisition by scan, normal mode | Up to 48 kHz off, usually in 76 s. It couldn't get past 4 kHz before | Not yet |
+| Signal acquisition with a pilot carrier, normal mode | Usually 13 s | Not yet |
 
 ## Challenges thus far
 
 LoRat is still being worked out. These are the main things that have gone wrong up to now:
 
 - **Tone strength.** The chip's test tone may be too weak to beat ESP-NOW. There are more power settings to try, but none has been measured yet.
-- **Keeping up.** Listening first needed 144% of the chip, and at normal speed it lost more than half of what it heard. The work has been cut to about 55%, so by our sums it keeps up. Not confirmed on a board.
+- **Keeping up.** Listening first needed 144% of the chip, and in normal mode it lost more than half of what it heard. The work has been cut to about 55%, so by our sums it keeps up. Not confirmed on a board.
 - **Hearing each other.** Boards forgot what they'd heard at every short break, so they could never have heard a whole message. Fixed on simulated boards.
 - **Starting up.** Real boards crashed or froze where the emulator didn't, and then every try at listening stopped early. Both are fixed, and a board now says where it stopped.
-- **Finding each other.** Two boards' crystals can put them 48 kHz apart, and the receiver only looked 3.4 kHz either side. It now searches the whole width. That's slow, so there's also a pilot carrier to try, a plain tone sent first: about 13 seconds on simulated boards, instead of 76.
+- **Finding each other.** Two boards' crystals can put them 48 kHz apart, and the receiver only looked 3.4 kHz either side. It now scans the whole width. That's slow, so there's also a pilot carrier to try, a plain tone sent first: about 13 seconds on simulated boards, instead of 76.
 - **Slow mode.** It missed a tenth of what it heard. A real board now misses about 0.01%.
 - **Reading a message.** The sums took longer than the radio could wait, so it would have stopped part way. Fixed on simulated boards.
 - **Agreeing on the time.** In slow mode, most pairs started with their clocks seconds apart. Fixed on simulated boards.
 
-No two boards have been shown to hear each other yet. **[Read the full log](docs/CHALLENGES.md)** for the causes, the fixes and the commits.
+The words used here are in the [glossary](docs/GLOSSARY.md). No two boards have been shown to hear each other yet. **[Read the full log](docs/CHALLENGES.md)** for the causes, the fixes and the commits.
 
 ## Roadmap
 
@@ -67,7 +80,7 @@ What we're testing next, in order. A failed step means stopping to rethink, so t
 1. **Slow mode on a board.** Nearly there: 6 minutes of listening with about 0.01% lost. Next is 10 minutes on the new, lighter firmware.
 2. **Tone strength.** [Measure how strong a tone a plain ESP32-S3 can send](docs/experiments/01-tone-power.md) next to its own Wi-Fi. If it's too weak, the plan changes.
 3. **Two boards hearing each other.** Each searches for the other by itself, up to 48 kHz off. Then a ping gets an answer. After that, the same with a pilot carrier.
-4. **Normal speed.** By our sums it now keeps up. See if a board agrees.
+4. **Normal mode.** By our sums it now keeps up. See if a board agrees.
 5. **Security on air.** The right key works. Wrong keys, old recordings and flooding never do.
 6. **Range.** Side by side with ESP-NOW, same spot and same day. The target is three times as far outside and twice as far indoors.
 

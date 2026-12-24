@@ -274,7 +274,7 @@ class SetupWizard {
         LinearLayout c = a.card();
         final RadioGroup rg = new RadioGroup(a);
         String[] desc = {
-                "RatTX (sender): reads buttons, switches and sensors, and sends them",
+                "RatTX: reads buttons, switches and sensors, and sends them",
                 "RatRX (receiver): drives relays from what other boards send",
                 "RatTRX (both): sends and receives; its own inputs can drive its own outputs too",
                 "Vehicle (" + Vehicle.BRAND + "): motorbike, car or trailer: pick the features you want"};
@@ -623,7 +623,7 @@ class SetupWizard {
         final List<String[]> src = sources();
         if (src.isEmpty()) {
             LinearLayout c = a.card();
-            a.text(c, "No senders in this group yet. Set up the sender board first, then come back to this one. "
+            a.text(c, "No TX in this group yet. Set up the TX first, then come back to this one. "
                     + "You can still save now; the outputs just stay off.", 14, false);
         }
         List<String> labels = new ArrayList<>();
@@ -776,7 +776,7 @@ class SetupWizard {
                 if (KeySync.on(a.store.group(grp.getString("id"))) && !ble) {
                     sq.step("Giving it its own keys", 27);
                     KeySync.give(a, grp.getString("id"), nodeId, conf, board, "");
-                    sq.done("own key for each partner, sealed on the module");
+                    sq.done("own key for each peer, sealed on the module");
                 }
                 if (conf.has("wired")) {
                     JSONObject w = conf.getJSONObject("wired");
@@ -830,7 +830,7 @@ class SetupWizard {
                 for (int i = 0; others != null && i < others.length(); i++)
                     if (!nodeId.equals(others.optJSONObject(i).optString("node"))) anyOther = true;
                 if (anyOther) {
-                    sq.step("Listening for partner", 82);
+                    sq.step("Listening for peer", 82);
                     a.node.send(new JSONObject().put("cmd", "survey").put("on", true).put("clear", true), 2000);
                     long end = System.currentTimeMillis() + 14000;
                     while (partner == null && System.currentTimeMillis() < end) {
@@ -849,7 +849,7 @@ class SetupWizard {
                         }
                     }
                     a.node.send(new JSONObject().put("cmd", "survey").put("on", false), 1500);
-                    if (partner == null) sq.note("partner not heard yet (is it powered?)");
+                    if (partner == null) sq.note("peer not heard yet (is it powered?)");
                 }
                 sq.step("Complete", 100);
                 a.store.putBoard(gid, board);

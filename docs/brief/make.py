@@ -24,7 +24,7 @@ def page(title,sub):
     c.setFillColor(MUT); c.setFont('Helvetica',10); c.drawString(M,26,'LoRat design brief, draft 11'); c.drawRightString(W-M,26,f'{pg[0]} of 21')
     y=para(title,M,H-40,CW,25,font='Helvetica-Bold',lead=30); return para(sub,M,y-6,CW,13.5,MUT)
 def grid(x,y,w,h,pips,col=GO,ph=4,rings=None,noise=(),axes=True):
-    """y = bottom. pips: list of spot or None."""
+    """y = bottom. tones: list of spot or None."""
     c.setFillColor(PALE); c.setStrokeColor(LINE); c.setLineWidth(.8); c.rect(x,y,w,h,fill=1,stroke=1)
     c.setLineWidth(.4)
     for i in range(1,8): c.line(x+w*i/8,y,x+w*i/8,y+h); c.line(x,y+h*i/8,x+w,y+h*i/8)
@@ -71,7 +71,7 @@ y=para('This brief is the design: what LoRat is, and why. It doesn\'t track test
 y=para('<b>Inside:</b> how it works, pages 2 to 5. The protocol, 6 to 14, with the security on 11 to 13. Against LoRa, 15 to 18. The numbers, rules and build order, 19 and 20. The LR2021, 21.',M,y-10,CW,11.5,MUT)
 y=para('<b>Disclaimer.</b> LoRa is a trademark of Semtech Corporation. LoRat isn\'t LoRa. It isn\'t made, approved or supported by Semtech or the LoRa Alliance, and has no connection with either. It doesn\'t use LoRa\'s modulation or chips, and can\'t talk to LoRa devices. LoRa is only mentioned here to compare the two. No confusion or infringement is meant.',M,y-9,CW,9.5,MUT); print('brief',y)
 # 1
-y=page('What "turn on" looks like on air','Each green dash is one short tone, called a pip. The sender (TX) plays 64 of them, one after another, each on its own frequency.')
+y=page('What "turn on" looks like on air','Each green dash is one tone. The TX plays 64 of them, one after another, each on its own frequency.')
 grid(M+8,y-350,CW-8,330,A); y=y-384
 y=para('<b>The trick: the message is the pattern.</b> A normal radio sends a packet with "turn on" written inside it. LoRat has nothing written inside. Which frequencies light up, and in what order, <i>is</i> the message.',M,y,CW)
 y=para('<b>Think of a secret tune.</b> The TX and the receiver (RX) both know how to work out the same tune. The RX only acts when it hears that tune. To anyone else it sounds like random beeps.',M,y-10,CW)
@@ -87,7 +87,7 @@ arrow(W/2,top-77,top-98); y=top-104
 y=para('<b>Each number picks a frequency.</b> A number can be 0 to 255, but there are only 128 spots, so take away 128 if it\'s too big. These are the real first six for the picture on page 2:',M,y,CW)
 raw=mac(KEY,'turn on',SLOT); y-=12; cols=[0,120,270,420]; rh=23
 c.setFillColor(C('#e3e8ee')); c.rect(M,y-rh,CW,rh,fill=1,stroke=0); c.setFillColor(INK); c.setFont('Helvetica-Bold',12)
-for x,t in zip(cols,['Pip','HMAC gives','Sum','Spot']): c.drawString(M+10+x,y-16,t)
+for x,t in zip(cols,['Tone','HMAC gives','Sum','Spot']): c.drawString(M+10+x,y-16,t)
 for i in range(6):
     y-=rh; b=raw[i]; c.setStrokeColor(LINE); c.setLineWidth(.6); c.line(M,y-rh,W-M,y-rh); c.setFont('Helvetica',12.5); c.setFillColor(INK)
     c.drawString(M+10,y-16,str(i+1)); c.drawString(M+130,y-16,str(b)); c.drawString(M+280,y-16,f'{b} - 128' if b>127 else 'fits already'); c.setFont('Helvetica-Bold',12.5); c.setFillColor(GO); c.drawString(M+430,y-16,str(b%128))
@@ -110,22 +110,22 @@ para('<b>And it\'s why the clocks matter.</b> The TX and the RX must agree on th
 rnd=random.Random(7); keep=set(rnd.sample(range(64),40)); heard=[s if i in keep else None for i,s in enumerate(A)]
 noise=[(rnd.randrange(64),rnd.randrange(128)) for _ in range(45)]
 noise=[(i,s) for i,s in noise if abs(s-A[i])>4]
-y=page('How the RX decides','The RX works out the tune itself, then checks those exact spots (the outlines). It counts how many have a pip in them.')
+y=page('How the RX decides','The RX works out the tune itself, then checks those exact spots (the outlines). It counts how many have a tone in them.')
 grid(M+8,y-268,CW-8,250,heard,rings=A,noise=noise); y-=296
 c.setFont('Helvetica',11)
 x=M+8
-for col,t in((GO,'pip heard where expected'),(C('#a9b3bd'),'noise, ignored')):
+for col,t in((GO,'tone heard where expected'),(C('#a9b3bd'),'noise, ignored')):
     c.setFillColor(col); c.roundRect(x,y-8,12,5,1,fill=1,stroke=0); c.setFillColor(INK); c.drawString(x+17,y-10,t); x+=165
-c.setStrokeColor(INK); c.setLineWidth(.8); c.roundRect(x,y-10,12,8,2,fill=0); c.drawString(x+17,y-10,'empty outline: pip lost')
-y=para('<b>A weak signal here: 24 pips lost, 40 still found.</b> That\'s far more than luck, so the RX acts on it. It doesn\'t need every pip.',M,y-22,CW)
-y-=10; rows=[('What arrives','Pips that fit','The RX'),('Right key, strong signal',f'{match(A)} of 64','Acts'),('Right key, weak signal',f'{sum(s is not None for s in heard)} of 64','Acts'),('Wrong key',f"{match(pat(b'some-other-key','turn on',SLOT))} of 64",'Ignores it'),('Old recording, one slot late',f"{match(pat(KEY,'turn on',SLOT-1))} of 64",'Ignores it')]
+c.setStrokeColor(INK); c.setLineWidth(.8); c.roundRect(x,y-10,12,8,2,fill=0); c.drawString(x+17,y-10,'empty outline: tone lost')
+y=para('<b>A weak signal here: 24 tones lost, 40 still found.</b> That\'s far more than luck, so the RX acts on it. It doesn\'t need every tone.',M,y-22,CW)
+y-=10; rows=[('What arrives','Tones that fit','The RX'),('Right key, strong signal',f'{match(A)} of 64','Acts'),('Right key, weak signal',f'{sum(s is not None for s in heard)} of 64','Acts'),('Wrong key',f"{match(pat(b'some-other-key','turn on',SLOT))} of 64",'Ignores it'),('Old recording, one slot late',f"{match(pat(KEY,'turn on',SLOT-1))} of 64",'Ignores it')]
 for i,r in enumerate(rows):
     if i==0: c.setFillColor(C('#e3e8ee')); c.rect(M,y-rh,CW,rh,fill=1,stroke=0)
     c.setStrokeColor(LINE); c.setLineWidth(.6); c.line(M,y-rh,W-M,y-rh)
     for k,xx in enumerate((10,250,400)):
         c.setFillColor(INK if i==0 or k<2 else (GO if r[2]=='Acts' else BAD)); c.setFont('Helvetica-Bold' if i==0 or k==2 else 'Helvetica',12.5); c.drawString(M+xx,y-16,r[k])
     y-=rh
-y=para('A random pip has a 1 in 128 chance of landing right, so a wrong tune averages half a pip out of 64.',M,y-8,CW,12,MUT)
+y=para('A random tone has a 1 in 128 chance of landing right, so a wrong tune averages half a tone out of 64.',M,y-8,CW,12,MUT)
 y=para('<b>What the design has to prove</b>',M,y-10,CW,13)
 for t in ['That it works on air. The patterns in this brief are worked out by computer, and the noise is made up.','The pass mark works in simulation, set for one false trigger in 100 years. It needs proving on real radios.',"Two boards' crystals never match exactly, which shifts every tone. The RX has to find and correct that first.",'The real range on a plain ESP32-S3, inside the 2.4 GHz band.']:
     y=para('&bull;&nbsp; '+t,M+6,y-3,CW-6,12)
@@ -179,9 +179,9 @@ def word(y,h,t,body):
     p1=Paragraph(f'<b>{t}</b>',ParagraphStyle('w',fontName='Helvetica',fontSize=16,leading=20,textColor=GO)); p1.wrap(rw,50); p1.drawOn(c,rx_,y-20); para(body,rx_,y-26,rw,12.5); return y-h-16
 one=[None]*64
 c.setFillColor(PALE); c.setStrokeColor(LINE); c.setLineWidth(.8); c.rect(M,y-84,gw,84,fill=1,stroke=1); c.setFillColor(GO); c.roundRect(M+gw/2-22,y-46,44,8,2,fill=1,stroke=0)
-y=word(y,84,'Pip','One short tone on one frequency. It lasts about 2 thousandths of a second. On its own it means nothing.')
+y=word(y,84,'Tone','One short burst on one frequency. It lasts about 2 thousandths of a second. On its own it means nothing.')
 grid(M,y-104,gw,104,A,GO,2.8,axes=False)
-y=word(y,104,'Symbol','64 pips in a row, each on its own frequency. A symbol stands for one choice: here, any number from 0 to 255. That\'s one <b>byte</b>, or 8 bits. The key and the time decide what the 64 pips look like, so the same byte never looks the same twice.')
+y=word(y,104,'Symbol','64 tones in a row, each on its own frequency. A symbol stands for one choice: here, any number from 0 to 255. That\'s one <b>byte</b>, or 8 bits. The key and the time decide what the 64 tones look like, so the same byte never looks the same twice.')
 for i,t in enumerate(['listen up','on']): c.setFillColor(GOL); c.roundRect(M+i*66,y-46,62,34,4,fill=1,stroke=0); txt(M+i*66+31,y-33,t,10.5,GO,True,'c')
 y=word(y,72,'Message','"Listen up", then 1 to 64 bytes. The other board sends its answer back the same way.')
 c.setFillColor(BLUL); c.roundRect(M,y-50,gw,42,6,fill=1,stroke=0); txt(M+gw/2,y-26,'on = 4',14,BLU,True,'c'); txt(M+gw/2,y-42,'0000 0100',11,INK,al='c')
@@ -228,7 +228,7 @@ y=top-172
 def step(y,n,t,b_):
     c.setFillColor(GO); c.circle(M+11,y-12,11,fill=1,stroke=0); txt(M+11,y-16,str(n),12.5,C('#ffffff'),True,'c'); return min(para(f'<b>{t}</b> {b_}',M+32,y-3,CW-32,12.5),y-24)-7
 y=step(y,1,'Listen up.','The RX is always listening for this, and only this. It checks 3 patterns: one for this time slot, and one either side in case the clocks are a bit out. When one fits, it knows exactly when the next symbol starts.')
-y=step(y,2,'The byte.','Now it knows where to look, it can check a lot more. It works out what the 64 pips would look like for every byte, then sees which one fits. Byte 4 fits, and byte 4 is "on".')
+y=step(y,2,'The byte.','Now it knows where to look, it can check a lot more. It works out what the 64 tones would look like for every byte, then sees which one fits. Byte 4 fits, and byte 4 is "on".')
 y=step(y,3,'Act and answer.','The output switches. The RX sends "done", which is a pattern of its own.')
 y=step(y,4,'The TX hears it.','The light goes green. If it hears nothing, it starts again from step 1.')
 y=para('<b>The RX doesn\'t store patterns.</b> It works them out fresh for each time slot, from the key, the time and the byte.',M,y-6,CW,12.5)
@@ -238,7 +238,7 @@ y=para('<b>Can the chip keep up?</b> This is the tightest part of the design. By
 
 y=page('Bytes underneath, names on top','LoRat carries bytes and doesn\'t care what they mean. Commands are just names for some of them, so anyone can add more.')
 y-=14; h=36
-for i,(t,b_,f,k) in enumerate([('Names','"on", "pump on", "temperature"',C('#ffffff'),INK),('Bytes','4, 128, 32',GR,INK),('Signal','64 pips for each byte, with the security baked in',GOL,GO)]):
+for i,(t,b_,f,k) in enumerate([('Names','"on", "pump on", "temperature"',C('#ffffff'),INK),('Bytes','4, 128, 32',GR,INK),('Signal','64 tones for each byte, with the security baked in',GOL,GO)]):
     c.setFillColor(f); c.setStrokeColor(LINE); c.setLineWidth(.8); c.roundRect(M,y-h,CW,h,5,fill=1,stroke=1); txt(M+14,y-22.5,t,13,k,True); txt(M+100,y-22,b_,12,INK); y-=h+5
 y=para('The names live in the app and on the boards. Adding one never touches the radio or the security.',M,y-1,CW,12,MUT)
 y=para('<b>The first byte says what kind of message it is</b>',M,y-10,CW,14)-7
@@ -358,14 +358,14 @@ for i,(sp,col,lab) in enumerate(((6,MUT,'fast: short reach'),(13,BLU,'slower: fu
     yy=b+96-i*38; c.setFillColor(col); ln=(70,120,175)[i]
     for q in range(3): c.roundRect(x+30+q*(sp+4),yy,sp,8,2,fill=1,stroke=0)
     arr(x+30+3*(sp+4)+4,yy+4,x+38+ln+20,yy+4,col,1.4); txt(x+30,yy+13,lab,10.5,col)
-x,b=panel(1,'Reliability',f'Something noisy sits on a fifth of the frequencies. {sum(38<=q<=62 for q in A)} pips are wiped out, but {64-sum(38<=q<=62 for q in A)} of the 64 still get through. That\'s plenty, so the RX still gets it. LoRa handles interference well too, so this one is about matching it.')
+x,b=panel(1,'Reliability',f'Something noisy sits on a fifth of the frequencies. {sum(38<=q<=62 for q in A)} tones are wiped out, but {64-sum(38<=q<=62 for q in A)} of the 64 still get through. That\'s plenty, so the RX still gets it. LoRa handles interference well too, so this one is about matching it.')
 gx,gy,gw2,gh2=x+14,b+20,pw-28,100; wiped=[(38,62)]
 hit=[any(lo<=q<=hi for lo,hi in wiped) for q in A]
 grid(gx,gy,gw2,gh2,[None if z else q for z,q in zip(hit,A)],GO,3.4,axes=False)
 c.setFillColor(BADL); c.rect(gx,gy+38/128*gh2,gw2,25/128*gh2,fill=1,stroke=0); c.setFillColor(BAD)
 for i,(z,q) in enumerate(zip(hit,A)):
     if z: c.roundRect(gx+i*gw2/64+.5,gy+(q+.5)/128*gh2-1.7,gw2/64-1,3.4,1,fill=1,stroke=0)
-c.setFillColor(BADL); c.rect(gx,b+5,12,8,fill=1,stroke=0); txt(gx+17,b+5.5,'interference, and the pips it wipes out',10,BAD)
+c.setFillColor(BADL); c.rect(gx,b+5,12,8,fill=1,stroke=0); txt(gx+17,b+5.5,'interference, and the tones it wipes out',10,BAD)
 lost=sum(hit)
 x,b=panel(2,'Security','Someone records "turn on" and plays it back. The time slot has moved on, so the RX is listening for a different tune and nothing happens. Without the key they can\'t make a new one either.')
 board(x+34,b+88,'TX',GO,True); board(x+pw-40,b+88,'RX',GO,True); arr(x+60,b+88,x+pw-66,b+88,GO); txt(x+pw/2-8,b+95,'tune 1000',11,GO,True,'c')
@@ -377,7 +377,7 @@ board(x+34,b+70,'TX',GO,True); board(x+pw-40,b+70,'RX',GO,True); arr(x+60,b+82,x
 c.setFillColor(GOL); c.roundRect(x+14,b+8,pw-28,22,5,fill=1,stroke=0); txt(x+pw/2,b+15,'TX light goes green',11,GO,True,'c')
 
 y=page('Range, on paper','How much weaker a signal each one can still hear, compared with fast LoRa. Same power and same frequency for all of them.')
-bars=[('LoRa fast','SF7, 0.05 s',0,0,BLU),('LoRa medium','SF9, 0.16 s',5,5,BLU),('LoRa slowest','SF12, 1.2 s',12.5,12.5,BLU),('LoRat, 1 ms pips','0.06 s',7.5,10.5,GO),('LoRat, 4 ms pips','0.26 s',13.5,16.5,GO),('LoRat, 16 ms pips','1.0 s',19.5,22.5,GO)]
+bars=[('LoRa fast','SF7, 0.05 s',0,0,BLU),('LoRa medium','SF9, 0.16 s',5,5,BLU),('LoRa slowest','SF12, 1.2 s',12.5,12.5,BLU),('LoRat, 1 ms tones','0.06 s',7.5,10.5,GO),('LoRat, 4 ms tones','0.26 s',13.5,16.5,GO),('LoRat, 16 ms tones','1.0 s',19.5,22.5,GO)]
 x0=M+138; sc=(CW-138-30)/24; y-=16; top=y
 for i,(n,t,lo,hi,col) in enumerate(bars):
     yy=y-34-i*44-(12 if i>2 else 0); txt(M,yy+15,n,12.5,b=True); txt(M,yy+1,t+' on air',11,MUT)
@@ -387,10 +387,10 @@ for i,(n,t,lo,hi,col) in enumerate(bars):
     y_=yy
 y=y_-14; c.setStrokeColor(LINE); c.setLineWidth(.8); c.line(x0,top-6,x0,y); txt(x0,y-12,'Longer = hears a weaker signal. Every 6 dB is about double the distance.',10,MUT)
 y=para('<b>How to read it.</b> The solid green allows 3 dB for real-life losses. The pale part is the perfect-world figure.',M,y-24,CW,12.5)
-y=para('<b>The good news.</b> On paper, 4 ms pips could just edge past the slowest LoRa and take about a fifth of the time. Going slower again buys more reach, at about a second per command.',M,y-7,CW,12.5)
+y=para('<b>The good news.</b> On paper, 4 ms tones could just edge past the slowest LoRa and take about a fifth of the time. Going slower again buys more reach, at about a second per command.',M,y-7,CW,12.5)
 y=para('<b>Why it can.</b> Not magic: it says far less. The LoRa bars carry a 12 to 16 byte message. The LoRat bars are for a single symbol, picking one of about ten commands.',M,y-7,CW,12.5)
 y=para('<b>The catch.</b> This compares the signals, not the boards. A plain S3 is stuck at 2.4 GHz, which costs about 8 dB against 915, and its sending power this way is unknown. It could easily lose to a real LoRa board. The LR2021 at 915 MHz is the fair fight.',M,y-7,CW,12.5)
-y=para('Sums: 64 tones added up without phase, 99 in 100 heard, one false trigger per 100 years, searching 10 commands and 18 kHz of crystal error. LoRa limits are the usual -7.5, -12.5 and -20 dB at 125 kHz. A first simulation put 1 ms pips at 9 dB, inside the bar. Not a radio test.',M,y-8,CW,10,MUT)
+y=para('Sums: 64 tones added up without phase, 99 in 100 heard, one false trigger per 100 years, searching 10 commands and 18 kHz of crystal error. LoRa limits are the usual -7.5, -12.5 and -20 dB at 125 kHz. A first simulation put 1 ms tones at 9 dB, inside the bar. Not a radio test.',M,y-8,CW,10,MUT)
 print('range',y)
 
 y=page('Scoreboard, and what could sink it','LoRa is very good. This is where each one should come out ahead, if the tests agree.')
@@ -406,7 +406,7 @@ txt(M,y-14,'Shaded = should win that row.',10,MUT); y-=22
 y=para('<b>Targets to earn "better than LoRa"</b>',M,y-10,CW,15)-4
 for t in ['<b>False triggers:</b> fewer than one in 100 years.','<b>Heard first time:</b> 99 in 100 at the edge of range, then retries.','<b>Press to "done":</b> under a second. The protocol takes 0.43 seconds there and back on the S3, on paper.','<b>Side by side:</b> same boards, same power, same spot as LoRa.']: y=para('&bull;&nbsp; '+t,M+6,y-3,CW-6,12)
 y=para('<b>What could sink it</b>',M,y-13,CW,15)-4
-for t in ['<b>Flooding.</b> If someone blasts every frequency, or even a third of them, a simple RX is fooled. The fix: rank the 128 spots by loudness for each pip and see where the expected one comes. Without the key that\'s always pure luck. It held in simulation.','<b>Jamming.</b> Enough noise blocks any radio, this one included. It should fail safe, and say so.','<b>Lost clocks.</b> No time, no tune. Page 13 has a way to get back in step. It needs checking.']: y=para('&bull;&nbsp; '+t,M+6,y-3,CW-6,12)
+for t in ['<b>Flooding.</b> If someone blasts every frequency, or even a third of them, a simple RX is fooled. The fix: rank the 128 spots by loudness for each tone and see where the expected one comes. Without the key that\'s always pure luck. It held in simulation.','<b>Jamming.</b> Enough noise blocks any radio, this one included. It should fail safe, and say so.','<b>Lost clocks.</b> No time, no tune. Page 13 has a way to get back in step. It needs checking.']: y=para('&bull;&nbsp; '+t,M+6,y-3,CW-6,12)
 print('score',y,'lost',lost)
 
 # 9, 10: the spec
@@ -429,7 +429,7 @@ y=table(y,[('What it does','Beat LoRa at one job: short, secure commands that yo
 ('Speed','About 0.3 seconds from press to action, and 0.43 to the answer.','Starting'),
 ('Range','Beat ESP-NOW long range in the same spot. Measure that first, with a walk test outside.','Open')])
 y=head('The signal',y)
-y=table(y,[('Pips','64 make a symbol. 1 ms each in the sums. The S3\'s steps make it 2.2 ms, so 140 ms a symbol.','Starting'),
+y=table(y,[('Tones','64 make a symbol. 1 ms each in the sums. The S3\'s steps make it 2.2 ms, so 140 ms a symbol.','Starting'),
 ('Frequency spots','128. Spaced 1 kHz apart in the sums, about 458 Hz on the S3.','Starting'),
 ('Band','Everything stays inside 2400 to 2483.5 MHz. Which part of it is still to pick.','Agreed'),
 ('Pattern','HMAC-SHA256 of key, message and time slot, mod 128. One symbol carries one byte.','Starting'),
@@ -450,7 +450,7 @@ y=head('Known limits',y)
 for t in ["<b>One radio, one job.</b> While it does LoRat it can't do ESP-NOW, Wi-Fi or Bluetooth, so a board has to switch or be a spare.",'<b>It needs the time.</b> A board that has lost its clock can\'t work out the tune.',"<b>It could hurt a board.</b> One of the projects this builds on warns it may change the radio for good. Use spares."]:
     y=para('&bull;&nbsp; '+t,M+6,y-4,CW-6,12)
 y=head('Build order, and what counts as a pass',y)
-for i,(a,b) in enumerate([('Walk test ESP-NOW outside, and measure the S3\'s tone','A distance to beat, and a strong enough tone.'),('Simulate it','False triggers low enough to trust.'),('One tone from an S3','It stays in the band, checked with an SDR that reaches 2.4 GHz.'),('Fixed pattern, S3 to S3','The second board finds the pips by itself.'),('The real protocol','Right key works. Wrong key and old recordings never do.'),('Range test','3 times ESP-NOW outside, twice indoors. If not, the LR2021 is next.')]):
+for i,(a,b) in enumerate([('Walk test ESP-NOW outside, and measure the S3\'s tone','A distance to beat, and a strong enough tone.'),('Simulate it','False triggers low enough to trust.'),('One tone from an S3','It stays in the band, checked with an SDR that reaches 2.4 GHz.'),('Fixed pattern, S3 to S3','The second board finds the tones by itself.'),('The real protocol','Right key works. Wrong key and old recordings never do.'),('Range test','3 times ESP-NOW outside, twice indoors. If not, the LR2021 is next.')]):
     y=para(f'<b>{i+1}. {a}.</b> {b}',M,y-5,CW,12)
 y=head('Other radio chips looked at',y)
 for t in ['<b>SX1262</b> (in the Heltec boards), <b>SX1276, SX1278, nRF52840:</b> no raw access found.','<b>LR1121:</b> listens raw, and can play a changing tone, but how clean that tone is isn\'t settled.','<b>AT86RF215:</b> made for raw signals, but harder to build with.']:
@@ -465,11 +465,11 @@ y=head('What changes from the plain S3',y)
 y=table(y,[('Band','Inside 915 to 928 MHz, the Australian part. The board must be the 915 version.','Starting'),
 ('Crystal error','About 18 kHz between two boards, down from 48, so less to search for.','Starting'),
 ('Listening','250,000 samples a second, non-stop. Already shown on this chip.','Starting'),
-('Pattern width','Raw sending has only been shown to follow about 20 kHz, and LoRat is 128 kHz wide. Either retune for each pip, or squeeze the pattern.','Open'),
+('Pattern width','Raw sending has only been shown to follow about 20 kHz, and LoRat is 128 kHz wide. Either retune for each tone, or squeeze the pattern.','Open'),
 ('Chip version','Only internal version 1.24 has been tested. Check it on the first board before buying more.','Open'),
 ('Transmit power','Raw sending power not confirmed. Measure it.','Open')])
 y=head('What to find out, in order',y)
-for i,(p,q) in enumerate([('Buy one kit first','Check its chip version is 1.24 and raw listening works.'),('Send one tone','It stays inside 915 to 928 MHz, and we know its power.'),('Hop the tone','It can jump across all 128 spots, 1 ms each. If not, find a narrower pattern that works.'),('Buy a second and pair them','The other board finds the pips by itself.'),('Range test beside the plain S3','Same spot, same day. The better one becomes the LoRat board.')]):
+for i,(p,q) in enumerate([('Buy one kit first','Check its chip version is 1.24 and raw listening works.'),('Send one tone','It stays inside 915 to 928 MHz, and we know its power.'),('Hop the tone','It can jump across all 128 spots, 1 ms each. If not, find a narrower pattern that works.'),('Buy a second and pair them','The other board finds the tones by itself.'),('Range test beside the plain S3','Same spot, same day. The better one becomes the LoRat board.')]):
     y=para(f'<b>{i+1}. {p}.</b> {q}',M,y-5,CW,12)
 print('p7',y)
 print([match(p) for _,_,p,_ in items],y)

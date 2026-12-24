@@ -159,7 +159,7 @@ class StatsPage extends LivePage {
         StringBuilder b = new StringBuilder();
         JSONObject g = a.store.groupOf(a.info.optString("node"));
         JSONArray ps = s.optJSONArray("partners");
-        if (ps == null || ps.length() == 0) b.append("No partner boards heard yet.\n");
+        if (ps == null || ps.length() == 0) b.append("No peers heard yet.\n");
         for (int i = 0; ps != null && i < ps.length(); i++) {
             JSONObject p = ps.optJSONObject(i);
             String node = p.optString("node");

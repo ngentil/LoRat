@@ -10,10 +10,10 @@ As of 24 December 2026. These come out of [the challenges thus far](CHALLENGES.m
 
 - [ ] **Slow mode keeps up on a board.** Pass: `stats` shows core 0 under 100% and no samples lost over 10 minutes of listening. So far: 6 minutes at 92%, with 0.01% lost, on firmware 0.1.25. Lighter firmware since then: expect about 48%.
 - [ ] **Find the strongest tone setting,** then run step 2a with it as well as the maker's own setting.
-- [ ] **Two boards find each other.** The receiver now searches the whole 48 kHz the crystals can be out by. On simulated boards it usually takes a minute or two, or about 4 minutes in slow mode. Pass: both boards show how far off the other is, and a ping gets an answer.
-- [ ] **The pilot carrier.** The same, but with a plain tone sent first, started from the app on both boards. On simulated boards it usually takes about 13 seconds, or 36 in slow mode. Pass: it finds the partner faster than the normal search did, and a ping gets an answer.
+- [ ] **Two boards lock on to each other.** The receiver now searches the whole 48 kHz the crystals can be out by. On simulated boards it usually takes a minute or two, or about 4 minutes in slow mode. Pass: both boards show the other's CFO, and a ping gets an answer.
+- [ ] **The pilot carrier.** The same, but with a plain tone sent first, started from the app on both boards. On simulated boards it usually takes about 13 seconds, or 36 in slow mode. Pass: it locks faster than the scan did, and a ping gets an answer.
 - [ ] **Steps 3 and 4 in slow mode.** Pass: as written below.
-- [ ] **Normal speed keeps up.** The timing model in `firmware/pc/test_feed.c` now loses nothing. Pass: a board loses nothing either, over 10 minutes, and reads messages at normal speed.
+- [ ] **Normal mode keeps up.** The timing model in `firmware/pc/test_feed.c` now loses nothing. Pass: a board loses nothing either, over 10 minutes, and reads messages in normal mode.
 
 Then steps 5 and 6.
 
@@ -25,7 +25,7 @@ LoRat has its own firmware and its own app: see [`firmware`](../firmware/README.
 - [x] **2. Simulate it.** Pass: false triggers rare enough to trust. First pass done. Still to add: echoes, and two TX boards at once.
 - [ ] **2a. How strong is the tone?** [Test 1](experiments/01-tone-power.md), before building anything else. Pass: no more than 20 dB weaker than the same board's Wi-Fi.
 - [ ] **3. One tone from an S3.** Pass: it stays inside 2400 to 2483.5 MHz, and its power is known. Needs a receiver that reaches 2.4 GHz.
-- [ ] **4. Fixed pattern, S3 to S3.** Pass: the second board finds the pips by itself, with no PC. [By our estimate](S3-SPEED.md) an S3 can keep up.
+- [ ] **4. Fixed pattern, S3 to S3.** Pass: the second board finds the tones by itself, with no PC. [By our estimate](S3-SPEED.md) an S3 can keep up.
 - [ ] **5. The real HMAC pattern.** Pass: the RX acts on the right key; wrong keys, old recordings and flooding never work.
 - [ ] **6. Range test.** Pass: 3 times as far as ESP-NOW outside and twice as far indoors, same spot and day, with 99 in 100 commands landing within five tries for both. Set 23 December 2026, before any test.
 
@@ -34,7 +34,7 @@ LoRat has its own firmware and its own app: see [`firmware`](../firmware/README.
 - [ ] **A. One board.** Pass: chip version 1.24, and raw listening works.
 - [ ] **B. One tone.** Pass: stays inside the band, power known.
 - [ ] **C. Hop it.** Pass: 128 spots, 1 ms each. Raw sending has only been shown to follow about 20 kHz, and the pattern is 128 kHz wide. If it can't, find a narrower pattern.
-- [ ] **D. Two boards.** Pass: the other one finds the pips by itself.
+- [ ] **D. Two boards.** Pass: the other one finds the tones by itself.
 - [ ] **E. Range test beside the plain S3.** The better one becomes the LoRat board.
 
 ## Not worked out yet
@@ -45,7 +45,7 @@ The [draft protocol](PROTOCOL.md) proposes answers to most of these. They stay h
 - **Each slot used once per command.** Without this, a recording works until its slot runs out.
 - **The answer.** The RX's "done" is a pattern of its own, and needs its own key or command name.
 - **Lost clocks.** A safe way to get back in step after a power cut.
-- **Finding the crystal error quickly.** The first meeting now searches all of it, on simulated boards. After that, listening within 3.5 kHz [fits on a plain S3, on paper](S3-SPEED.md). Heat may move the crystals further than that.
+- **Finding the CFO quickly.** Signal acquisition now covers all of it, on simulated boards. After that, listening within 3.5 kHz [fits on a plain S3, on paper](S3-SPEED.md). Heat may move the crystals further than that.
 
 ## Rules
 

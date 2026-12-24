@@ -37,10 +37,12 @@ TCP makes sure messages arrive, in order, once, and that the sender knows. It do
 
 ## Words we use
 
+The rest are in the [glossary](GLOSSARY.md).
+
 | Word | Means |
 |---|---|
-| **Pip** | One short tone on one frequency |
-| **Symbol** | 64 pips in a row, 140 ms on the ESP32-S3. One symbol carries one byte |
+| **Tone** | One short burst on one frequency |
+| **Symbol** | 64 tones in a row, 140 ms on the ESP32-S3. One symbol carries one byte |
 | **Byte** | A number from 0 to 255 |
 | **Message** | A listen-up, then 1 to 64 bytes |
 | **Command** | A byte with a name, such as "on" |
@@ -62,7 +64,7 @@ There are only three kinds of symbol. `tx` and `rx` stand for the two boards' na
 - Each byte's pattern depends on every byte before it. Nobody can swap, drop or add one, and the last symbol proves the whole message.
 - The direction is baked in, so one side's symbols can't be bounced back at it.
 - After a power cut the key changes: see [lost clocks](#lost-clocks).
-- **Each pair's key is its own.** It's made from a key the boards already share: HMAC-SHA256 over `lorat-v1/` and both board names. The shared key itself never makes a pattern.
+- **Each pair's key is its own.** It's made from the link key, which both boards got at pairing: HMAC-SHA256 over `lorat-v1/` and both board names. The link key itself never makes a pattern.
 - Board names can't contain `/` or `|`.
 
 ## What the first byte means
@@ -109,7 +111,7 @@ Someone without the key can't read any of it. They can still see that something 
 | Tool | What comes back after "done" | Time |
 |---|---|---|
 | **Ping** | Nothing. "Done" means "I'm here". The TX shows how many tries it took | 0.43 s |
-| **Signal** | 2 bytes, how strong the RX heard you: strength in dBm, and dB above the noise | 0.71 s |
+| **Signal** | 2 bytes, how strong the RX heard you: RSSI in dBm, and SNR in dB | 0.71 s |
 | **Status** | 1 byte: battery (mains, good, low, nearly flat), health (fine, warning, fault), main output on or off, and whether it has restarted since last asked | 0.57 s |
 | **Time** | 2 bytes: the other board's clock, to about a thousandth of a second | 0.71 s |
 | **Dummy** | Nothing, and the board does nothing. Off to start with, see [below](#dummy-messages) | 0.43 s |
@@ -125,7 +127,7 @@ Someone without the key can't read any of it. They can still see that something 
 - The answer has to land at the exact moment it's expected. If someone holds a message back and plays it late, the answer is late too, and it's ignored.
 
 **Roll call**
-- The app shows the name you gave each board, with its signal strength. The board's ID isn't sent as data: it's baked into the answer, so it can't be faked.
+- The app shows the name you gave each board, with its RSSI. The board's ID isn't sent as data: it's baked into the answer, so it can't be faked.
 - It finds boards you've already paired, and says which ones are missing. It can't find strangers, and strangers can't use it to find you.
 - Ten boards take about 4 seconds if they all answer first time. Missing ones take longer, because each gets its five tries.
 - A board that's asleep doesn't answer.
@@ -208,14 +210,14 @@ A board that loses power forgets the time and which numbers have been used. Unti
 - **If both have lost the time,** the TX's time wins: from the phone if it has been connected, or counting from 1.
 - **A TX that was asleep** misses the "lost" message. So when a TX gets no answer after its five tries, it sends one of its own.
 
-### First meeting
+### Signal acquisition
 
-Two boards' crystals can put them up to 48 kHz apart, and a receiver only looks about 3.4 kHz either side of where it's tuned. So until a board knows where its partner is:
+Two boards' crystals can put them up to 48 kHz apart, and a receiver only looks about 3.4 kHz either side of where it's tuned. So until a board knows where its peer is:
 
 1. It tunes its receiver to one place after another, 6.4 kHz apart, and listens for "lost" in each.
 2. In between, it sends its own "lost". It always sends on the channel itself.
-3. When it hears its partner, it remembers how far off that was and stays there. It answers, but the partner can only read the answer once it has found this board too.
-4. So it goes on sending "lost" until the partner shows it can hear, by answering or by sending in the new session.
+3. When it hears its peer, it remembers how far off that was and stays there. It answers, but the peer can only read the answer once it has found this board too.
+4. So it goes on sending "lost" until the peer shows it can hear, by answering or by sending in the new session.
 
 **The pilot carrier** is a faster way, being tried. It's only used when it's started on both boards. A plain tone on spot 64 goes in front of each "lost": two symbols long, or three in slow mode. A receiver can see a steady tone anywhere in the 48 kHz at once, so it tunes there and reads the "lost" behind it. The tone has no key in it, so it's only a hint about where to listen. A fake one wastes a second or two and can't make a board believe anything. It does show anyone listening that a LoRat board is there, which is one reason it isn't always on.
 
@@ -227,7 +229,7 @@ About 1.3 seconds in all, once both are listening. **This is the part most in ne
 
 1. **Slot length.** 10 seconds proposed. Shorter limits recordings, longer forgives clocks. Two ordinary crystals can drift 10 seconds apart in about three days, so boards use the built-in time command at least once a day.
 2. **Can an S3 keep up?** Yes by [our estimate](S3-SPEED.md), at about 66% at the busiest. Not measured on a board.
-3. **First meeting.** Finding a new board's crystal error means a much wider search. It's done once and remembered: see [below](#first-meeting). Simulated, not measured on a board.
+3. **Signal acquisition.** Finding a new peer's CFO means a much wider search. It's done once and remembered: see [below](#signal-acquisition). Simulated, not measured on a board.
 4. **How fast the radio turns round** from sending to listening.
 5. **Two TXs at once.** Not simulated.
 6. **Outside review** of the security, before it controls anything real.

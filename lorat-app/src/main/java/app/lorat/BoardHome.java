@@ -189,7 +189,7 @@ class BoardHome extends LivePage {
                 case Screens.GATEWAY: a.row(l, r, "Network cable, status page, log and alarms", v -> new GatewayPage(a).show()); break;
                 case Screens.READINGS: a.row(l, r, ReadingsPage.line(a), v -> new ReadingsPage(a).show()); break;
                 case Screens.OUTPUTS: a.row(l, r, "See them switch as it happens, and tap one to test it", v -> a.testPage()); break;
-                case Screens.STATS: a.row(l, r, "What's on now, partners, uptime, restarts, dropouts", v -> new StatsPage(a).show()); break;
+                case Screens.STATS: a.row(l, r, "What's on now, peers, uptime, restarts, dropouts", v -> new StatsPage(a).show()); break;
                 case Screens.RADIO: a.row(l, r, "Bluetooth, channel, long range" + (useLora(cfg) ? ", LoRa" : "") + " and signal, for every board", v -> new RadioPage(a, null).show()); break;
                 case Screens.GROUPS: a.groupsSection(); break;
                 case Screens.LORAT: a.row(l, r, LoRat.line(info), v -> new LoRat(a).show()); break;
@@ -318,7 +318,7 @@ class BoardHome extends LivePage {
             return;
         }
         final boolean want = GroupSet.lr(g), has = lr.optBoolean("set");
-        if (want && lr.has("blocked")) warn("Long range is on for this group, but this board stays at normal speed: " + GroupSet.lrBlockedWords(lr.optString("blocked")) + ".");
+        if (want && lr.has("blocked")) warn("Long range is on for this group, but this board stays in normal mode: " + GroupSet.lrBlockedWords(lr.optString("blocked")) + ".");
         if (!GroupSet.lrSet(g) || has == want) {
             if (!stored.has("lr_applied") || stored.optBoolean("lr_applied") != has) {
                 try { stored.put("lr_applied", has); a.store.putBoard(gid, stored); } catch (Exception ignored) {}
@@ -545,10 +545,10 @@ class BoardHome extends LivePage {
                     + (a.info.optLong("psram") > 0 ? MainActivity.mb(a.info.optLong("psram")) + " PSRAM" : "no PSRAM"));
         }
         a.pair(c, "Firmware", fw);
-        a.pair(c, "Missing partner alert", a.info.has("missing_min") ? GroupSet.missingWords(a.info.optInt("missing_min")) : "Update the firmware");
+        a.pair(c, "Missing peer alert", a.info.has("missing_min") ? GroupSet.missingWords(a.info.optInt("missing_min")) : "Update the firmware");
         JSONObject lr = a.info.optJSONObject("lr");
         a.pair(c, "Long range mode", lr == null ? "Update the firmware" : lr.optBoolean("on") ? "On (250 kbit)"
-                : lr.optBoolean("set") && lr.has("blocked") ? "Set, but at normal speed: " + GroupSet.lrBlockedWords(lr.optString("blocked")) : "Off (normal speed)");
+                : lr.optBoolean("set") && lr.has("blocked") ? "Set, but in normal mode: " + GroupSet.lrBlockedWords(lr.optString("blocked")) : "Off (normal mode)");
         JSONObject boot0 = a.info.optJSONObject("boot0");
         a.pair(c, "Start-up check", StartCheck.words(boot0));
         if (boot0 != null) {

@@ -438,7 +438,7 @@ class LongTest extends LivePage {
             case 3: String n = w.inputs.get(e.a); return (n == null ? "Input " + e.a : n) + (e.b != 0 ? " switched on" : " switched off");
             case 4: return "Outputs: " + w.outs(e.board, e.val);
             case 5: return "Restarted: " + restartWhy(e.a);
-            case 6: return e.a != 0 ? "Fault: lost contact with a partner" : "Fault cleared: partners are back";
+            case 6: return e.a != 0 ? "Fault: lost contact with a peer" : "Fault cleared: peers are back";
             case 7: return e.val == 1 ? "Missed 1 test message" : "Missed " + e.val + " test messages in a row";
             case 8: return "Range: " + LinkTest.metres(e.val);
             case 9: return "A real switch press got no answer";

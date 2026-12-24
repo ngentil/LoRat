@@ -246,7 +246,7 @@ static const char *configFrom(const jdoc_t *d, int o, Cfg &c, bool wipeLists) {
         if (c.nPeers >= PROTO_PEERS) return "a TX can have up to 4 RXs, and an RX listens to one TX";
         char s[16] = "";
         json_str(d, json_at(d, t, i), s, sizeof s);
-        if (!idOf(s)) return "partners must be 8 hex characters";
+        if (!idOf(s)) return "peers must be 8 hex characters";
         memcpy(c.peers[c.nPeers], s, 9);
         c.hasXtal[c.nPeers] = false;
         c.nPeers++;
@@ -275,7 +275,7 @@ static const char *configFrom(const jdoc_t *d, int o, Cfg &c, bool wipeLists) {
     return "LoRat stays inside 2402 to 2449 MHz, and 1 MHz away from 2440 MHz";
   if (c.dbm < 0 || c.dbm > 20) return "power is 0 to 20 dBm by the maker's scale";
   if (c.boost < 0 || c.boost > 14) return "boost is 0 to 14";
-  if (c.gain && (c.gain < 35 || c.gain > 76)) return "listening gain is 35 to 76";
+  if (c.gain && (c.gain < 35 || c.gain > 76)) return "RX gain is 35 to 76";
   if (c.dummyS && (c.dummyS < 5 || c.dummyS > 86400)) return "dummy messages: every 5 seconds to every 24 hours";
   return nullptr;
 }
@@ -495,11 +495,11 @@ static int peerArg(const jdoc_t *d) {
   return peerOfNode(idOf(s));
 }
 static const char *startTool(const char *what, int peer, const uint8_t *m, int len) {
-  if (!linkUp) return "This board isn't set up with a partner yet";
+  if (!linkUp) return "This board isn't set up with a peer yet";
   if (!radioUp && *hw_start_note()) return hw_start_note();
   if (!radioUp) return hw_psram_ok() ? "The radio didn't start" : "This board has no PSRAM: LoRat needs an ESP32-S3 N16R8";
   if (tooHot) return "The chip is too hot to send. Let it cool down";
-  if (peer < 0) return "That board isn't one of this board's partners";
+  if (peer < 0) return "That board isn't one of this board's peers";
   if (P.busy) return "A message is still going out. Try again in a moment";
   if (len > P.maxlen) return "Too long for slow mode: up to 23 letters";
   if (!proto_send(&P, peer, m, len, hw_ms())) return "A message is still going out. Try again in a moment";
@@ -579,7 +579,7 @@ static const char *notOverLoRat(const char *cmd) {
     {"swap_info", "Replacing a dead board isn't done over LoRat yet: set the new board up from the app"},
     {"swap_check", "Replacing a dead board isn't done over LoRat yet: set the new board up from the app"},
     {"swap_in", "Replacing a dead board isn't done over LoRat yet: set the new board up from the app"},
-    {"survey", "A LoRat board only hears its own partners"},
+    {"survey", "A LoRat board only hears its own peers"},
     {"reboot_node", "Restart the other board from its own cable"},
     {"blinkstat", "A LoRat board only blinks itself"},
     {"board", "A LoRat board is always an ESP32-S3 N16R8"},
@@ -718,7 +718,7 @@ static void handleLine(const char *line, int n) {
     if (db >= 0 && json_int(&d, db, 0) > cfg.dbm + 2 && json_int(&d, db, 0) > triedDbm) return replyError("Go up one step (2 dB) at a time");
     int bo = json_get(&d, t, "boost");
     if (bo >= 0 && json_int(&d, bo, 0) > cfg.boost + 1 && json_int(&d, bo, 0) > triedBoost) return replyError("Go up one boost step at a time");
-    if (json_get(&d, t, "peers") >= 0) return replyError("Partners are set with the group's setup");
+    if (json_get(&d, t, "peers") >= 0) return replyError("Peers are set with the group's setup");
     uint32_t oldKhz = cfg.khz; int oldGain = cfg.gain; bool oldSlow = cfg.slow;
     const char *err = configFrom(&d, 0, cfg, false);
     if (err) { loadSaved(); return replyError(err); }
@@ -848,7 +848,7 @@ static void handleLine(const char *line, int n) {
     }
     if (!strcmp(what, "rollcall")) {
       // asks each partner in turn: ping, then the next once it's done (see lorat_loop)
-      if (!P.npeer) return replyError("This board isn't set up with a partner yet");
+      if (!P.npeer) return replyError("This board isn't set up with a peer yet");
       m[0] = B_PING;
       const char *err = startTool("rollcall", 0, m, 1);
       if (err) return replyError(err);
@@ -858,7 +858,7 @@ static void handleLine(const char *line, int n) {
       RunStat &r = what[0] == 'r' ? range : lt;
       if (json_bool(&d, json_get(&d, 0, "stop"), 0)) { r.on = false; startOk(&w); runJson(&w, r); jw_end_obj(&w); return send(&w); }
       if (json_bool(&d, json_get(&d, 0, "start"), 0)) {
-        if (!linkUp || peer < 0) return replyError("This board isn't set up with a partner yet");
+        if (!linkUp || peer < 0) return replyError("This board isn't set up with a peer yet");
         memset(&r, 0, sizeof r);
         r.on = true; r.peer = peer;
         r.every = (uint32_t)json_int(&d, json_get(&d, 0, "every_ms"), what[0] == 'r' ? 1500 : 30000);
@@ -873,7 +873,7 @@ static void handleLine(const char *line, int n) {
     if (!strcmp(what, "pilot") || !strcmp(what, "quick")) {     // the pilot carrier: forget where the partners are, and find them again with tones
       if (json_int(&d, json_get(&d, 0, "stop"), 0)) air_pilot(&A, now, 0);
       else {
-        if (!linkUp) return replyError("This board isn't set up with a partner yet");
+        if (!linkUp) return replyError("This board isn't set up with a peer yet");
         if (!radioUp) return replyError("The radio didn't start");
         if (tooHot) return replyError("The chip is too hot to send. Let it cool down");
         if (tool.waiting) return replyError("A message is still going out. Try again in a moment");

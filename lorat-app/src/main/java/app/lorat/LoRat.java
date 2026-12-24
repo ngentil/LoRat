@@ -36,7 +36,7 @@ final class LoRat extends LivePage {
     static String otherFirmware(String fw) { return LoRatText.otherFirmware(fw); }
 
     /** The Board menu row's line. */
-    static String line(JSONObject info) { return "Partners, signal, ping, messages and power"; }
+    static String line(JSONObject info) { return "Peers, signal, ping, messages and power"; }
 
     private static final int MAIN = 0, LINK = 1, RANGE = 2, LONG = 3, LOUD = 5, WIPE = 6, SWITCH = 7, PILOT = 8;
     private int mode = MAIN;
@@ -177,22 +177,22 @@ final class LoRat extends LivePage {
         });
         about(tools, LoRatText.MESSAGE);
 
-        a.sub("Finding the partner");
+        a.sub("Signal acquisition");
         LinearLayout find = a.list();
-        a.row(find, "Pilot carrier", "A faster way for two boards to find each other, live. The normal search runs by itself: this is an extra to try", v -> { mode = PILOT; show(); });
+        a.row(find, "Pilot carrier", "A faster way for two boards to lock on to each other, shown live. The usual scan runs by itself: this is an extra to try", v -> { mode = PILOT; show(); });
 
         a.sub("Settings");
         LinearLayout set = a.list();
-        a.row(set, "Power", "How hard this board sends, in dBm. More reaches further, and runs hotter. Starts low and goes up 2 dB at a time", v -> powerPage());
-        a.row(set, "Speed", "Slow holds every tone four times as long, so weaker signals get through, but messages take longer. Both boards must match", v -> speedPage());
-        a.row(set, "Listening gain", "How much this board turns up what it hears. 40 for boards in the same room, 60 or more further apart. Too high up close and it's swamped", v -> gainPage());
+        a.row(set, "TX power", "How hard this board sends, in dBm. More reaches further, and runs hotter. Starts low and goes up 2 dB at a time", v -> powerPage());
+        a.row(set, "Mode", "Normal or slow. Slow holds every tone four times as long, so weaker signals get through, but messages take longer. Both boards must match", v -> speedPage());
+        a.row(set, "RX gain", "How much this board turns up what it hears. 40 for boards in the same room, 60 or more further apart. Too high up close and it's swamped", v -> gainPage());
         a.row(set, "Channel", "The frequency both boards use, 2402 to 2449 MHz. They must match. Try another if Wi-Fi is busy on this one", v -> channelPage());
         a.row(set, "Dummy messages", "Sends now and then when there's nothing to say, so quiet times don't stand out", v -> dummyPage());
         a.row(set, "Let LoRat switch outputs", "Whether a message is allowed to turn this RX's outputs on. Off until you turn it on here", v -> {
             if (link != null && link.optBoolean("switch")) a.confirm("Stop LoRat switching outputs?", "Its outputs go off and stay off.", () -> setLoRat("switch", false, null));
             else { mode = SWITCH; show(); }
         });
-        a.row(set, "Loudness test", "Measures how strong the tone is, with one board sending and one listening. Bench test 1, step by step", v -> loudness());
+        a.row(set, "Signal report", "RSSI and SNR of a steady tone, with one board as TX and one as RX. Bench test 1, step by step", v -> loudness());
         a.row(set, "Share the board's numbers", "Saves everything the board has counted, and how busy the chip is, to send to someone. No keys are in it", v -> shareStats());
         words("What the words mean", LoRatText.LINK_WORDS);
         a.back(a::boardPage);
@@ -207,7 +207,7 @@ final class LoRat extends LivePage {
                     + (l.optBoolean("too_hot") ? ", too hot to send" : "") + ".\nSwitch outputs: " + (l.optBoolean("switch") ? "on" : "off")
                     + (l.optInt("would_have_switched") > 0 ? " (it would have switched " + l.optInt("would_have_switched") + " times)" : "")
                     + ". Dummy messages: " + (l.optInt("dummy_s") > 0 ? "every " + l.optInt("dummy_s") + " s or so" : "off") + ".";
-            if (!l.optBoolean("set_up")) s += "\nNot set up with a partner yet. Set up a group from the home page.";
+            if (!l.optBoolean("set_up")) s += "\nNot set up with a peer yet. Set up a group from the home page.";
             top.setText(s);
             StringBuilder b = new StringBuilder();
             org.json.JSONArray ps = l.optJSONArray("partners");
@@ -249,7 +249,7 @@ final class LoRat extends LivePage {
         freqs.setTypeface(Cine.MONO);
         a.button(in, "Start", v -> pilot(false));
         a.button(in, "Stop", v -> pilot(true));
-        about(in, "Start it on both boards. Each one forgets where its partner was, so it's a fair test. It stops by itself after 10 minutes. The time that counts is on the board you started last.");
+        about(in, "Start it on both boards. Each one forgets where its peer was, so it's a fair test. It stops by itself after 10 minutes. The time that counts is on the board you started last.");
         words("What you're looking at", LoRatText.PILOT_WORDS);
         a.back(this::main);
         work(() -> { while (running) { readLink(); JSONObject q = link == null ? null : link.optJSONObject("pilot"); sleep(q != null && q.optBoolean("on") ? 800 : 2000); } });
@@ -259,7 +259,7 @@ final class LoRat extends LivePage {
             if (l == null || q == last[0] && q != null) return;
             last[0] = q;
             art.set(LoRatText.pilotState(q));
-            doing.setText(q == null ? "Not ready: " + (l.optBoolean("radio") ? "this board isn't set up with a partner yet" : "the radio isn't on") : LoRatText.pilot(q));
+            doing.setText(q == null ? "Not ready: " + (l.optBoolean("radio") ? "this board isn't set up with a peer yet" : "the radio isn't on") : LoRatText.pilot(q));
             freqs.setText(LoRatText.pilotFreqs(q));
         });
     }
@@ -306,7 +306,7 @@ final class LoRat extends LivePage {
                 said = b.toString();
             }
             pick = keep;
-            if (ps.length == 0) said = "Roll call: no partners yet";
+            if (ps.length == 0) said = "Roll call: no peers yet";
             toolBusy = false;
         });
     }
@@ -328,7 +328,7 @@ final class LoRat extends LivePage {
         int now = link == null ? 0 : link.optInt("dbm");
         String[] items = new String[LoRatText.MAX_DBM / LoRatText.STEP_DBM + 1];
         for (int i = 0; i < items.length; i++) items[i] = (i * LoRatText.STEP_DBM) + " dBm" + (i * LoRatText.STEP_DBM == now ? " (now)" : "");
-        new android.app.AlertDialog.Builder(a).setTitle("Power (now " + now + " dBm)").setItems(items, (d, w) -> {
+        new android.app.AlertDialog.Builder(a).setTitle("TX power (now " + now + " dBm)").setItems(items, (d, w) -> {
             int to = w * LoRatText.STEP_DBM;
             if (to <= now) setLoRat("dbm", to, null);
             else if (to > now + LoRatText.STEP_DBM) a.toastPage("Go up one step at a time: " + (now + LoRatText.STEP_DBM) + " dBm next");
@@ -338,10 +338,10 @@ final class LoRat extends LivePage {
 
     private void speedPage() {
         boolean slow = link != null && link.optBoolean("slow");
-        String[] items = {"Normal" + (slow ? "" : " (now)"), "Slow: more range" + (slow ? " (now)" : "")};
-        new android.app.AlertDialog.Builder(a).setTitle("Speed").setItems(items, (d, w) -> {
+        String[] items = {"Normal mode" + (slow ? "" : " (now)"), "Slow mode: more range" + (slow ? " (now)" : "")};
+        new android.app.AlertDialog.Builder(a).setTitle("Mode").setItems(items, (d, w) -> {
             if (w == 0) setLoRat("slow", false, null);
-            else a.confirm("Use slow mode?", "Every tone lasts four times as long, so a weaker signal gets through. A command and its answer take about 2 seconds, and messages can be up to 23 letters.\n\nSet the other board to slow too, or they won't hear each other. Let them find each other at normal speed first: that takes about a minute or two. In slow mode it's more like 4 to 10 minutes.", () -> setLoRat("slow", true, null));
+            else a.confirm("Use slow mode?", "Every tone lasts four times as long, so a weaker signal gets through. A command and its answer take about 2 seconds, and messages can be up to 23 letters.\n\nSet the other board to slow too, or they won't hear each other. Let them lock on to each other in normal mode first: that takes about a minute or two. In slow mode it's more like 4 to 10 minutes.", () -> setLoRat("slow", true, null));
         }).show();
     }
 
@@ -350,7 +350,7 @@ final class LoRat extends LivePage {
         int[] g = {40, 50, 60, 70, 76};
         String[] items = {"40: boards in the same room", "50", "60: normal", "70", "76: the most, for long range"};
         for (int i = 0; i < g.length; i++) if (g[i] == now) items[i] += " (now)";
-        new android.app.AlertDialog.Builder(a).setTitle("Listening gain (now " + now + ")").setItems(items, (d, w) -> setLoRat("gain", g[w], null)).show();
+        new android.app.AlertDialog.Builder(a).setTitle("RX gain (now " + now + ")").setItems(items, (d, w) -> setLoRat("gain", g[w], null)).show();
     }
 
     private void channelPage() {
@@ -390,7 +390,7 @@ final class LoRat extends LivePage {
     private void buildLinkTest() {
         a.title("Link test");
         LinearLayout c = a.card();
-        a.text(c, "Sends 20 pings to " + (node().isEmpty() ? "the partner" : name(node())) + ", one after another. Each ping gets up to five tries.", 14, false);
+        a.text(c, "Sends 20 pings to " + (node().isEmpty() ? "the peer" : name(node())) + ", one after another. Each ping gets up to five tries.", 14, false);
         TextView out = a.text(c, "", 15, true);
         a.mainButton(c, "Start", v -> work(() -> {
             if (link == null) readLink();
@@ -515,19 +515,19 @@ final class LoRat extends LivePage {
     private final List<String> loud = new ArrayList<>();
 
     private void buildLoudness() {
-        a.title("Loudness test");
+        a.title("Signal report");
         LinearLayout c = a.card();
-        a.text(c, "Bench test 1, step by step: how loud LoRat's tone is. The full method is in docs/experiments/01-tone-power.md. "
+        a.text(c, "Bench test 1, step by step: how strong LoRat's tone is. The full method is in docs/experiments/01-tone-power.md. "
                 + "Results stay on this phone until you share them. They aren't written into the test page: that's for you to do.", 14, false);
-        a.text(c, "1. Put two boards 2 m apart and don't move them. Set Listening gain to 40 on the one that listens, and leave it there.\n"
-                + "2. Plug in the board that listens. Tap Read the noise with nothing sending.\n"
-                + "3. Plug in the board that sends. Tap Find the strongest setting, then Use it. Then send a 2-second tone.\n"
-                + "4. Tap Read loudness once on the listener: it listens for a tone for a minute and sends nothing meanwhile. Send one tone from the other board, then tap Read loudness again. The listener needs its own power, or a second phone on it.\nIt shows how far the tone is above the noise, and how far off frequency it is. It picks out a steady tone, so Wi-Fi shouldn't fool it\n"
+        a.text(c, "1. Put two boards 2 m apart and don't move them. Set RX gain to 40 on the RX, the one that listens, and leave it there.\n"
+                + "2. Plug in the RX. Tap Read the noise with nothing sending.\n"
+                + "3. Plug in the TX. Tap Find the strongest setting, then Use it. Then send a 2-second tone.\n"
+                + "4. Tap Take a reading once on the RX: it listens for a tone for a minute and sends nothing meanwhile. Send one tone from the TX, then tap Take a reading again. The RX needs its own power, or a second phone on it.\nIt shows the tone's SNR and CFO. It picks out a steady tone, so Wi-Fi shouldn't fool it\n"
                 + "5. Wi-Fi packets: LoRat can't send them. Use Espressif's cert_test for that step, as the test page says.\n"
                 + "6. Do it ten times, swapping which goes first. Then swap the boards' jobs.", 14, false);
         TextView out = mono(c);
         a.button(c, "Read the noise", v -> loudStep("noise", () -> ask(cmdQuiet("measure"), 3000)));
-        a.button(c, "Read loudness", v -> loudStep("loudness", () -> ask(cmdQuiet("measure"), 3000)));
+        a.button(c, "Take a reading", v -> loudStep("loudness", () -> ask(cmdQuiet("measure"), 3000)));
         a.button(c, "Send a 2-second tone", v -> loudStep("tone", () -> { readLink(); return tone(); }));
         LinearLayout b = a.card();
         a.text(b, "Find the strongest setting. The board sends 25 short tones, each a step stronger than the last, and reads its own power sensor for each one. It takes a few seconds.\n\n"
@@ -545,8 +545,8 @@ final class LoRat extends LivePage {
         a.button(b, "Back to low power, boost off", v -> usePower(0, 0));
         a.button(c, "Share the readings", v -> {
             Map<String, byte[]> f = new LinkedHashMap<>();
-            f.put("lorat-loudness.csv", ("time_ms,step,answer\n" + String.join("\n", loud) + "\n").getBytes(StandardCharsets.UTF_8));
-            a.shareFiles(f, "LoRat loudness test", "Readings from LoRat's loudness test.");
+            f.put("lorat-signal-report.csv", ("time_ms,step,answer\n" + String.join("\n", loud) + "\n").getBytes(StandardCharsets.UTF_8));
+            a.shareFiles(f, "LoRat signal report", "Readings from LoRat's signal report (bench test 1).");
         });
         words("What the words mean", LoRatText.LOUD_WORDS);
         a.back(a::boardPage);

@@ -96,7 +96,7 @@ final class BtLinkPage extends LivePage {
         if (b.optBoolean("on")) {
             a.pair(c, "Frames sent", String.valueOf(b.optInt("tx")));
             a.pair(c, "Frames heard", String.valueOf(b.optInt("rx")));
-            if (!b.optBoolean("linked_once")) dim(c, "Until the boards have linked this way once, phone Bluetooth still opens after a power-up if the partner hasn't answered within 5 minutes.");
+            if (!b.optBoolean("linked_once")) dim(c, "Until the boards have linked this way once, phone Bluetooth still opens after a power-up if the peer hasn't answered within 5 minutes.");
         }
         boolean set = b.optBoolean("set");
         if (b.optBoolean("restart")) {

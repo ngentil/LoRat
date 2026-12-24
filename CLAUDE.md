@@ -8,6 +8,7 @@ Simulation and reference code for a new radio format. Read `README.md`, then `do
   - `docs/CHALLENGES.md`: the full technical detail. What happened, the cause, the fix, how far it's been checked, and the commit. Update the entry if there is one, or add the next number and a row in the table. Change the "up to" date. Keep solved ones and fixes that didn't work.
   - `README.md`, "Challenges thus far": the short version, one plain line each. Keep it to about eight, the ones that matter most now.
   - `README.md`, "Roadmap", the status lines, and "Next up" in `docs/PLAN.md`, if the test changed what's next or what's true.
+  - `README.md`, "Simulated against real world": fill in the right-hand column when a board's log shows it, and add a row for each new improvement.
   - Use only what the owner reports or a board's log shows. Never write as if LoRat is finished.
 - **The pattern is fixed by `tests/vectors.json`.** Changing it breaks every other version, so agree it first.
 - **The detector must stay blind to the pattern** until it ranks. Anything done to the signal before that can't depend on which spots are expected, or the false trigger odds no longer hold.
@@ -17,6 +18,7 @@ Simulation and reference code for a new radio format. Read `README.md`, then `do
 - The brief is built by `docs/brief/make.py` (needs reportlab). Look at the pages after rebuilding.
 - The boards are called TX and RX. The example command is "on".
 - This repo is public: no real keys, places, names or addresses. Plain words, short sentences.
+- Use the words in `docs/GLOSSARY.md`, in the docs and the app. A new thing gets a line there, and in the app where it's shown.
 - Leave third-party code out unless its licence has been checked.
 
 ## Firmware and app

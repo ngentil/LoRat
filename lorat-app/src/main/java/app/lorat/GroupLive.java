@@ -235,7 +235,7 @@ final class GroupLive {
     void missingCard() {
         missCard = a.card();
         missCard.setBackground(Cine.box(0xFF1F1810, 0x99D9A35B, 8 * a.dp, Math.max(1, a.dp / 2 + 1)));
-        a.text(missCard, "A partner board hasn't come back", 15, true).setTextColor(MainActivity.AMBER_TEXT);
+        a.text(missCard, "A peer hasn't come back", 15, true).setTextColor(MainActivity.AMBER_TEXT);
         missText = a.text(missCard, "", 14, false);
         missText.setTextColor(0xFFF0C48A);
         TextView tip = a.text(missCard, "Switch that board off and on, or plug it in by USB so the app can restart it. "

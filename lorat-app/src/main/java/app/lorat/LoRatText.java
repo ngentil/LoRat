@@ -89,7 +89,7 @@ final class LoRatText {
         else if (ans.equals("unknown")) s += ". It didn't know that message";
         switch (what) {
             case "signal":
-                if (r.has("their_dbm")) s += ". It hears this board at " + r.optInt("their_dbm") + " dBm, " + snr(r.optInt("their_snr_x2")) + " above the noise";
+                if (r.has("their_dbm")) s += ". It hears this board at RSSI " + r.optInt("their_dbm") + " dBm, SNR " + snr(r.optInt("their_snr_x2"));
                 break;
             case "status":
                 if (r.has("health")) s += ". " + status(r);
@@ -114,19 +114,19 @@ final class LoRatText {
         int ago = p.optInt("heard_s_ago", -1);
         String heard = ago < 0 ? "not heard yet" : ago < 60 ? "heard " + ago + " s ago" : ago < 3600 ? "heard " + ago / 60 + " min ago" : "heard " + ago / 3600 + " h ago";
         String s = heard;
-        if (p.optInt("search_of") > 0) s += ", looking for it: " + p.optInt("search_at") + " of " + p.optInt("search_of")
-                + (p.has("xtal_hz") ? ". Last found " + khz(p.optInt("xtal_hz")) : "");
-        else if (p.has("xtal_hz")) s += (p.optBoolean("reached", true) ? ", " : ". Found it, waiting for it to hear this board. It's ") + khz(p.optInt("xtal_hz"));
+        if (p.optInt("search_of") > 0) s += ", scanning for it: " + p.optInt("search_at") + " of " + p.optInt("search_of")
+                + (p.has("xtal_hz") ? ". CFO last time " + khz(p.optInt("xtal_hz")) : "");
+        else if (p.has("xtal_hz")) s += (p.optBoolean("reached", true) ? ", CFO " : ". Locked, waiting for it to lock on to this board. CFO ") + khz(p.optInt("xtal_hz"));
         if (!p.optBoolean("session")) s += ", no session yet";
-        if (ago >= 0) s += ". Here: " + p.optInt("dbm") + " dBm, " + snr(p.optInt("snr_x2")) + ". There: " + p.optInt("their_dbm") + " dBm, " + snr(p.optInt("their_snr_x2"));
+        if (ago >= 0) s += ". Here: RSSI " + p.optInt("dbm") + " dBm, SNR " + snr(p.optInt("snr_x2")) + ". There: RSSI " + p.optInt("their_dbm") + " dBm, SNR " + snr(p.optInt("their_snr_x2"));
         int ok1 = p.optInt("first_try"), ok5 = p.optInt("after_5"), none = p.optInt("no_answer");
         if (ok5 + none > 0) s += ". " + ok1 + " answered first try, " + ok5 + " after five tries, " + none + " no answer";
         return s;
     }
 
-    /** How far off frequency something is, in kHz. */
+    /** A carrier frequency offset (CFO), in kHz. */
     static String khz(int hz) {
-        return String.format(Locale.ROOT, "%.1f kHz %s", Math.abs(hz) / 1000.0, hz < 0 ? "low" : "high");
+        return String.format(Locale.ROOT, "%+.1f kHz", hz / 1000.0);
     }
 
     // ---- the pilot carrier ----
@@ -135,12 +135,12 @@ final class LoRatText {
     static String pilot(JSONObject q) {
         if (q == null) return "Reading the board…";
         int took = q.optInt("took_ms");
-        String found = took > 0 ? String.format(Locale.ROOT, "Found its partner in %.0f seconds.", Math.max(1, took / 1000.0)) : "";
+        String found = took > 0 ? String.format(Locale.ROOT, "Locked on in %.0f seconds.", Math.max(1, took / 1000.0)) : "";
         switch (q.optString("doing")) {
-            case "found": return found.isEmpty() ? "In touch with its partner." : found;
-            case "handshake": return "Heard its partner, and the key was right. Now they're agreeing a session.";
-            case "following": return "Heard a steady tone. Tuned to it, and waiting for a message with the right key.";
-            case "looking": return "Looking: " + q.optInt("s") + " seconds so far. " + (q.optInt("tones") == 0 ? "No tone heard yet." : "Tones followed: " + q.optInt("tones") + ".");
+            case "found": return found.isEmpty() ? "Locked." : found;
+            case "handshake": return "Locked on to its peer, and the link key was right. Now they're agreeing a session.";
+            case "following": return "Heard a pilot carrier. Tuned to it, and waiting for a pattern made with the right key.";
+            case "looking": return "Acquiring: " + q.optInt("s") + " seconds so far. " + (q.optInt("tones") == 0 ? "No pilot carrier heard yet." : "Carriers followed: " + q.optInt("tones") + ".");
             default: return found.isEmpty() ? "Off" : found + " Off now.";
         }
     }
@@ -156,10 +156,10 @@ final class LoRatText {
         StringBuilder b = new StringBuilder("Sends at    ").append(freq(send));
         if (q.optBoolean("wide")) b.append("\nListens     48 kHz either side of it");
         else b.append("\nListens at  ").append(freq(hear)).append(off(hear - send));
-        if (q.has("partner_hz")) b.append("\nPartner at  ").append(freq(q.optDouble("partner_hz"))).append(off(q.optDouble("partner_hz") - send));
-        else if (q.has("tone_hz")) b.append("\nTone at     ").append(freq(q.optDouble("tone_hz"))).append(off(q.optDouble("tone_hz") - send));
-        if (q.has("tone_x10")) b.append(String.format(Locale.ROOT, "\nTone was    %.1f dB above the noise", q.optInt("tone_x10") / 10.0));
-        if (on) b.append("\nCarriers    ").append(q.optInt("sent")).append(" sent");
+        if (q.has("partner_hz")) b.append("\nPeer at     ").append(freq(q.optDouble("partner_hz"))).append(off(q.optDouble("partner_hz") - send));
+        else if (q.has("tone_hz")) b.append("\nCarrier at  ").append(freq(q.optDouble("tone_hz"))).append(off(q.optDouble("tone_hz") - send));
+        if (q.has("tone_x10")) b.append(String.format(Locale.ROOT, "\nSNR         %.1f dB", q.optInt("tone_x10") / 10.0));
+        if (on) b.append("\nPilots      ").append(q.optInt("sent")).append(" sent");
         return b.toString();
     }
 
@@ -182,31 +182,39 @@ final class LoRatText {
     // ---- what everything means, shown under it in the app ----
 
     static final String PING = "Asks the other board \"are you there?\" and times the answer. Nothing else happens.";
-    static final String SIGNAL = "How well each board hears the other. A ping that also brings back the other board's readings.";
+    static final String SIGNAL = "How well each board hears the other. A ping that also brings back the peer's RSSI and SNR.";
     static final String STATUS = "Asks how the other board is: its health, its battery, and whether an output is on.";
     static final String TIME = "Asks for the other board's clock. Both must agree on the time, because the pattern of every message changes each 10 seconds.";
-    static final String ROLL = "Pings every partner in turn, and lists who answered.";
+    static final String ROLL = "Pings every peer in turn, and lists who answered.";
     static final String MESSAGE = "Sends a few words. The other board has no screen, so this only shows that text gets through.";
 
-    static final String[][] LINK_WORDS = {
-            {"Heard", "How long ago this board last heard its partner."},
-            {"Looking for it, 5 of 17", "The normal search. No two boards are on exactly the same frequency, so it listens in 17 places, one after another."},
-            {"kHz high or low", "How far the partner's frequency is from this board's. A few kHz, even 40, is normal. The board remembers it."},
-            {"Session", "A fresh key the two boards agree when they meet, so old recordings don't work. No session yet means they haven't finished meeting."},
-            {"dBm", "How strong the signal is. They're minus numbers: -50 is strong and -100 is weak. It's a rough guess, not a measurement."},
-            {"dB above the noise", "How far the signal stands out from the hiss. Higher is better. This one matters most."},
+    // One word for each thing: docs/GLOSSARY.md has the whole list, and the two must agree.
+    private static final String[] PEER = {"Peer", "The other board. TX and RX are jobs: the TX sends a message, the RX answers it. Peer is whichever board isn't this one."},
+            RSSI = {"RSSI, in dBm", "How strong the signal is. They're minus numbers: -50 is strong and -100 is weak. A rough guess here, not a measurement."},
+            SNR = {"SNR, in dB", "How far the signal stands out from the noise. Higher is better. This one matters most."},
+            CFO = {"CFO, in kHz", "Carrier frequency offset: how far the peer's frequency is from this board's, because no two crystals are quite the same. Up to 48 is normal. Drift is the CFO changing, mostly with heat."},
+            ACQ = {"Signal acquisition, then locked", "Acquisition is finding where the peer is on the dial. Locked means it's found. The board remembers it."},
+            SCAN = {"Scanning, 5 of 17", "The usual way to acquire: listening in 17 places, one after another."},
+            LINK_KEY = {"Link key", "The secret both boards got when they were paired. It decides every pattern, so without it a message can't be made or read."};
+
+    static final String[][] LINK_WORDS = {PEER, RSSI, SNR, CFO, ACQ, SCAN, LINK_KEY,
+            {"Pairing", "Setting two boards up as a pair, with the same link key. Done once, before they ever acquire each other."},
+            {"Session", "A fresh key the two boards agree once they're locked, so old recordings don't work."},
+            {"Tone and pattern", "A tone is one short burst on one frequency. A pattern is 64 of them in a row, chosen by the link key."},
+            {"Auth tag", "The proof of who a message is from. In LoRat the whole pattern is the auth tag: nothing extra is sent."},
             {"First try, five tries", "A message that gets no answer is sent again, up to five times in all."},
             {"No answer", "Nothing came back. It may still have worked: the answer could be the part that got lost."},
+            {"Dead time and RX duty cycle", "Dead time is when the board can't hear, such as while it's sending. RX duty cycle is how much of the time it can. Both are in the board's numbers."},
     };
     static final String[][] PILOT_WORDS = {
-            {"Pilot carrier", "A plain steady tone, sent just before a message, so the other board can see where to listen. It carries no information."},
-            {"The lighthouse", "This board. The beam sweeps while it's looking. It stops on the small lighthouse, its partner, once a tone is heard."},
-            {"The rings", "This board has just sent its carrier."},
+            {"Pilot carrier", "A plain steady tone, sent just before a message, so the peer can see where to listen. It carries no information."},
+            {"The lighthouse", "This board. The beam sweeps while it's acquiring. It stops on the small lighthouse, its peer, once a carrier is heard."},
+            {"The rings", "This board has just sent its pilot carrier."},
             {"The green line", "The carrier itself. A steady tone on one frequency is a straight line. It brightens after each one is sent."},
-            {"The scale at the bottom", "Frequency, in kHz above or below this board's own. The shaded part is where it's listening. The green mark is where it heard its partner."},
-            {"Why they're apart", "Each board's crystal is a little out, so two boards set the same can be up to 48 kHz apart."},
-            {"How exact is it?", "\"Sends at\" is what the board aims for. It can't measure its own crystal's error. Tones are read to within about half a kHz."},
-            {"Is it safe?", "Anyone could send a tone, so it's only a hint. The board believes nothing until a message made with the right key follows it."},
+            {"The scale at the bottom", "Frequency, in kHz above or below this board's own. The shaded part is where it's listening. The green mark is its peer, so how far that is from 0 is the CFO."},
+            CFO, ACQ, SNR,
+            {"How exact is it?", "\"Sends at\" is what the board aims for. It can't measure its own crystal's error. Carriers are read to within about half a kHz."},
+            {"Is it safe?", "Anyone could send a tone, so it's only a hint. The board isn't locked until a pattern made with the right link key follows it."},
     };
     static final String[][] TEST_WORDS = {
             {"First try", "The share of pings answered without having to repeat. This is the honest measure of the link."},
@@ -214,24 +222,24 @@ final class LoRatText {
             {"Round trip", "From sending the ping to having read the answer."},
     };
     static final String[][] LOUD_WORDS = {
-            {"Tone", "One steady frequency. LoRat's messages are made of short tones like it, so this is how strong a message can be."},
-            {"dB above the noise", "How far the tone stands out from the hiss. Under 4, there's no clear tone."},
-            {"kHz high or low", "How far the sender's frequency is from the listener's. Up to 48 is normal."},
-            {"Tone and noise in dB", "Against the most the receiver can take, so they're minus numbers. Only compare them on one board at one gain."},
-            {"Gain", "How much the listener turns up what it hears. Leave it alone during the test."},
-            {"dBm", "Sending power, by the chip maker's scale. Not measured."},
+            {"Tone", "One frequency. LoRat's patterns are made of short tones like this one, so this is how strong a message can be."},
+            {"SNR, in dB", "How far the tone stands out from the noise. Under 4, there's no clear tone."},
+            {"RSSI and noise, in dB", "How strong each is, against the most the RX can take, so they're minus numbers. Only compare them on one board at one RX gain."},
+            CFO,
+            {"RX gain", "How much the RX turns up what it hears. Leave it alone during the test."},
+            {"TX power, in dBm", "How hard the TX sends, by the chip maker's scale. Not measured."},
             {"Boost", "Drives the chip's transmitter harder than the maker's own test does."},
     };
 
-    /** The loudness test's reading, from the board's "measure" answer. */
+    /** The signal report's reading, from the board's "measure" answer. */
     static String loudness(JSONObject r) {
         if (!r.has("above_noise_x10")) return r.optBoolean("listening") ? "Nothing measured yet. Wait a few seconds and read it again."
                 : "Listening for a tone now. This board stays quiet for a minute. Send the tone, then read it again.";
         double up = r.optInt("above_noise_x10") / 10.0;
-        String more = String.format(Locale.ROOT, "Tone %.1f dB, noise %.1f dB, at gain %d. Only compare these on this board at this gain.",
+        String more = String.format(Locale.ROOT, "RSSI %.1f dB, noise %.1f dB, at RX gain %d. Only compare these on this board at this RX gain.",
                 r.optInt("tone_x10") / 10.0, r.optInt("noise_x10") / 10.0, r.optInt("gain"));
         if (up < 4) return "No clear tone, just noise.\n" + more;
-        return String.format(Locale.ROOT, "Tone found: %.1f dB above the noise, %s.\n", up, khz(r.optInt("off_hz"))) + more;
+        return String.format(Locale.ROOT, "Tone found. SNR %.1f dB, CFO %s.\n", up, khz(r.optInt("off_hz"))) + more;
     }
 
     /** The range or long test's counters, as one line. */

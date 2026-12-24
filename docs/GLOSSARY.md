@@ -1,0 +1,58 @@
+# Glossary
+
+> **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
+
+One word for each thing. Most are standard radio terms. The app uses the same words, with a line under each saying what it is.
+
+## The two boards
+
+| Word | Means | Not |
+|---|---|---|
+| **TX** | The board sending a message | sender, transmitter |
+| **RX** | The board receiving it and answering | receiver, listener |
+| **Peer** | The other board, whichever job it's doing. Both boards send and both listen: a ping goes one way and its answer comes back | partner |
+
+## The signal
+
+| Word | Means | Not |
+|---|---|---|
+| **Tone** | One short burst on one frequency | pip |
+| **Pattern** | 64 tones in a row, chosen by HMAC with the key | tune |
+| **Spot** | One of the 128 frequencies a tone can be on, 458 Hz apart | |
+| **Normal mode** | Each tone lasts 2.2 ms | normal speed |
+| **Slow mode** | Each tone lasts four times as long, so weaker signals get through | slow speed |
+| **RSSI** | How strong a signal is. Received signal strength indicator | loudness, strength |
+| **SNR** | How far a signal stands out from the noise. Signal-to-noise ratio, in dB | dB above the noise |
+| **Signal report** | The test that measures a tone's RSSI and SNR | loudness test |
+| **TX power** | How hard a board sends | power |
+| **RX gain** | How much a board turns up what it hears | listening gain |
+
+## Finding each other
+
+| Word | Means | Not |
+|---|---|---|
+| **Pairing** | Setting two boards up with the same link key. Done once | |
+| **Signal acquisition** | Finding where the peer is on the dial. "Acquisition" for short | first meeting, search |
+| **Scan** | The usual way to acquire: listening in 17 places, one after another | normal search |
+| **Pilot carrier** | The quicker way: a plain steady tone sent just before a message, to show where to listen. It carries no information, so it's only a hint | beacon, quick find |
+| **Locked** | The peer has been found, and proved with the right key | met, found |
+| **CFO** | Carrier frequency offset: how far the peer's frequency is from this board's. No two crystals match, so it can be up to 48 kHz | crystal error, how far off |
+| **Drift** | The CFO changing over time, mostly with heat | |
+
+## Security
+
+| Word | Means | Not |
+|---|---|---|
+| **Link key** | The secret both boards get when they're paired | group key, shared key |
+| **Pair key** | Made from the link key and the two boards' names, so every pair has its own | |
+| **Session key** | Made fresh from the pair key when two boards lock, or after a power cut, so old recordings don't work | |
+| **Auth tag** | The proof of who a message is from. In LoRat the whole pattern is the auth tag. Nothing extra is sent | signature |
+
+## Keeping up
+
+| Word | Means | Not |
+|---|---|---|
+| **Dead time** | When a board can't hear: breaks between listening runs, sending, and turning round | deaf time |
+| **RX duty cycle** | How much of the time it can hear, in percent. `rx_duty_pct` in the board's numbers | heard percentage |
+
+The code still says `pip` for a tone and `xtal` for a CFO in places. Pages in [`experiments`](experiments/README.md) keep the words they were written with, because they aren't edited after a test.

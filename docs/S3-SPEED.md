@@ -16,7 +16,7 @@
 | **The first byte**, 10,240 patterns | 25% | **65%** | 92% |
 | **Each byte after**, 512 patterns | 26% | **66%** | 94% |
 
-The patterns are counted without the chip's SHA unit, which makes them [much cheaper](SHA-SPEED.md). Core 0 does more than its half: about 73% while listening at normal speed, by the timing model, and about 48% in slow mode.
+The patterns are counted without the chip's SHA unit, which makes them [much cheaper](SHA-SPEED.md). Core 0 does more than its half: about 73% while listening in normal mode, by the timing model, and about 48% in slow mode.
 
 Listening and reading never happen at the same time.
 

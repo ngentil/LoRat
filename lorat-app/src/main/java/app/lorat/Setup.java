@@ -1343,7 +1343,7 @@ class Setup extends LivePage {
         a.text(c, "Saved. The Bluetooth link starts when this board restarts. Until then it stays exactly as it was.", 15, true);
         warn(c, BtLinkPage.WARNING);
         dim(c, "The TX needs the Bluetooth link too: plug it in and turn it on from its Radio menu (Bluetooth link). Until the two have linked once, "
-                + "phone Bluetooth still opens 5 minutes after a power-up if the partner hasn't answered.");
+                + "phone Bluetooth still opens 5 minutes after a power-up if the peer hasn't answered.");
         primary(a.page, "Reboot now", v -> a.restartThis("Restarting onto the Bluetooth link. Phones can't connect to it by Bluetooth now. "
                 + "Now set up the other board the same way, then check the lights."));
         a.button(a.page, "Later", v -> a.boardPage()).setAlpha(0.85f);
@@ -1599,7 +1599,7 @@ class Setup extends LivePage {
                 if (KeySync.on(a.store.group(group.getString("id"))) && !signed) {
                     sq.step("Giving it its own keys", 40);
                     KeySync.give(a, group.getString("id"), nodeId, conf, rec, isTx ? "" : txNode);
-                    sq.done("its own key with each partner");
+                    sq.done("its own key with each peer");
                 }
                 JSONObject st = a.node.cmd("selftest", 3000);
                 if (st != null && st.optBoolean("roundtrip")) sq.done("encryption checked");

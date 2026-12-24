@@ -58,10 +58,10 @@ final class Lights {
         new Row(null, "claim", "One colour, flashing", "A phone wants to set this board up. Check it's the same colour as on the phone, then press BOOT: it goes solid. "
                 + "Different colour? Stop, it's the wrong board.",
                 t -> (t / 400) % 2 == 1 || (t % 6000) > 3600 ? 0xFFD946EF : 0),
-        new Row("Needs a look", "partner", "Red, fast flashing", "Lost contact with its partner board. Check the other board has power and is in range.",
+        new Row("Needs a look", "partner", "Red, fast flashing", "Lost contact with its peer. Check the other board has power and is in range.",
                 t -> (t / 150) % 2 == 1 ? RED : 0),
-        new Row(null, "missing", "Amber, three quick flashes", "A partner board hasn't answered for 15 minutes, or the time set for the group, "
-                + "usually after a power cut. The app names it. Switch that board off and on, or plug it in by USB. It stops by itself once the partner answers. "
+        new Row(null, "missing", "Amber, three quick flashes", "A peer hasn't answered for 15 minutes, or the time set for the group, "
+                + "usually after a power cut. The app names it. Switch that board off and on, or plug it in by USB. It stops by itself once the peer answers. "
                 + "An RX that lost its TX shows fast red instead.",
                 t -> { long x = t % 2000; return x < 120 || (x >= 240 && x < 360) || (x >= 480 && x < 600) ? AMBER : 0; }),
         new Row(null, "radio", "Red, solid", "Something on this board has failed, like its radio. Turn it off and on. Still red? Reinstall the firmware.",
@@ -126,7 +126,7 @@ final class Lights {
             boolean it = r.id.equals(now);
             parent.addView(view(c, r, textColor, dimColor, it ? label : null, it ? extra : null));
         }
-        TextView one = text(c, "Boards with a one-colour light use the same flashes: double flash = working, 1 second on and off = not set up, fast = lost its partner, three quick flashes = a partner hasn't come back, solid = failed.", 13, false, dimColor);
+        TextView one = text(c, "Boards with a one-colour light use the same flashes: double flash = working, 1 second on and off = not set up, fast = lost its peer, three quick flashes = a peer hasn't come back, solid = failed.", 13, false, dimColor);
         one.setPadding(0, (int) (14 * d), 0, 0);
         parent.addView(one);
     }

@@ -55,7 +55,7 @@ That project also found its receiver 16 to 20 dB less sensitive than a PlutoSDR 
 
 **Other ways in, now built.** None of them has been tried on a board.
 
-1. **Slow mode.** Every pip is held four times as long. The receiver adds up the four spectra, so it needs about 4 dB less signal on two simulated boards. A command and its answer take about 2 seconds.
+1. **Slow mode.** Every tone is held four times as long. The receiver adds up the four spectra, so it needs about 4 dB less signal on two simulated boards. A command and its answer take about 2 seconds.
 2. **The radio's own packet power.** The tone can also be made with the transmitter forced on as it is for a real Wi-Fi or Bluetooth packet, with the gains the start-up calibration worked out for full power. Espressif's library does the same in two of its tests. "Find the strongest setting" tries four of these.
 
 **Not built:** steering the PLL while a real Bluetooth packet plays. Packets come from Espressif's closed Bluetooth software, which needs the whole chip and won't run beside LoRat's receiver. The transmitter settings are the same ones as in 2. The I/Q engine is still there too, at about the same strength as the tone.
@@ -92,8 +92,8 @@ The steps the chip can make decide the numbers. They replace the 1 kHz and 1 ms 
 | | |
 |---|---|
 | Spots | 128, one PLL step apart: 30 MHz / 65536 = 457.76 Hz. About 59 kHz wide |
-| Pip | 65536 / 30 MHz = 2.1845 ms, so neighbouring spots don't interfere. Work each start out from the beginning, so rounding never adds up |
-| Command | 64 pips, about 140 ms |
+| Tone | 65536 / 30 MHz = 2.1845 ms, so neighbouring spots don't interfere. Work each start out from the beginning, so rounding never adds up |
+| Command | 64 tones, about 140 ms |
 | Pattern | Exactly `lorat/pattern.py`. Must match `tests/vectors.json` |
 | PLL word | Low byte 64 to 191 for spots 0 to 127, so it never carries (a carry jumps 117 kHz). The original limits offsets to +-44 steps: widen that to fit, no further |
 | Band | Whole signal inside 2402 to 2449 MHz, refused in the firmware as well as the app. Keep 1 MHz away from 2440 (the chip's own spur) |
@@ -106,7 +106,7 @@ most, then it stops for good until told again. Off at power-up, always.
 
 **2. RX image.** The receiver as it is, streaming I/Q over USB. It must hold no transmit code, checked in the build as the original does.
 
-**3. The detector, on the phone.** A Java copy of `lorat/detect.py`, plain Java with PC tests, using the same scores and pass mark rules. It tries start times a quarter of a pip apart and
+**3. The detector, on the phone.** A Java copy of `lorat/detect.py`, plain Java with PC tests, using the same scores and pass mark rules. It tries start times a quarter of a tone apart and
 shifts of half a spot, up to +-50 kHz, over one expected pattern. Once it has found the crystal error it only searches near it. The odds must count every combination it tries. If a phone can't keep up, record 10 seconds and
 work through it after: say which it's doing. The radio gives its spectrum mirrored (LO minus RF), and has a DC spike in the middle: tune so the signal sits off centre, and test the mirroring.
 
