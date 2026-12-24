@@ -216,6 +216,12 @@ final class LoRatText {
             {"How exact is it?", "\"Sends at\" is what the board aims for. It can't measure its own crystal's error. Carriers are read to within about half a kHz."},
             {"Is it safe?", "Anyone could send a tone, so it's only a hint. The board isn't locked until a pattern made with the right link key follows it."},
     };
+    static final String[][] REPORT_WORDS = {ACQ, CFO, RSSI, SNR,
+            {"First try", "The share of pings answered without having to repeat. This is the honest measure of the link."},
+            {"RX duty cycle", "How much of the time the board could hear. The rest is dead time, such as while it's sending."},
+            {"Samples lost", "Pieces of the radio's signal the chip was too busy to catch. None is best."},
+            {"Raw log", "Everything the app asked and the board answered, word for word. It's under the report, in the same file."},
+    };
     static final String[][] TEST_WORDS = {
             {"First try", "The share of pings answered without having to repeat. This is the honest measure of the link."},
             {"Within five tries", "Answered in the end. A command counts as lost only after five tries."},

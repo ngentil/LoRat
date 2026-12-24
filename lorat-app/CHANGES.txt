@@ -3,6 +3,8 @@
 # The firmware has been run on a real board, but two boards haven't heard each other yet. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
+New: Test report, on the LoRat page. It runs a test by itself (waits for the lock, sends 10 pings, reads the signal) and writes it up, with the raw log underneath, all in one file to share. Run it on both boards and they go in the same report. The firmware hasn't changed
+
 One word for each thing, everywhere: peer, link key, normal mode, RX gain, TX power, RSSI, SNR, CFO, signal acquisition, locked. The loudness test is now the signal report. The words are explained on the pages that use them
 The chip's fast memory is 90% full, down from 99%. Things only used now and then moved out of the way of the listening
 The board's numbers now show how much of each core's stack has never been used

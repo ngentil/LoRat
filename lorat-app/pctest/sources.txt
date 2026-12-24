@@ -26,3 +26,4 @@ ViaLink.java
 Link.java
 LoRatText.java
 PilotArt.java
+TestReport.java
