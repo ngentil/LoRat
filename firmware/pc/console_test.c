@@ -149,6 +149,39 @@ int main(void) {
   CHECK(has("\"ok\":false"));
   cmd("{\"cmd\":\"info\"}");
   CHECK(has("\"peers\":[\"11111111\",\"22222222\"]"));
+  // the live input test: a pin that isn't set up yet
+  #define PEEK4 "{\"cmd\":\"peek\",\"pin\":7,\"pull\":\"up\",\"deb\":30,\"nc\":false,\"show\":{\"type\":\"pul\",\"ms\":1000,\"rate\":0,\"col\":0}}"
+  fake_pin_in[7] = 1; fake_ms += 1000;
+  cmd(PEEK4);
+  CHECK(has("\"ok\":true") && has("\"high\":true") && has("\"changes\":0") && has("\"lit\":false") && fake_pin_mode[7] == 1);
+  fake_ms += 20; lorat_loop();
+  fake_pin_in[7] = 0; fake_ms += 5; lorat_loop();
+  fake_pin_in[7] = 1; fake_ms += 60; lorat_loop();      // a tap that's over before the next question
+  cmd(PEEK4);
+  CHECK(has("\"high\":true") && has("\"changes\":2") && has("\"lit\":true"));
+  fake_ms += 1100; lorat_loop();
+  cmd(PEEK4);
+  CHECK(has("\"lit\":false"));                          // its second is up
+  // several at once, one of them this board's own input, and it's put back afterwards
+  fake_pin_in[4] = 0;
+  cmd("{\"cmd\":\"peek\",\"pins\":[4,7],\"pull\":[\"up\",\"down\"],\"deb\":[30,30],\"nc\":[false,true],\"show\":[{\"type\":\"lat\"},{\"type\":\"mom\"}]}");
+  CHECK(has("\"pin\":4,\"on\":true") && has("\"pin\":7,\"on\":false"));
+  cmd("{\"cmd\":\"peek\",\"pin\":-1}");
+  CHECK(has("\"ok\":true"));
+  cmd("{\"cmd\":\"peek\",\"pin\":26}");
+  CHECK(has("\"ok\":false") && has("can't be used"));
+  cmd("{\"cmd\":\"peek\",\"pin\":48}");
+  CHECK(has("\"ok\":false") && has("light"));
+  // never on an output: that would let go of the relay
+  cmd(good);
+  cmd("{\"cmd\":\"peek\",\"pin\":5}");
+  CHECK(has("\"ok\":false") && has("an output") && fake_pin_mode[5] == 2);
+  // a pin being watched, then saved as an output: it stays an output
+  cmd(PEEK4);
+  cmd("{\"cmd\":\"config\",\"config\":{\"name\":\"rx\",\"role\":\"RX\",\"outputs\":[{\"ch\":1,\"pin\":7}]}}");
+  CHECK(has("\"ok\":true"));
+  fake_ms += 4000; lorat_loop();
+  CHECK(fake_pin_mode[7] == 2);
   if (!fails) printf("console tests passed\n");
   return fails != 0;
 }

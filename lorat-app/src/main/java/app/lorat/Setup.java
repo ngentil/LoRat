@@ -1601,13 +1601,14 @@ class Setup extends LivePage {
                     KeySync.give(a, group.getString("id"), nodeId, conf, rec, isTx ? "" : txNode);
                     sq.done("its own key with each peer");
                 }
-                JSONObject st = a.node.cmd("selftest", 3000);
+                JSONObject st = a.node.cmd("selftest", Product.LORAT ? 8000 : 3000);
                 if (st != null && st.optBoolean("roundtrip")) sq.done("encryption checked");
                 a.store.putBoard(group.getString("id"), rec);
                 KeySync.finishMove(a.store, group.getString("id"));
                 group = a.store.group(group.getString("id"));
                 a.backupSoon();
-                if (!isTx && !link.equals("lora") && !link.equals("bt")) {
+                // LoRat: the TX hasn't been told about this RX yet, so there's nothing to hear. The link test does it next.
+                if (!Product.LORAT && !isTx && !link.equals("lora") && !link.equals("bt")) {
                     sq.step("Listening for the TX", 70);
                     boolean heard = false;
                     long end = System.currentTimeMillis() + 12000;

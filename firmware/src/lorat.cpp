@@ -391,10 +391,12 @@ static void allOutputsOff() {
   for (int i = 0; i < cfg.nOut; i++) { hw_pin_output(cfg.out[i].pin, cfg.out[i].low ? 1 : 0); outDriven[i] = false; }
 }
 static int act(proto_t *p, int peer, const uint8_t *msg, int len, uint8_t *ans);
+static void peekStop();
 static uint32_t rnd32(void) { return hw_random(); }
 
 static void applyConfig() {
   // pins: everything off and released, then the new ones
+  peekStop();
   for (int i = 0; i < MAX_IN; i++) inState[i] = inRaw[i] = false;
   for (int i = 0; i < cfg.nIn; i++) hw_pin_input(cfg.in[i].pin, cfg.in[i].pull);
   allOutputsOff();
@@ -543,6 +545,119 @@ static void runJson(jw_t *w, const RunStat &r) {
   jw_uint(w, "sent", r.sent); jw_uint(w, "first_try", r.first); jw_uint(w, "after_5", r.after5); jw_uint(w, "no_answer", r.none);
   jw_uint(w, "rtt_ms_avg", r.after5 ? r.rttSum / r.after5 : 0);
   jw_int(w, "snr_x2", r.lastSnr);
+}
+
+// ---- the live input test ("peek"), as Ratcomms has it ------------------------------------------------------------------
+// {"cmd":"peek","pin":4,"pull":"up","nc":false}: one pin. {"cmd":"peek","pins":[4,5],"nc":[false,true],...}: several at once.
+// {"cmd":"peek","pin":-1} ends it. The pins needn't be set up yet. It keeps watching for 3 s after each question, so a quick
+// tap between two still counts. "show" says how the light acts an input out: mom/lat on while it's on, tog flips with each
+// press, pul on for ms after one.
+#define PEEK_MAX 16
+#define PEEK_MS 3000u
+#define PEEK_SETTLE_MS 10u           // the pull has just been turned on: a change this early isn't a press
+enum { PT_MOM, PT_LAT, PT_TOG, PT_PUL };
+struct Peek { int8_t pin; bool nc, down, high, toggled; uint8_t type, col; uint16_t deb, rate; uint32_t edge, count, ms, pulseEnd; };
+static Peek peek[PEEK_MAX] IN_SRAM2;
+static int peekN;
+static uint32_t peekFrom, peekUntil, peekFlash;   // peekFlash: a quick tap still shows on the light for a moment
+
+static void peekStop() {
+  int n = peekN;
+  peekN = 0;
+  for (int k = 0; k < n; k++) {
+    int pull = 0;
+    for (int i = 0; i < cfg.nIn; i++) if (cfg.in[i].pin == peek[k].pin) pull = cfg.in[i].pull;   // one of this board's inputs: put it back
+    hw_pin_input(peek[k].pin, pull);
+  }
+}
+// Pulled up (a switch to ground): on when it's low. Pulled down (it sends 3.3 V): on when it's high. NC turns it round.
+static bool peekActive(const Peek &x) { return x.high == (x.down ? !x.nc : x.nc); }
+static bool peekLit(const Peek &x, uint32_t now) {
+  return x.type == PT_TOG ? x.toggled : x.type == PT_PUL ? x.pulseEnd && (int32_t)(now - x.pulseEnd) < 0 : peekActive(x);
+}
+static void peekPoll(uint32_t now) {
+  if (!peekN) return;
+  if ((int32_t)(now - peekUntil) > 0) return peekStop();
+  for (int k = 0; k < peekN; k++) {
+    Peek &x = peek[k];
+    bool h = hw_pin_read(x.pin) != 0;
+    if (h == x.high) continue;
+    if (now - peekFrom < PEEK_SETTLE_MS) { x.high = h; continue; }
+    if (x.count && now - x.edge < x.deb) continue;
+    x.high = h; x.edge = now; x.count++;
+    if (!peekActive(x)) continue;
+    if (x.type == PT_TOG) x.toggled = !x.toggled;
+    else if (x.type == PT_PUL) x.pulseEnd = (now + x.ms) | 1;
+    else peekFlash = (now + 350) | 1;
+  }
+}
+static void peekLight(uint32_t now) {   // the first input that's on, in its own colour
+  static const uint8_t C[6][3] = {{0, 45, 0}, {0, 0, 50}, {50, 16, 0}, {40, 36, 0}, {50, 0, 0}, {32, 32, 32}};
+  for (int k = 0; k < peekN; k++) {
+    const Peek &x = peek[k];
+    if (!peekLit(x, now)) continue;
+    uint32_t period = x.rate ? 60000u / x.rate : 0;
+    if (period && now % period >= period / 2) return hw_led(0, 0, 0);
+    const uint8_t *c = C[x.col < 6 ? x.col : 0];
+    return hw_led(c[0], c[1], c[2]);
+  }
+  hw_led(0, peekFlash && (int32_t)(now - peekFlash) < 0 ? 45 : 0, 0);
+}
+static void cmdPeek(const jdoc_t *d, uint32_t now) {
+  int pins = json_get(d, 0, "pins"), one = json_get(d, 0, "pin");
+  bool many = pins >= 0 && d->t[pins].type == J_ARR;
+  int n = many ? d->t[pins].size : json_int(d, one, -1) >= 0 ? 1 : 0;
+  if (n > PEEK_MAX) return replyError("at most 16 inputs");
+  if (!n) { peekStop(); return replyOk(); }
+  // each setting is one value for every pin, or a list with one for each
+  auto part = [&](const char *name, int k) { int t = json_get(d, 0, name); return t >= 0 && d->t[t].type == J_ARR ? (k < d->t[t].size ? json_at(d, t, k) : -1) : t; };
+  auto pinOf = [&](int k) { return (int)json_int(d, many ? json_at(d, pins, k) : one, -1); };
+  auto pullOf = [&](int k) { int t = part("pull", k); return t < 0 || json_eq(d, t, "up") ? 1 : json_eq(d, t, "down") ? 2 : 0; };
+  bool same = n == peekN;
+  for (int k = 0; k < n; k++) {
+    int pin = pinOf(k);
+    if (!hw_pin_ok(pin)) return replyError("that pin can't be used on this board");
+    if (pin == cfg.ledPin) return replyError("that pin is the board's light");
+    for (int i = 0; i < cfg.nOut; i++) if (cfg.out[i].pin == pin) return replyError("that pin is an output");
+    same = same && peek[k].pin == pin && peek[k].down == (pullOf(k) == 2);
+  }
+  if (!same) {
+    peekStop();
+    for (int k = 0; k < n; k++) {
+      peek[k] = Peek();
+      peek[k].pin = (int8_t)pinOf(k);
+      hw_pin_input(peek[k].pin, pullOf(k));
+    }
+    for (int k = 0; k < n; k++) peek[k].high = hw_pin_read(peek[k].pin) != 0;
+    peekN = n; peekFrom = now; peekFlash = 0;
+  }
+  for (int k = 0; k < n; k++) {
+    Peek &x = peek[k];
+    x.nc = json_bool(d, part("nc", k), 0);
+    x.down = pullOf(k) == 2;
+    long v = json_int(d, part("deb", k), DEBOUNCE_MS);
+    x.deb = (uint16_t)(v < 5 ? 5 : v > 2000 ? 2000 : v);
+    int sh = part("show", k);
+    int t = sh < 0 ? -1 : json_get(d, sh, "type");
+    x.type = t < 0 ? PT_MOM : json_eq(d, t, "lat") ? PT_LAT : json_eq(d, t, "tog") ? PT_TOG : json_eq(d, t, "pul") ? PT_PUL : PT_MOM;
+    x.ms = sh < 0 ? 1000 : (uint32_t)json_int(d, json_get(d, sh, "ms"), 1000);
+    v = sh < 0 ? 0 : json_int(d, json_get(d, sh, "rate"), 0);
+    x.rate = (uint16_t)(v < 0 ? 0 : v > 600 ? 600 : v);
+    x.col = (uint8_t)(sh < 0 ? 0 : json_int(d, json_get(d, sh, "col"), 0));
+  }
+  peekUntil = now + PEEK_MS;
+  jw_t w; startOk(&w);
+  if (many) jw_arr(&w, "pins");
+  for (int k = 0; k < n; k++) {
+    const Peek &x = peek[k];
+    if (many) jw_obj(&w);
+    jw_int(&w, "pin", x.pin);
+    if (many) jw_bool(&w, "on", peekActive(x)); else jw_bool(&w, "high", x.high);
+    jw_uint(&w, "changes", x.count); jw_bool(&w, "lit", peekLit(x, now));
+    if (many) jw_end_obj(&w);
+  }
+  if (many) jw_end_arr(&w);
+  jw_end_obj(&w); send(&w);
 }
 
 // ---- the console ----------------------------------------------------------------------------------------------------
@@ -742,6 +857,7 @@ static void handleLine(const char *line, int n) {
       }
     return replyError("no such output");
   }
+  if (!strcmp(cmd, "peek")) return cmdPeek(&d, now);
   if (!strcmp(cmd, "pulse") || !strcmp(cmd, "pulse_stop"))
     return replyError(cfg.sw ? "The relay finder isn't in LoRat yet" : "Turn on Let LoRat switch outputs for this board first");
   if (!strcmp(cmd, "time")) {
@@ -989,6 +1105,7 @@ static void savePeerCrystals() {
 void lorat_loop(void) {
   uint32_t now = hw_ms();
   scanInputs(now);
+  peekPoll(now);
   driveOutputs(now);
   timeKeep.keep(now);
   if (now - lastTempCheck > 10000 || lastTemp == -1000) {
@@ -1025,6 +1142,7 @@ void lorat_loop(void) {
   // the light: blue blink while the app talks to it, green when its partners answer, red if the radio failed
   uint32_t t = now % 2000;
   if (blinkUntil && (int32_t)(now - blinkUntil) < 0) hw_led(t % 200 < 100 ? 40 : 0, t % 200 < 100 ? 40 : 0, t % 200 < 100 ? 40 : 0);
+  else if (peekN) peekLight(now);
   else if (lightQuietUntil && (int32_t)(now - lightQuietUntil) < 0) hw_led(0, 0, 0);
   else if (!radioUp) hw_led(t < 300 ? 30 : 0, 0, 0);
   else if (!linkUp) hw_led(0, 0, t < 100 ? 30 : 0);

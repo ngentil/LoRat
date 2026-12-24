@@ -228,6 +228,7 @@ final class TxSet {
         if (all.isEmpty()) return null;
         if ("cable".equals(link)) return "A cable only reaches one TX, and this RX also answers " + other + ". Pick cable and wireless, or just wireless.";
         if ("bt".equals(link)) return "The Bluetooth link is a trial between two boards, and this RX also answers " + other + ". Pick normal wireless.";
+        if (fw != null && fw.startsWith("lorat ")) return "On LoRat an RX answers one TX, and this one also answers " + other + ". Untick its inputs.";
         if (Fw.parse(fw) != null && Fw.older(fw, FW)) return "To answer more than one TX, this RX needs firmware " + FW + " or newer. Update it first (Board menu), then save again.";
         return null;
     }

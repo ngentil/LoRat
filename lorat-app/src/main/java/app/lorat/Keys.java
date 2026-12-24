@@ -27,8 +27,9 @@ final class Keys {
 
     private Keys() {}
 
-    /** Firmware that knows separate keys. */
+    /** Firmware that knows separate keys. MIN_FW is a Ratcomms number: LoRat counts from 0.1.0 and has always had them. */
     static boolean fwOk(String fw) {
+        if (fw != null && fw.startsWith("lorat ")) return true;
         String v = fw == null ? "" : fw.replace("ratcomms ", "").trim();
         return !v.isEmpty() && !Fw.older(v, MIN_FW);
     }

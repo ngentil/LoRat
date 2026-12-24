@@ -37,6 +37,8 @@ public class KeysTest {
         check(Keys.derive("0000000000000000000000000000000000000000000000000000000000000000", "01020304", "0a0b0c0d")
                 .equals("1f00a7c6c05cf74c8b77e133b06d7bbc2d4e4e9efef2ad5cab571c99633f445e"), "derive matches the firmware");
         check(Keys.fwOk("ratcomms 0.28.0") && Keys.fwOk("0.29.1") && !Keys.fwOk("ratcomms 0.27.0") && !Keys.fwOk(""), "firmware check");
+        // LoRat's own numbers start again at 0.1.0. Comparing them with Ratcomms' refused every save
+        check(Keys.fwOk("lorat 0.1.33") && Keys.fwOk("lorat 0.1.0"), "a LoRat board can always have keys of its own");
 
         // Sources: every src in a setup, but not itself.
         JSONObject conf = new JSONObject("{\"map\":[{\"src\":\"aaaa0001\",\"in\":1},{\"src\":\"aaaa0001\",\"in\":2}],\"arm\":{\"src\":\"aaaa0002\"},"

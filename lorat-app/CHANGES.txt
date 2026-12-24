@@ -3,6 +3,11 @@
 # The firmware has been run on a real board, but two boards haven't heard each other yet. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
+Fixed: a board's setup could never be saved. The app compared LoRat's version number with one of Ratcomms' and said the firmware was too old. No board needs updating for this
+Fixed: Activate input and Press anything on the setup pages said "unknown command". The firmware now has the live input test. This one needs the new firmware
+Saving an RX no longer waits 12 seconds for a TX that can't have been told about it yet
+
+None of this block has been tried on a board yet
 New: Link test, on the board's page. One tap and it does everything: checks the board, locks, sends 20 pings, reads the signal both ways and sends a message. Each step ticks off as it's done. Then it asks for the other board and carries on there by itself, this time locking by pilot carrier
 It writes a link test report, with the raw log underneath, in one file to share. The last 10 stay on the phone. Compare them side by side, or tick just two
 Fixed: a TX was never told about its RX, so two boards could never have locked. After setting up an RX the app now asks for the TX, tells it, and starts the link test
