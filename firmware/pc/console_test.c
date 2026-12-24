@@ -131,6 +131,24 @@ int main(void) {
   lorat_init(0, json_work);
   cmd("{\"cmd\":\"info\"}");
   CHECK(!has("Back pump"));
+  // a TX is set up before its RXs, so the app tells it about them later (LinkCheck.tellPeers). Nothing else may change
+  cmd("{\"cmd\":\"config\",\"config\":{\"name\":\"Pump TX\",\"role\":\"TX\",\"group\":\"0a0b0c0d\","
+    "\"key\":\"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\","
+    "\"inputs\":[{\"ch\":1,\"pin\":4,\"active_low\":true,\"pull\":\"up\",\"name\":\"Button\"}],\"lorat\":{\"peers\":[]}}}");
+  CHECK(has("\"ok\":true"));
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"dbm\":2}}");
+  cmd("{\"cmd\":\"partners\"}");
+  CHECK(has("\"set_up\":false"));
+  cmd("{\"cmd\":\"rules\",\"lorat\":{\"peers\":[\"11111111\",\"22222222\"]}}");
+  CHECK(has("\"ok\":true"));
+  lorat_init(0, json_work);                 // and it's kept through a power cut
+  cmd("{\"cmd\":\"info\"}");
+  CHECK(has("\"peers\":[\"11111111\",\"22222222\"]") && has("\"name\":\"Button\"") && has("\"name\":\"Pump TX\"") && has("\"has_key\":true") && has("\"dbm\":2"));
+  CHECK(strstr(fake_settings, "00112233445566778899aabbccddeeff") != 0);
+  cmd("{\"cmd\":\"rules\",\"lorat\":{\"peers\":[\"1\"]}}");
+  CHECK(has("\"ok\":false"));
+  cmd("{\"cmd\":\"info\"}");
+  CHECK(has("\"peers\":[\"11111111\",\"22222222\"]"));
   if (!fails) printf("console tests passed\n");
   return fails != 0;
 }

@@ -221,6 +221,7 @@ final class LoRatText {
             {"RX duty cycle", "How much of the time the board could hear. The rest is dead time, such as while it's sending."},
             {"Samples lost", "Pieces of the radio's signal the chip was too busy to catch. None is best."},
             {"Raw log", "Everything the app asked and the board answered, word for word. It's under the report, in the same file."},
+            {"Pilot carrier", "A plain steady tone sent first, so the boards can lock in seconds instead of scanning."},
     };
     static final String[][] TEST_WORDS = {
             {"First try", "The share of pings answered without having to repeat. This is the honest measure of the link."},
@@ -264,6 +265,41 @@ final class LoRatText {
         for (double[] r : rows)
             b.append(String.format(Locale.ROOT, "%.0f,%.6f,%.6f,%.0f,%.0f,%.0f,%.0f,%.1f\n", r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]));
         return b.toString();
+    }
+
+    /**
+     * The peers a TX should have but doesn't: the RXs in its group that were set up to follow it. Null if there's nothing to tell it.
+     * A TX is set up before its RXs are, so its own settings can't name them. All of them, old and new, as the board replaces its list.
+     */
+    static JSONArray peersToTell(JSONObject group, String node, JSONArray has) {
+        JSONArray bs = group == null ? null : group.optJSONArray("boards");
+        java.util.LinkedHashSet<String> want = new java.util.LinkedHashSet<>();
+        for (int i = 0; has != null && i < has.length(); i++) want.add(has.optString(i));
+        int had = want.size();
+        boolean tx = false;
+        for (int i = 0; bs != null && i < bs.length(); i++) {
+            JSONObject b = bs.optJSONObject(i), st = b.optJSONObject("setup");
+            if (st == null) continue;
+            if (b.optString("node").equals(node)) tx = "tx".equals(st.optString("side"));
+            else if ("rx".equals(st.optString("side")) && node.equals(st.optString("tx")) && want.size() < 4) want.add(b.optString("node"));
+        }
+        return tx && want.size() > had ? new JSONArray(want) : null;
+    }
+
+    /** True if this RX's TX still has to be told about it. */
+    static boolean txNotTold(JSONObject group, String node) {
+        JSONArray bs = group == null ? null : group.optJSONArray("boards");
+        JSONObject me = null;
+        for (int i = 0; bs != null && i < bs.length(); i++) if (bs.optJSONObject(i).optString("node").equals(node)) me = bs.optJSONObject(i).optJSONObject("setup");
+        if (me == null || !"rx".equals(me.optString("side"))) return false;
+        for (int i = 0; i < bs.length(); i++) {
+            JSONObject st = bs.optJSONObject(i).optJSONObject("setup");
+            if (st == null || !bs.optJSONObject(i).optString("node").equals(me.optString("tx"))) continue;
+            JSONArray told = st.optJSONArray("told");
+            for (int k = 0; told != null && k < told.length(); k++) if (told.optString(k).equals(node)) return false;
+            return true;
+        }
+        return false;
     }
 
     /** Partners' node names from a "partners" answer. */

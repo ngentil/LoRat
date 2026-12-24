@@ -1410,17 +1410,17 @@ public class MainActivity extends Activity {
                             if (fresh) sq.step("Establishing connection", 2);
                             break;
                         case "Compressing":
-                            if (fresh) sq.step("Preparing firmware", 8);
+                            if (fresh) sq.step("Preparing firmware", 4);
                             break;
                         case "Erasing":
-                            if (fresh) { sq.done("firmware prepared"); sq.step("Clearing memory", 12); }
+                            if (fresh) { sq.done("firmware prepared"); sq.step("Clearing memory", 6); }
                             break;
                         case "Writing":
-                            if (fresh) { sq.done("memory cleared"); sq.step("Writing firmware", 18); }
-                            sq.progress(18 + pc * 70 / 100);
+                            if (fresh) { sq.done("memory cleared"); sq.step("Writing firmware", 10); }
+                            sq.progress(10 + pc * 86 / 100);
                             break;
                         case "Checking":
-                            if (fresh) { sq.done("firmware written"); sq.step("Verifying integrity", 90); }
+                            if (fresh) { sq.done("firmware written"); sq.step("Verifying integrity", 97); }
                             break;
                         default:
                     }
@@ -1433,7 +1433,7 @@ public class MainActivity extends Activity {
                 if (full) l.flash(img, 0, bd.flashSize, pr); else l.update(img, bd.flashSize, pr);
                 sq.done(d ? "integrity verified" : "integrity verified (MD5)");
                 waitForRestartTap(sq);
-                sq.step("Starting " + Product.NAME, 94);
+                sq.step("Starting " + Product.NAME, 100);     // the install itself is finished
                 // On built-in USB the board drops off the phone when it restarts and comes back as a new
                 // device a moment later; the old connection is dead then, so that's handled below, not here.
                 try {
@@ -1487,7 +1487,7 @@ public class MainActivity extends Activity {
     private void waitForRestartTap(Sequence sq) throws InterruptedException {
         final java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
         Trace.log("app", "installed and checked, waiting for Restart");
-        sq.step("Installed", 92);
+        sq.step("Installed", 100);
         sq.pause(() -> {
             final LinearLayout c = new LinearLayout(this);
             c.setOrientation(LinearLayout.VERTICAL);

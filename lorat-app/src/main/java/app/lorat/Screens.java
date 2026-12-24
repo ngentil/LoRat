@@ -61,6 +61,7 @@ final class Screens {
      */
     static List<String> board(boolean inGroup, boolean set, boolean outputs, boolean ble, boolean groups, boolean readings) {
         List<String> l = new ArrayList<>();
+        if (inGroup && set) l.add(LINK_TEST);   // LoRat: right at the top, as it's what you do next after setting two boards up
         if (inGroup) l.add(GROUP);
         if (outputs) l.add(OUTPUTS);
         l.add(STATS);   // Live status is part of it now
@@ -107,14 +108,14 @@ final class Screens {
     /** The Tools page's rows (item 45: Link test moved here, for a set-up board in one of the phone's groups). */
     static List<String> tools(boolean linkTest, boolean nfc, boolean detailed) {
         List<String> l = new ArrayList<>();
-        if (linkTest) { l.add(LINK_TEST); l.add(RANGE); l.add(LONG); }
+        if (linkTest) { l.add(RANGE); l.add(LONG); }   // LoRat: the link test is on the board's page
         if (nfc) l.add(NFC);
         if (detailed && !Product.VEHICLES) l.add(DETAILED);
         return l;
     }
 
     /** The Tools row's grey line on the board page. */
-    static String toolsLine(boolean linkTest) { return (linkTest ? "Link test, range test, long test, " : "") + "NFC tag"; }
+    static String toolsLine(boolean linkTest) { return (linkTest ? "Range test, long test, " : "") + "NFC tag"; }
 
     /** The Troubleshooting menu. */
     static List<String> trouble() { return Arrays.asList(LIGHTS); }

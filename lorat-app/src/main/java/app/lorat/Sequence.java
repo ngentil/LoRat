@@ -81,8 +81,15 @@ class Sequence {
     /** A warning line (amber). */
     void note(String line) { post(new Object[]{"note", line, -1, now()}); }
 
-    /** Live progress inside a stage (no hold). */
-    void progress(int pct) { post(new Object[]{"pct", null, pct, now()}); }
+    /** Live progress inside a stage (no hold). Only the newest waits its turn, so the counter doesn't trail behind the work. */
+    void progress(int pct) {
+        ui.post(() -> {
+            Object[] last = queue.peekLast();
+            if (last != null && last[0].equals("pct")) queue.pollLast();
+            queue.add(new Object[]{"pct", null, pct, now()});
+            pump();
+        });
+    }
 
     /** Runs `r` on the UI thread once what's queued before it has been shown, and carries on. */
     void pause(Runnable r) { post(new Object[]{"run", r, -1, now()}); }
@@ -138,7 +145,8 @@ class Sequence {
             default:
                 setPct((int) e[2]);
         }
-        if (!a.holdSteps || hold == 0) { pump(); return; }
+        // Steps are held for a moment so they can be read, but not once the real work is getting ahead of the screen
+        if (!a.holdSteps || hold == 0 || queue.size() > 2) { pump(); return; }
         pumping = true;
         ui.postDelayed(() -> { pumping = false; pump(); }, hold);
     }

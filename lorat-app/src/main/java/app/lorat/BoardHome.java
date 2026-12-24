@@ -192,6 +192,7 @@ class BoardHome extends LivePage {
                 case Screens.STATS: a.row(l, r, "What's on now, peers, uptime, restarts, dropouts", v -> new StatsPage(a).show()); break;
                 case Screens.RADIO: a.row(l, r, "Bluetooth, channel, long range" + (useLora(cfg) ? ", LoRa" : "") + " and signal, for every board", v -> new RadioPage(a, null).show()); break;
                 case Screens.GROUPS: a.groupsSection(); break;
+                case Screens.LINK_TEST: a.row(l, r, LinkCheck.LINE, v -> new LinkCheck(a).show()); break;
                 case Screens.LORAT: a.row(l, r, LoRat.line(info), v -> new LoRat(a).show()); break;
                 default:
                     if (m == null) m = a.list();
@@ -408,9 +409,6 @@ class BoardHome extends LivePage {
         LinearLayout l = a.list();
         for (String r : Screens.tools(g != null && set, g != null, !older)) {
             switch (r) {
-                case Screens.LINK_TEST:
-                    a.row(l, r, "Pings to " + (tx ? "each RX" : "the TX") + ": answered first try, after five tries, signal both ways, round trip", v -> new LoRat(a).linkTest());
-                    break;
                 case Screens.RANGE: a.row(l, r, "Walk away: it keeps sending and keeps a list, with GPS if it's on", v -> new LoRat(a).rangeTest()); break;
                 case Screens.LONG: a.row(l, r, "Leave it running: a message every 30 seconds, for hours", v -> new LoRat(a).longTest()); break;
                 case Screens.SURVEY: a.row(l, r, "Signal from the other boards", v -> new SurveyPage(a).show()); break;

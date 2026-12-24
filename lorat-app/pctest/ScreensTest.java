@@ -19,11 +19,11 @@ public class ScreensTest {
         // A set-up board in a group, with outputs and other groups on the phone: the LoRat page, and no radio menu,
         // security sequences or Bluetooth rows.
         List<String> b = Screens.board(true, true, true, false, true);
-        assert b.equals(Arrays.asList(Screens.GROUP, "Outputs", "Board stats", "LoRat", "Tools", "Board", "Troubleshooting", "Your groups")) : b;
+        assert b.equals(Arrays.asList("Link test", Screens.GROUP, "Outputs", "Board stats", "LoRat", "Tools", "Board", "Troubleshooting", "Your groups")) : b;
         for (String gone : new String[]{"Radio", "Security", "Disconnect Bluetooth", "Connect to another board", "Readings"})
             assert !b.contains(gone) : gone + " can't work over LoRat";
         // asking for Bluetooth rows changes nothing: there's no Bluetooth
-        assert Screens.board(true, true, false, true, true).equals(Arrays.asList(Screens.GROUP, "Board stats", "LoRat", "Tools", "Board", "Troubleshooting", "Your groups"));
+        assert Screens.board(true, true, false, true, true).equals(Arrays.asList("Link test", Screens.GROUP, "Board stats", "LoRat", "Tools", "Board", "Troubleshooting", "Your groups"));
 
         // A blank board: stats, the LoRat page (it says what's missing), tools, board and troubleshooting.
         b = Screens.board(false, false, false, false, false);
@@ -37,10 +37,10 @@ public class ScreensTest {
 
         // Tools: LoRat's link test, range test and long test for a set-up board. No site
         // survey, relay finder or card reader tester.
-        assert Screens.tools(true, true, false).equals(Arrays.asList("Link test", "Range test", "Long test", "Write an NFC tag"))
+        assert Screens.tools(true, true, false).equals(Arrays.asList("Range test", "Long test", "Write an NFC tag"))
                 : Screens.tools(true, true, false);
-        assert !Screens.tools(false, false, false).contains("Link test");
-        assert Screens.toolsLine(true).startsWith("Link test") && !Screens.toolsLine(false).contains("Link test");
+        assert !Screens.tools(false, false, false).contains("Range test") && !Screens.board(false, false, false, false, false).contains("Link test");
+        assert Screens.toolsLine(true).startsWith("Range test") && !Screens.toolsLine(false).contains("Range test");
         assert Screens.REWIRE.equals("Rewire this board") && !Screens.rewireLine(true).equals(Screens.rewireLine(false));
 
         assert Screens.trouble().equals(Arrays.asList("What the light means"));

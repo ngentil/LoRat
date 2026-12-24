@@ -1650,7 +1650,7 @@ class Setup extends LivePage {
         c.put("led", new JSONObject().put("pin", bd.ledPin).put("type", bd.ledType).put("active_low", bd.ledLow));
         if (Product.LORAT) {
             // LoRat: the only link. Each pair's key is made from the group key by the board itself. An RX listens to its TX;
-            // a TX to the RXs set up so far (up to 4), so a TX is plugged in again after each new RX (LoRat.java says so).
+            // a TX to the RXs set up so far (up to 4), so a TX is plugged in again after each new RX (LinkCheck.tellPeers).
             c.put("link", "lorat");
             JSONArray peers = new JSONArray();
             if (isTx) { for (JSONObject b : otherRx()) if (peers.length() < 4) peers.put(b.optString("node")); }
@@ -1700,6 +1700,9 @@ class Setup extends LivePage {
             JSONArray old = new JSONArray();
             for (int c : oldCh) if (!now.contains(c)) old.put(c);
             st.put("old_ch", old);
+            JSONArray told = new JSONArray();       // the RXs its settings name (config() above)
+            for (JSONObject b : otherRx()) if (told.length() < 4) told.put(b.optString("node"));
+            st.put("told", told);
             if (joined) st.put("place", place);
             int[] cable = Job.cable(bd);
             if (cable != null) st.put("cable", new JSONObject().put("tx", cable[0]).put("rx", cable[1]));
@@ -1840,9 +1843,14 @@ class Setup extends LivePage {
         final ToRx g = a.guide instanceof ToRx && ((ToRx) a.guide).gid.equals(group.optString("id")) ? (ToRx) a.guide : new ToRx(a, group.optString("id"), txNode, ToRx.UNPLUG_RX);
         g.rxSaved(nodeId, place + " RX");   // unplugging this RX moves on to the next one
         if (!g.queue.isEmpty()) primary(a.page, "Next: the " + g.nameOf(g.queue.get(0)), v -> g.open(ToRx.UNPLUG_RX));
-        else a.button(a.page, "Add another RX", v -> g.open(ToRx.UNPLUG_RX));
+        else {
+            // LoRat: the TX was set up before this RX was, so it hasn't heard of it. The link test asks for the TX, tells it, and carries on.
+            primary(a.page, "Done. Test the link", v -> { a.guide = null; new LinkCheck(a).show(); });
+            dim(a.page, "It'll ask you to plug the TX back in, so it can be told about this RX. Leave this RX on its own power.");
+            a.button(a.page, "Add another RX", v -> g.open(ToRx.UNPLUG_RX));
+        }
         final Runnable end = Job.vehicle(type) ? () -> go(this::wire) : this::leave;   // vehicles: one last step
-        (g.queue.isEmpty() ? primary(a.page, "Finish", v -> end.run()) : a.button(a.page, "Finish", v -> leave())).setAlpha(1f);
+        (g.queue.isEmpty() ? a.button(a.page, "Finish", v -> end.run()) : a.button(a.page, "Finish", v -> leave())).setAlpha(1f);
         a.back(this::leave);
         anotherTx();
         a.button(a.page, "Optional: pairing lock and " + ComboPage.ghostName(type != null && Job.vehicle(type)), v -> { a.guide = null; new ComboPage(a).show(); }).setAlpha(0.8f);

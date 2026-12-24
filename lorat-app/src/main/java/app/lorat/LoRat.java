@@ -14,7 +14,6 @@ import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.nio.charset.StandardCharsets;
@@ -39,20 +38,22 @@ final class LoRat extends LivePage {
     /** The Board menu row's line. */
     static String line(JSONObject info) { return "Peers, signal, ping, messages and power"; }
 
-    private static final int MAIN = 0, LINK = 1, RANGE = 2, LONG = 3, LOUD = 5, WIPE = 6, SWITCH = 7, PILOT = 8, REPORT = 9;
+    private static final int MAIN = 0, RANGE = 2, LONG = 3, LOUD = 5, WIPE = 6, SWITCH = 7, PILOT = 8;
     private int mode = MAIN;
     private Runnable afterWipe;
-    private volatile JSONObject link;          // the board's "lorat" object, from {"cmd":"partners"}
+    volatile JSONObject link;          // the board's "lorat" object, from {"cmd":"partners"}
     private volatile String said = "";          // the last tool's result, in words
     private volatile boolean toolBusy;
     private int pick;                           // which partner the tools talk to
     private final List<double[]> rows = new ArrayList<>();
     private volatile JSONObject runNow;
-    private volatile StringBuilder tape;       // while a test report is being made: what the app asked and the board answered
+    volatile StringBuilder tape;               // while a link test runs: what the app asked and the board answered
 
     LoRat(MainActivity a) { super(a); }
 
-    void linkTest() { mode = LINK; show(); }
+    LivePage owner;                             // the link test uses these tools from a page of its own
+
+    private boolean on() { return owner == null ? running : owner.running; }
 
     void rangeTest() { a.withGps(() -> { mode = RANGE; show(); }); }
 
@@ -66,12 +67,10 @@ final class LoRat extends LivePage {
     @Override
     void build() {
         switch (mode) {
-            case LINK: buildLinkTest(); break;
             case RANGE: buildRun(true); break;
             case LONG: buildRun(false); break;
             case LOUD: buildLoudness(); break;
             case PILOT: buildPilot(); break;
-            case REPORT: buildReport(); break;
             case WIPE: buildWipe(); break;
             case SWITCH: buildSwitch(); break;
             default: buildMain(); break;
@@ -85,13 +84,13 @@ final class LoRat extends LivePage {
         new Thread(() -> { try { r.run(); } catch (Exception e) { said = "Stopped: " + e.getMessage(); toolBusy = false; } }).start();
     }
 
-    private JSONObject cmd(String... kv) throws Exception {
+    JSONObject cmd(String... kv) throws Exception {
         JSONObject c = new JSONObject();
         for (int i = 0; i + 1 < kv.length; i += 2) c.put(kv[i], kv[i + 1]);
         return c;
     }
 
-    private JSONObject ask(JSONObject c, int ms) {
+    JSONObject ask(JSONObject c, int ms) {
         JSONObject r;
         try {
             r = a.node.poll(c, ms);
@@ -100,21 +99,27 @@ final class LoRat extends LivePage {
             try { r = new JSONObject().put("error", "The board didn't answer: " + e.getMessage()); } catch (Exception x) { return null; }
         }
         StringBuilder t = tape;
-        if (t != null && !r.optBoolean("waiting")) synchronized (t) {   // a test report is being made: keep everything, but not "still waiting"
+        if (t != null && !r.optBoolean("waiting")) synchronized (t) {   // a link test is running: keep everything, but not "still waiting"
             String at = new java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.ROOT).format(new java.util.Date());
             t.append(at).append("  > ").append(Trace.mask(c.toString())).append("\n").append(at).append("  < ").append(Trace.mask(r.toString())).append("\n");
         }
         return r;
     }
 
-    private static String err(JSONObject r) { return r == null ? "The board didn't answer" : r.optString("error"); }
+    static String err(JSONObject r) { return r == null ? "The board didn't answer" : r.optString("error"); }
 
-    private String node() {
+    String node() {
         String[] ps = LoRatText.partners(link);
         return ps.length == 0 ? "" : ps[Math.min(pick, ps.length - 1)];
     }
 
-    private void readLink() {
+    /** The tools talk to this peer from now on. */
+    void aim(String node) {
+        String[] ps = LoRatText.partners(link);
+        for (int i = 0; i < ps.length; i++) if (ps[i].equals(node)) pick = i;
+    }
+
+    void readLink() {
         try {
             JSONObject r = ask(cmd("cmd", "partners"), 3000);
             if (r != null && r.optJSONObject("lorat") != null) link = r.optJSONObject("lorat");
@@ -122,7 +127,7 @@ final class LoRat extends LivePage {
     }
 
     /** Sends one LoRat message and waits for how it ended. Runs on the worker. */
-    private JSONObject tool(String what, String... extra) {
+    JSONObject tool(String what, String... extra) {
         try {
             JSONObject c = cmd("cmd", "lorat", "do", what);
             String n = node();
@@ -133,7 +138,7 @@ final class LoRat extends LivePage {
             boolean slow = link != null && link.optBoolean("slow");
             int most = slow ? 180 : 40;                                 // seconds: five tries and their gaps fit well inside this
             long until = System.currentTimeMillis() + most * 1000L;
-            while (running && System.currentTimeMillis() < until) {
+            while (on() && System.currentTimeMillis() < until) {
                 sleep(300);
                 JSONObject g = ask(cmd("cmd", "lorat", "do", "result"), slow ? 15000 : 4000);   // it can be busy reading a message
                 if (!err(g).isEmpty()) return g;
@@ -189,7 +194,7 @@ final class LoRat extends LivePage {
 
         a.sub("Testing");
         LinearLayout testing = a.list();
-        a.row(testing, "Test report", "Runs a test by itself and writes it up: settings, lock, pings, signal and how the board coped, with the raw log underneath", v -> { mode = REPORT; show(); });
+        a.row(testing, Screens.LINK_TEST, LinkCheck.LINE, v -> new LinkCheck(a).show());
 
         a.sub("Signal acquisition");
         LinearLayout find = a.list();
@@ -211,7 +216,7 @@ final class LoRat extends LivePage {
         words("What the words mean", LoRatText.LINK_WORDS);
         a.back(a::boardPage);
 
-        work(() -> { while (running) { readLink(); sleep(2000); } });
+        work(() -> { LinkCheck.tellPeers(this); while (running) { readLink(); sleep(2000); } });
         every(500, () -> {
             JSONObject l = link;
             result.setText(said);
@@ -239,170 +244,11 @@ final class LoRat extends LivePage {
         });
     }
 
-    private String name(String node) {
+    String name(String node) {
         JSONObject g = a.store.groupOf(node);
         JSONObject b = g == null ? null : Store.boardIn(g, node);
         String n = b == null ? "" : b.optString("name");
         return n.isEmpty() ? "Board " + node : n;
-    }
-
-    // ================= the test report =================
-
-    private JSONObject report;                 // the one being made. Kept in a file, so it's still there after swapping boards
-    private volatile boolean testing;
-    private volatile String step = "";
-
-    private java.io.File reportFile() { return new java.io.File(a.getFilesDir(), "lorat-test-report.json"); }
-
-    private JSONObject report() {
-        if (report == null) {
-            try (java.io.FileInputStream f = new java.io.FileInputStream(reportFile())) {
-                java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
-                byte[] b = new byte[8192];
-                for (int n; (n = f.read(b)) > 0; ) o.write(b, 0, n);
-                report = new JSONObject(new String(o.toByteArray(), StandardCharsets.UTF_8));
-            } catch (Exception e) { report = TestReport.fresh(); }
-        }
-        return report;
-    }
-
-    private void keepReport() {
-        synchronized (reportLock) {
-            java.io.File to = reportFile(), next = new java.io.File(to.getPath() + ".new");
-            try (java.io.FileOutputStream o = new java.io.FileOutputStream(next)) { o.write(report.toString().getBytes(StandardCharsets.UTF_8)); }
-            catch (Exception e) { step = "Couldn't save the report on the phone: " + e.getMessage(); return; }
-            if (!next.renameTo(to)) step = "Couldn't save the report on the phone";
-        }
-    }
-
-    private final Object reportLock = new Object();
-
-    private String appVersion() {
-        try { return a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
-    }
-
-    private void buildReport() {
-        a.title("Test report");
-        LinearLayout c = a.card();
-        c.setKeepScreenOn(true);
-        a.text(c, "Tap Run the test, and leave this page open. It waits for the two boards to lock, sends " + TestReport.PINGS + " pings, and writes everything down. Then plug in the other board, come back here and run it again. Both go in the same report.", 14, false);
-        EditText where = a.edit(c, report().optString("note"), "Where, if you like: same room");
-        TextView now = a.text(c, "", 15, true);
-        a.mainButton(c, "Run the test on this board", v -> {
-            if (testing || toolBusy) { a.toastPage("It's already running"); return; }
-            note(where);
-            work(this::runReport);
-        });
-        a.button(c, "Share the report", v -> {
-            if (testing) { a.toastPage("Wait for the test to finish"); return; }
-            note(where);
-            String words = TestReport.text(report(), appVersion());
-            a.shareFiles(java.util.Collections.singletonMap("LoRat test report.txt", words.getBytes(StandardCharsets.UTF_8)), "LoRat test report", "The report first, then the raw log. No keys are in it.");
-        });
-        a.button(c, "Start a new report", v -> {
-            if (testing) { a.toastPage("Wait for the test to finish"); return; }
-            a.confirm("Start a new report?", "The one on this phone is cleared. Share it first if you want to keep it.", () -> { report = TestReport.fresh(); step = ""; keepReport(); show(); });
-        });
-        about(c, "It uses whatever settings the boards have, and doesn't change any. If you've started the pilot carrier on both boards, it times that instead of the scan.");
-        a.sub("So far");
-        TextView soFar = a.text(a.card(), "", 14, false);
-        words("What the words mean", LoRatText.REPORT_WORDS);
-        a.back(this::main);
-        every(500, () -> {
-            now.setText(step);
-            StringBuilder b = new StringBuilder();
-            JSONArray runs = report().optJSONArray("runs");
-            for (int i = 0; runs != null && i < runs.length(); i++) {
-                JSONObject r = runs.optJSONObject(i);
-                b.append(i + 1).append(". ").append(r.optString("name")).append(", ").append(r.optString("when")).append("\n")
-                        .append(testing && i == runs.length() - 1 ? "Running now" : TestReport.headline(r)).append("\n\n");
-            }
-            soFar.setText(b.length() == 0 ? "Nothing yet" : b.toString().trim());
-        });
-    }
-
-    private void note(EditText where) {
-        try { report().put("note", where.getText().toString().trim()); } catch (Exception ignored) {}
-        keepReport();
-    }
-
-    /** One board's test, start to finish. Runs on the worker; leaving the page stops it, and what it had is kept. */
-    private void runReport() {
-        testing = true;
-        StringBuilder t = new StringBuilder();
-        tape = t;
-        JSONObject run = new JSONObject();
-        String before = report().optString("log");
-        String ended = "stopped: the page was closed";
-        try {
-            step = "Reading the board…";
-            JSONObject info = ask(cmd("cmd", "info"), 4000);
-            link = null;
-            readLink();
-            String me = info.optString("node");
-            run.put("when", new java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.ENGLISH).format(new java.util.Date()))
-                    .put("node", me).put("name", me.isEmpty() ? "Unknown board" : name(me)).put("info", info).put("pings", new JSONArray());
-            report().getJSONArray("runs").put(run);
-            if (link != null) run.put("link0", link);
-            run.put("stats0", ask(cmd("cmd", "stats"), 4000));
-            String no = TestReport.cant(link);
-            String to = node();
-            run.put("peer", to);
-            if (!no.isEmpty()) { ended = no; return; }
-            boolean slow = link.optBoolean("slow");
-
-            // wait for the lock
-            long t0 = System.currentTimeMillis(), until = t0 + TestReport.waitS(slow) * 1000L;
-            boolean first = true, ok = false;
-            while (running && System.currentTimeMillis() < until) {
-                if (!first) readLink();
-                JSONObject q = link.optJSONObject("pilot");
-                boolean on = q != null && q.optBoolean("on");
-                if (on) run.put("pilot", true);
-                if (TestReport.locked(TestReport.peer(link, to))) {
-                    ok = true;
-                    run.put("locked", true).put("locked_ms", System.currentTimeMillis() - t0);
-                    if (first) run.put("already", true);
-                    if (on && q.optInt("took_ms") > 0) run.put("pilot_ms", q.optInt("took_ms"));
-                    break;
-                }
-                first = false;
-                step = "Waiting for the boards to lock: " + (System.currentTimeMillis() - t0) / 1000 + " s so far, " + TestReport.waitS(slow) / 60 + " minutes at most";
-                sleep(2000);
-            }
-            if (!running) return;
-            if (!ok) { ended = "no lock in " + TestReport.waitS(slow) / 60 + " minutes"; return; }
-            keepReport();
-
-            for (int i = 0; i < TestReport.PINGS && running; i++) {
-                step = "Ping " + (i + 1) + " of " + TestReport.PINGS + ". " + TestReport.answered(run) + " answered so far";
-                JSONObject r = tool("ping");
-                if (!running) return;
-                if (!err(r).isEmpty()) { ended = "a ping couldn't be sent: " + err(r); return; }
-                run.getJSONArray("pings").put(r);
-            }
-            if (!running) return;
-            step = "Asking for the signal both ways";
-            run.put("signal", tool("signal"));
-            if (running) ended = "done";
-        } catch (Exception e) {
-            ended = "stopped: " + e.getMessage();
-        } finally {
-            try {
-                if (!ended.startsWith("stopped: the page")) {        // the last readings, unless the page is on its way out
-                    readLink();
-                    if (link != null) run.put("link1", link);
-                    run.put("stats1", ask(cmd("cmd", "stats"), 4000));
-                }
-                run.put("ended", ended);
-                tape = null;
-                synchronized (t) { report().put("log", before + "\n--- " + run.optString("name") + ", " + run.optString("when") + "\n" + t); }
-            } catch (Exception ignored) {}
-            tape = null;
-            step = ended.equals("done") ? "Done. Plug in the other board and run it there too, or share the report." : "Finished: " + ended + ". It's in the report.";
-            keepReport();
-            testing = false;
-        }
     }
 
     // ================= the pilot carrier =================
@@ -425,7 +271,7 @@ final class LoRat extends LivePage {
         about(in, "Start it on both boards. Each one forgets where its peer was, so it's a fair test. It stops by itself after 10 minutes. The time that counts is on the board you started last.");
         words("What you're looking at", LoRatText.PILOT_WORDS);
         a.back(this::main);
-        work(() -> { while (running) { readLink(); JSONObject q = link == null ? null : link.optJSONObject("pilot"); sleep(q != null && q.optBoolean("on") ? 800 : 2000); } });
+        work(() -> { LinkCheck.tellPeers(this); while (running) { readLink(); JSONObject q = link == null ? null : link.optJSONObject("pilot"); sleep(q != null && q.optBoolean("on") ? 800 : 2000); } });
         JSONObject[] last = new JSONObject[1];
         every(200, () -> {
             JSONObject l = link, q = l == null ? null : l.optJSONObject("pilot");
@@ -556,32 +402,6 @@ final class LoRat extends LivePage {
             f.put("lorat-board.txt", b.toString().getBytes(StandardCharsets.UTF_8));
             ui.post(() -> a.shareFiles(f, "LoRat board numbers", "The board's numbers. No keys are in it."));
         });
-    }
-
-    // ================= link test =================
-
-    private void buildLinkTest() {
-        a.title("Link test");
-        LinearLayout c = a.card();
-        a.text(c, "Sends 20 pings to " + (node().isEmpty() ? "the peer" : name(node())) + ", one after another. Each ping gets up to five tries.", 14, false);
-        TextView out = a.text(c, "", 15, true);
-        a.mainButton(c, "Start", v -> work(() -> {
-            if (link == null) readLink();
-            int first = 0, five = 0, none = 0;
-            long rtt = 0;
-            for (int i = 0; i < 20 && running; i++) {
-                JSONObject r = tool("ping");
-                if (!err(r).isEmpty()) { said = err(r); break; }
-                if (r.optBoolean("answered")) { five++; if (r.optInt("tries") <= 1) first++; rtt += r.optInt("rtt_ms"); } else none++;
-                int n = i + 1;
-                said = n + " of 20 sent.\n" + first + " answered first try (" + LoRatText.pct(first, n) + "%)\n" + five + " answered within five tries ("
-                        + LoRatText.pct(five, n) + "%)\n" + none + " " + LoRatText.NO_ANSWER.toLowerCase() + (five > 0 ? "\nRound trip " + rtt / five + " ms on average" : "");
-            }
-            readLink();
-        }));
-        words("What the words mean", LoRatText.TEST_WORDS);
-        a.back(a::boardPage);
-        every(500, () -> out.setText(said));
     }
 
     // ================= range and long tests, heat map =================
