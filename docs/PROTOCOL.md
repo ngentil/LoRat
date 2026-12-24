@@ -18,7 +18,7 @@ It's still a protocol: it has rules for who talks, when, and what counts as an a
 This kind of security is called **transmission security (TRANSEC)**: protecting the signal itself, not just the words inside it. Military radios do it by letting a secret key choose their frequencies. That isn't new, and neither is HMAC.
 LoRat's part is putting the whole conversation into the pattern, so the pattern also proves who sent it and what it says.
 
-There's a version with drawings in [the design brief](LoRat-design-brief.pdf), pages 6 to 14.
+There's a version with drawings in [the design brief](LoRat-design-brief.pdf), pages 6 to 9 and 12 to 16.
 
 ### Compared with TCP
 
