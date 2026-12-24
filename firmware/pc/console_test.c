@@ -7,6 +7,7 @@
 extern uint32_t fake_ms; extern int fake_restarts; extern char fake_out[]; extern int fake_out_n;
 extern int fake_pin_mode[], fake_pin_level[], fake_pin_in[];
 extern char fake_settings[]; extern int fake_settings_n;
+static uint32_t json_work[LORAT_WORK / 4];
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n   last answer: %s\n", __LINE__, #c, fake_out); fails++; } } while (0)
 
@@ -19,7 +20,7 @@ static const char *cmd(const char *s) {
 static int has(const char *s) { return strstr(fake_out, s) != 0; }
 
 int main(void) {
-  lorat_init(0);
+  lorat_init(0, json_work);
   cmd("{\"cmd\":\"info\"}");
   CHECK(has("\"link\":\"lorat\"") && has("\"ok\":true"));
   CHECK(has("\"forbidden_pins\":\"19,20,26,27,28,29,30,31,32,33,34,35,36,37\""));
@@ -87,7 +88,7 @@ int main(void) {
   CHECK(has("\"dbm\":2"));
   // the settings come back after a power cut, with the key, and outputs start off
   fake_pin_level[5] = 0;
-  lorat_init(0);
+  lorat_init(0, json_work);
   CHECK(fake_pin_level[5] == 1);
   cmd("{\"cmd\":\"info\"}");
   CHECK(has("\"name\":\"Back pump\"") && has("\"switch\":true") && has("\"dbm\":2"));
@@ -102,7 +103,7 @@ int main(void) {
   CHECK(has("\"ok\":false") && has("one boost step"));
   cmd("{\"cmd\":\"set\",\"lorat\":{\"boost\":1}}");
   CHECK(has("\"ok\":true") && has("\"boost\":1"));
-  lorat_init(0);
+  lorat_init(0, json_work);
   CHECK(lorat_tx_boost() == 1);
   cmd("{\"cmd\":\"set\",\"lorat\":{\"boost\":15}}");
   CHECK(has("\"ok\":false"));
@@ -113,7 +114,7 @@ int main(void) {
   // slow mode, kept through a power cut
   cmd("{\"cmd\":\"set\",\"lorat\":{\"slow\":true}}");
   CHECK(has("\"ok\":true") && has("\"slow\":true"));
-  lorat_init(0);
+  lorat_init(0, json_work);
   cmd("{\"cmd\":\"set\",\"lorat\":{\"slow\":false}}");
   CHECK(has("\"slow\":false"));
   // how hard it listens
@@ -127,7 +128,7 @@ int main(void) {
   // wipe
   cmd("{\"cmd\":\"reset\"}");
   CHECK(fake_restarts == 1);
-  lorat_init(0);
+  lorat_init(0, json_work);
   cmd("{\"cmd\":\"info\"}");
   CHECK(!has("Back pump"));
   if (!fails) printf("console tests passed\n");

@@ -3,7 +3,8 @@
 #pragma once
 #include "air.h"
 
-void lorat_init(const rx_mem_t *mem);   // mem: the first-byte tables in PSRAM (0 if there's none)
+#define LORAT_WORK 6000                 // bytes, lined up to 4
+void lorat_init(const rx_mem_t *mem, void *work);   // work: LORAT_WORK bytes for reading JSON.   // mem: the first-byte tables in PSRAM (0 if there's none)
 void lorat_loop(void);                  // between the radio's runs
 void lorat_serial_byte(int c);          // a byte from the app
 int lorat_line_waiting(void);

@@ -39,6 +39,7 @@ typedef struct {
   uint32_t core0_busy_pct, core1_busy_pct, quarter_us_max, quarter_us_avg, lost_samples, heard_pct, slips, runs, run_fails;
   uint32_t core0_rest_pct, core1_rest_pct;      // how much of the time each core has slept since the last time this was asked
   uint32_t prep_us, restore_us, prep_max_us, restore_max_us, late_sends, sha_hw, psram_kb;
+  uint32_t stack0_left, stack1_left;            // bytes of each core's stack that have never been used
   uint32_t fail_by[10], fail_lane, fail_detail, fail_units;   // why the radio's runs failed (ESP_FAIL_*, control.h), and the last one
 } hw_stats_t;
 void hw_stats(hw_stats_t *s);

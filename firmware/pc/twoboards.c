@@ -121,7 +121,7 @@ static void boot(int who, const char *name, const char *other, int tx) {
   b->name = name;
   if (!b->mem.next) {
     for (int t = 0; t < SLOTS; t++) b->mem.tab[t] = malloc(PIPS * FIRST);
-    b->mem.next = malloc(PIPS * NEXT); b->mem.lost = malloc(PIPS * LOSTN); b->mem.sum = malloc(FIRST * 2); b->mem.looks = malloc(LOOKSIZE * 2);
+    b->mem.next = malloc(PIPS * NEXT); b->mem.lost = malloc(PIPS * LOSTN); b->mem.sum = malloc(FIRST * 2); b->mem.looks = malloc(LOOKSIZE * 2); b->mem.tone = malloc(TONESIZE);
   }
   int32_t xtal = b->p.peer[0].xtal_hz; int has = b->p.peer[0].has_xtal;   // kept in the board's settings
   proto_init(&b->p, name, tx, 60, act, rand32);

@@ -32,8 +32,12 @@ void pattern(const hmac_t *k, const sha_t *prefix, const char *rest, size_t n, u
 // lost: PIPS x LOSTN (160 KB). Row p of a table holds every pattern's p-th spot.
 // Big memory the receiver is given: PSRAM on a board. sum: one score per first-byte pattern while a message is read.
 // looks: the last four pips' spectra, for slow mode (LOOKSIZE values; 0 if it's never used).
+// tone: rx_tone's working space (TONESIZE bytes, lined up to 4; 0 if it's never used).
+#define TONE_SIDE 106                   // spots looked at each side of the middle: +-48.5 kHz
+#define TONE_ALL (4 * TONE_SIDE + 3)    // half spots, and one more at each end
+#define TONESIZE (TONE_ALL * 5)
 #define LOOKSIZE (4 * 2 * BINS)
-typedef struct { uint8_t *tab[SLOTS], *next, *lost; uint16_t *sum, *looks; } rx_mem_t;
+typedef struct { uint8_t *tab[SLOTS], *next, *lost; uint16_t *sum, *looks; uint8_t *tone; } rx_mem_t;
 
 // One pip's points to add to every pattern's score: up to 10,240 of them. With defer set, the board's other core does it a piece at a time.
 typedef struct {
@@ -126,7 +130,6 @@ void rank_all(rx_t *r, int half);
 // the clearest so far in best. A message's hopping tones don't count, however loud: the tone has to stay put.
 #define TONE_PIPS 32
 #define TONE_PIPS_SLOW 256
-#define TONE_SIDE 106                   // spots looked at each side of the middle: +-48.5 kHz
 typedef struct { int halves, db10, noise10; } tone_t;    // half spots from the middle; tone and noise in tenths of a dB below full scale. noise10 0: nothing yet
 void rx_tone(rx_t *r, tone_t *best);
 void rank_spots(rx_t *r, int shift);

@@ -89,7 +89,7 @@ SLOW static uint32_t crc32(const uint8_t *p, int n) {
   while (n--) { c ^= *p++; for (int k = 0; k < 8; k++) c = c & 1 ? (c >> 1) ^ 0xEDB88320u : c >> 1; }
   return ~c;
 }
-static uint32_t set_buf[1024];
+static uint32_t set_buf[1024] __attribute__((section(".bss2")));   // SRAM2: on the chip, so it can be read while the flash can't. The key passes through it
 // Flash can't be read through the cache while it's being written: both caches are suspended around the ROM calls, and
 // this runs from RAM. Core 1 is waiting in its own RAM loop.
 static int __attribute__((noinline)) flash_write_sector(uint32_t addr, const uint32_t *data, int len) {

@@ -62,6 +62,11 @@ int hw_set_gain(int gain) {
 }
 int hw_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor) { return lorat_tone(spot, dbm, ms, boost, sensor); }
 int hw_temp_x10(void) { return lorat_temp_x10(); }
+// How much of each core's stack has never been used: it's filled with a mark at the start, and this counts what's left of it
+extern uint32_t _stack0_start, _stack1_start, core0_stack_top, core1_stack_top;
+#define STACK_MARK 0x5AC35AC3u
+static void mark_stack(uint32_t *from, uint32_t *to) { while (from < to) *from++ = STACK_MARK; }
+static uint32_t stack_left(const uint32_t *p, const uint32_t *top) { const uint32_t *q = p; while (q < top && *q == STACK_MARK) q++; return (uint32_t)(q - p) * 4; }
 void hw_stats(hw_stats_t *s) {
   memset(s, 0, sizeof *s);
   // Core 0 catches samples and runs the receiver. Over 100 means it can't keep up, and samples are being lost
@@ -80,6 +85,7 @@ void hw_stats(hw_stats_t *s) {
   s->heard_pct = since ? (uint32_t)(feed.took * 100 / since) : 0;   // the rest: breaks, sending, and samples lost
   s->slips = stream_slips;
   s->runs = runs; s->run_fails = run_fails;
+  s->stack0_left = stack_left(&_stack0_start, &core0_stack_top); s->stack1_left = stack_left(&_stack1_start, &core1_stack_top);
   lorat_turnround(&s->prep_us, &s->restore_us, &s->prep_max_us, &s->restore_max_us);
   s->late_sends = late_sends; s->sha_hw = sha_hw; s->psram_kb = psram_bytes / 1024;
   s->core1_busy_pct = capture_stat(ESP_STAT_SERVICE_MAX1) / 4608u;   // its longest unit in the last run, of the 460,800 cycles it has
@@ -158,7 +164,7 @@ static uint32_t rest_time(void) {
 // Listening tried four ways at start-up, 8 runs of up to 50 ms each. From the least to the most: catching the samples only, then with
 // the filter, then with the main loop's checks, then all of it with the receiver. The first one that fails says where to look.
 // Then all of it again with the cores resting while they wait (rest.h). If that's any worse, they don't rest.
-static char listen_note[600];
+static char listen_note[600] __attribute__((section(".bss2")));
 static char *say(char *o, const char *s) { while (*s && o < listen_note + sizeof listen_note - 1) *o++ = *s++; *o = 0; return o; }
 static char *say_n(char *o, uint32_t v) {
   char d[11]; int i = 10; d[10] = 0;
@@ -207,6 +213,8 @@ static unsigned listen_test(air_t *a, int first, int last) {
 extern uint32_t _bss2_start, _bss2_end;
 extern void (*__init_array_start[])(void), (*__init_array_end[])(void);
 void app_main(void) {
+  mark_stack(&_stack0_start, (uint32_t *)__builtin_frame_address(0) - 64);     // well below what's in use now
+  mark_stack(&_stack1_start, &core1_stack_top);                                // core 1 hasn't started
   for (uint32_t *p = &_bss2_start; p < &_bss2_end; p++) *p = 0;
   for (void (**f)(void) = __init_array_start; f < __init_array_end; f++) (*f)();   // C++ objects (Ratcomms' router)
   start_begin();       // before anything that could fail
@@ -248,7 +256,8 @@ void app_main(void) {
   uint32_t eff;
   if (radio_ok) radio_ok = radio_set(ESP_SET_RATE, ESP_RATE_16M, &eff) == CTL_OK && radio_set(ESP_SET_WIDTH, 20, &eff) == CTL_OK;
   start_stage(ST_SETTINGS);
-  rx_mem_t mem = {{0}, 0, 0, 0, 0};
+  rx_mem_t mem = {{0}, 0, 0, 0, 0, 0};
+  void *json = (void *)CAPTURE_BANK_BASE;         // the console's working space. With no PSRAM the radio never starts, so bank 0 is free
   if (psram_ok) {
     // PSRAM: three first-byte tables, the next-byte and "lost" tables, the scores, and the ROM's data during a run
     for (int t = 0; t < SLOTS; t++) mem.tab[t] = ps + (uint32_t)t * PIPS * FIRST;
@@ -258,12 +267,14 @@ void app_main(void) {
     static uint16_t looks[LOOKSIZE];                // slow mode's last four spectra: small, and read all the time, so not in PSRAM
     mem.looks = looks;
     capture_rom_save = (uint32_t *)(mem.sum + FIRST);
+    mem.tone = (uint8_t *)capture_rom_save + 0x4000;
+    json = mem.tone + 0x1000;
   }
   // a line on the chip's first serial port, for the bench (the app talks over USB)
   static char why[96];
   int vec = selftest_vectors(why, sizeof why, (void *)CAPTURE_BANK_BASE, 0x10000);   // bank 0: free until the first run
   esp_rom_printf("LoRat %s: psram %d, sha unit %d, radio %d, vectors %s\n", LORAT_VERSION, psram_ok, sha_hw, radio_ok, vec ? "pass" : why);
-  lorat_init(psram_ok ? &mem : 0);
+  lorat_init(psram_ok ? &mem : 0, json);
   start_stage(ST_LISTEN);
 #ifndef LORAT_NO_RADIO
   unsigned good = 0;

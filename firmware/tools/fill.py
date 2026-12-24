@@ -28,4 +28,4 @@ print(f"{'region':26} {'used':>9} {'of':>9} {'left':>9}  {'%':>4}")
 for name, start, length, what in REGIONS:
     used = sum(size for s, a, size in secs if start <= a < start + length)
     print(f"{name:26} {used:9d} {length:9d} {length - used:9d}  {100 * used // length:3d}%")
-print("PSRAM: first-byte patterns 3 x 640 KB, next-byte 32 KB, lost 160 KB, scores 20 KB, ROM data 10 KB = 2143 KB of 8192 KB (26%), at 0x3C800000")
+print("PSRAM: first-byte patterns 3 x 640 KB, next-byte 32 KB, lost 160 KB, scores 20 KB, ROM data 16 KB, tone finder 4 KB, JSON 6 KB = 2158 KB of 8192 KB (26%), at 0x3C800000")

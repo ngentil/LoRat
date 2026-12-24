@@ -26,7 +26,7 @@ typedef struct {
   uint32_t check;
 } rec_t;
 #define REC ((volatile rec_t *)0x50001000u)   // RTC slow memory: kept through every reset but a power cut
-static char note[640];
+static char note[640] __attribute__((section(".bss2")));
 static uint32_t skip;
 
 static inline __attribute__((always_inline)) uint32_t sum(void) {

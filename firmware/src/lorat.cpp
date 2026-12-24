@@ -56,7 +56,8 @@ struct Cfg {
 #define IN_SRAM2 __attribute__((section(".bss2")))
 static Cfg cfg IN_SRAM2;
 static char scratch[7168] IN_SRAM2;
-static jtok_t toks[300] IN_SRAM2;          // the console's and the settings' JSON      // settings as text, coming in or going out, and the self test's working space
+static jtok_t *toks;                       // the console's and the settings' JSON: where each part is, never what it says. In PSRAM
+//                                            // scratch: settings as text, coming in or going out, and the self test's working space
 static proto_t P;
 static air_t A;
 static rx_mem_t MEM;
@@ -84,7 +85,7 @@ struct RunStat { bool on; int peer; uint32_t every, until, nextAt, sent, first, 
 static RunStat range, lt;
 static uint32_t lastTempCheck; static int lastTemp = -1000; static bool tooHot;
 static uint32_t lightQuietUntil, blinkUntil;
-static char lineOut[3072] __attribute__((section(".dram1_bss")));
+static char lineOut[3584] __attribute__((section(".dram1_bss")));
 
 int lorat_tx_dbm(void) { return cfg.dbm; }
 int lorat_tx_boost(void) { return cfg.boost; }
@@ -769,6 +770,7 @@ static void handleLine(const char *line, int n) {
     jw_uint(&w, "turn_prep_us", s.prep_us); jw_uint(&w, "turn_back_us", s.restore_us);
     jw_uint(&w, "turn_prep_us_max", s.prep_max_us); jw_uint(&w, "turn_back_us_max", s.restore_max_us);
     jw_uint(&w, "late_sends", s.late_sends); jw_bool(&w, "sha_unit", s.sha_hw); jw_uint(&w, "psram_kb", s.psram_kb);
+    jw_uint(&w, "stack0_left", s.stack0_left); jw_uint(&w, "stack1_left", s.stack1_left);
     jw_end_obj(&w);
     jw_key_obj(&w, "air");
     jw_uint(&w, "listen_ups_heard", A.ch.rx.heard_listen); jw_uint(&w, "lost_heard", A.ch.rx.heard_lost);
@@ -961,7 +963,9 @@ void lorat_serial_byte(int c) {
 }
 int lorat_line_waiting(void) { return lineN > 0; }
 
-void lorat_init(const rx_mem_t *mem) {
+static_assert(sizeof(jtok_t) * 300 <= LORAT_WORK, "room for the JSON");
+void lorat_init(const rx_mem_t *mem, void *work) {
+  toks = (jtok_t *)work;
   if (mem) MEM = *mem;
   uint8_t mac[6]; hw_mac(mac);
   nodeId = (uint32_t)mac[2] << 24 | mac[3] << 16 | mac[4] << 8 | mac[5];

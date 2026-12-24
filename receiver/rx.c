@@ -166,9 +166,10 @@ static int tenths_db(float v) {
 __attribute__((section(".slow_code"), noinline))
 #endif
 void rx_tone(rx_t *r, tone_t *best) {
-  enum { ALL = 4 * TONE_SIDE + 3, MID = 2 * TONE_SIDE + 1 };
-  static float sum[ALL];
-  static uint8_t up_for[ALL];             // how many of the pips each place was louder than that pip's average in, up to 255
+  enum { ALL = TONE_ALL, MID = 2 * TONE_SIDE + 1 };
+  if (!r->mem.tone) return;
+  float *sum = (float *)r->mem.tone;
+  uint8_t *up_for = r->mem.tone + ALL * sizeof *sum;   // how many of the pips each place was louder than that pip's average in, up to 255
   static int n;
   const int pips = r->slow ? TONE_PIPS_SLOW : TONE_PIPS;
   int top = 1, up = 0;
@@ -177,7 +178,7 @@ void rx_tone(rx_t *r, tone_t *best) {
   v_window(x, (const int16_t (*)[2])r->ring + r->at, 1 << up);
   v_fft512(x, (const int16_t (*)[2])TW);
   if (n >= pips) n = 0;
-  if (!n) { memset(sum, 0, sizeof sum); memset(up_for, 0, sizeof up_for); }
+  if (!n) { memset(r->mem.tone, 0, TONESIZE); }
   const float back = 4.0f / (float)(1u << 2 * up) / (32768.0f * 32768.0f);      // to a share of full scale
   static const uint8_t R[8] = {0, 4, 2, 6, 1, 5, 3, 7};      // the FFT leaves its answers in bit-reversed order
 #define WHERE(i) (R[((i) - MID) & 7] << 6 | R[((i) - MID) >> 3 & 7] << 3 | R[((i) - MID) >> 6 & 7])

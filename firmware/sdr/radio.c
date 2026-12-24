@@ -119,10 +119,11 @@ static bool calibrate_phy(void)
     phy_init_param_set(1);
     phy_bbpll_en_usb(true);
 
-    static esp_phy_calibration_data_t calibration;
-    memset(&calibration, 0, sizeof(calibration));
-    read_mac(calibration.mac);
-    int result = register_chipv7_phy(&phy_init_data, &calibration, PHY_RF_CAL_FULL);
+    /* LoRat: in capture bank 0, which is free until the first capture. It's only used here, and it was 1.9 KB of the scarce memory. */
+    esp_phy_calibration_data_t *calibration = (esp_phy_calibration_data_t *)CAPTURE_BANK_BASE;
+    memset(calibration, 0, sizeof(*calibration));
+    read_mac(calibration->mac);
+    int result = register_chipv7_phy(&phy_init_data, calibration, PHY_RF_CAL_FULL);
 
     /* The PHY and RNG clocks stay on: the dump registers stop responding
      * without them. The Bluetooth clock is not needed. */

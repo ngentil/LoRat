@@ -25,6 +25,8 @@ MEMORY {
 }
 
 
+LORAT_HOT = 0x3FC9A800;
+
 SECTIONS {
     .flash.rodata : ALIGN(16) {
         KEEP(*(.rodata.app_desc))
@@ -39,6 +41,7 @@ SECTIONS {
         *selftest.o(.literal .literal.* .text .text.*) *main.o(.literal .literal.* .text .text.*)
         *start.o(.literal .literal.* .text .text.*) *(.slow_code .slow_code.*)
         *proto.o(.literal .literal.* .text .text.*) *radio.o(.literal .literal.* .text .text.*) *libphy.a:*(.literal .literal.* .text .text.*)
+        *air.o(.literal.heard .text.heard)
         *rx.o(.text.setup .text.rx_init .text.rx_first .text.rx_lost .text.rx_lost_key .text.rx_rekey .text.hmac_key .text.rx_expect .text.rx_set_slow .text.calls .text.rx_set_slot)
         *air.o(.text.names .text.air_init .text.air_set_slow .text.air_rekey .text.air_sent)
         *phy_init_data.o(.literal .literal.* .text .text.*) *rtc_*.o(.literal .literal.* .text .text.*)
@@ -63,8 +66,9 @@ SECTIONS {
 
     /* 0x3FC97000 to 0x3FC9FFFF is in the same 64 KB block of memory as core 0's code, and 0x3FCA0000 on is a block of its own. A
      * block does one thing at a time, so data in the first makes core 0 wait for its own instructions: that's why it took 17% longer
-     * than core 1 over the same samples. So the order here matters: what's seldom used goes first, then the receiver's biggest
-     * array (it starts _ZL1A, and laps over into the second block), then everything used for every sample. */
+     * than core 1 over the same samples. So the order here matters: what's seldom used goes first, then a gap with the spare room in
+     * it, then the receiver's biggest array (it starts _ZL1A, and laps over into the second block), then everything used for every
+     * sample. LORAT_HOT is where the array starts: as late as it can, so as little as possible shares core 0's block. */
     .data : ALIGN(16) {
         __init_array_start = .;
         KEEP(*(SORT(.init_array.*))) KEEP(*(.init_array))
@@ -77,6 +81,8 @@ SECTIONS {
     .bss (NOLOAD) : ALIGN(16) {
         _bss_start = .;
         *(EXCLUDE_FILE(*rx.o *dsp_fast.o *dsp_fast_core1.o *lorat.o *capture.o *feed.o) .bss EXCLUDE_FILE(*rx.o *dsp_fast.o *dsp_fast_core1.o *lorat.o *capture.o *feed.o) .bss.* COMMON .sbss .sbss.*)
+    } > data
+    .hot_bss LORAT_HOT (NOLOAD) : ALIGN(16) {
         *lorat.o(.bss._ZL1A)
         *lorat.o(.bss .bss.*) *capture.o(.bss .bss.*) *feed.o(.bss .bss.*)
         *rx.o(.bss .bss.*) *dsp_fast.o(.bss .bss.*) *dsp_fast_core1.o(.bss .bss.*)
@@ -95,8 +101,10 @@ SECTIONS {
     .dram1_bss (NOLOAD) : ALIGN(16) { *(.dram1_bss .dram1_bss.*) } > dram1
 
     .stacks (NOLOAD) : ALIGN(16) {
+        _stack0_start = .;
         . += 0x1800;
         core0_stack_top = .;
+        _stack1_start = .;
         . += 0x600;
         core1_stack_top = .;
     } > dram1
