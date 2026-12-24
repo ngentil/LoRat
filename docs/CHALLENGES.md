@@ -33,6 +33,7 @@ No two boards have been shown to hear each other yet. Each entry says how far it
 | 18 | [Signal acquisition is slow](#18-signal-acquisition-is-slow) | Simulated |
 | 19 | [The chip's fast memory ran out](#19-the-chips-fast-memory-ran-out) | Simulated |
 | 20 | [The TX was never told about its RX](#20-the-tx-was-never-told-about-its-rx) | Simulated |
+| 21 | [No board's setup could be saved](#21-no-boards-setup-could-be-saved) | Tested on a PC |
 
 ## The radio
 
@@ -330,6 +331,20 @@ Commit: [`667ab24`](https://github.com/ngentil/LoRat/commit/667ab24)
 **Checked** on a simulated board: the peers are added, kept through a power cut, and the key, inputs and power stay as they were. Not tried on a real one.
 
 Commit: [`0f00630`](https://github.com/ngentil/LoRat/commit/0f00630)
+
+### 21. No board's setup could be saved
+
+**Problem.** Found on a real board on 24 December 2026. Firmware 0.1.33 installed, was checked and started its radio. Then every save was refused: "this board's firmware is too old for that (it has lorat 0.1.33, it needs 0.28.0 or newer)". The app is a copy of Ratcomms, and 0.28.0 is the Ratcomms version that brought in separate keys. LoRat counts its own versions from 0.1.0, so every LoRat board looked too old, and updating couldn't help.
+
+The same log showed 27 "unknown command" answers in 2.5 seconds. The setup page's live input test asks the board to watch a pin (`peek`), and that command had been left out of the LoRat firmware.
+
+**Fix.** The key check always passes a LoRat board. The firmware has the live input test. It won't watch a pin that's an output or the board's light, and it puts the pins back afterwards. Saving an RX also no longer waits 12 seconds to hear a TX that hasn't been told about it yet.
+
+**Still open.** Some other pages (rules, readings, outputs) still compare against Ratcomms' numbers, and ask for an update that doesn't exist. They don't stop a setup or the link test. The phone doesn't set a LoRat board's clock for the same reason.
+
+**Checked** with the app's tests on a PC and the console tests on a simulated board. Not tried on a real one.
+
+Commit: [`718d1ad`](https://github.com/ngentil/LoRat/commit/718d1ad)
 
 ### 12. App and build faults
 
