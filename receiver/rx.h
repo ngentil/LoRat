@@ -122,11 +122,12 @@ void rx_quarter(rx_t *r, const int16_t (*x)[2]);                // 64 new sample
 void take(rx_t *r, const int16_t (*x)[2]);
 void spectrum(rx_t *r);
 void rank_all(rx_t *r, int half);
-// The loudness test: is there one steady tone, whatever its frequency? Call it once a pip. It adds up TONE_PIPS pips, then keeps the
-// clearest so far in best.
+// The loudness test: is there one steady tone, whatever its frequency? Call it once a pip. It adds up TONE_PIPS pips (more in slow mode), then keeps
+// the clearest so far in best. A message's hopping tones don't count, however loud: the tone has to stay put.
 #define TONE_PIPS 32
+#define TONE_PIPS_SLOW 256
 #define TONE_SIDE 106                   // spots looked at each side of the middle: +-48.5 kHz
-typedef struct { int spots, db10, noise10; } tone_t;     // spots from the middle; tone and noise in tenths of a dB below full scale. noise10 0: nothing yet
+typedef struct { int halves, db10, noise10; } tone_t;    // half spots from the middle; tone and noise in tenths of a dB below full scale. noise10 0: nothing yet
 void rx_tone(rx_t *r, tone_t *best);
 void rank_spots(rx_t *r, int shift);
 void add_listen(rx_t *r, int step, int pip);

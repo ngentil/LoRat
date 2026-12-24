@@ -170,6 +170,14 @@ final class LoRat extends LivePage {
             runTool("Message", "send", "text", t);
         });
 
+        a.sub("Quick find (new)");
+        LinearLayout qf = a.card();
+        TextView quickText = a.text(qf, "", 14, true);
+        a.text(qf, "Boards normally search for each other by themselves. This is a faster way to try: each board sends a short plain tone first, so the other can see where it is. The tone is only a hint. The key is still checked.\n\n"
+                + "Start it on both boards. It forgets where the partner was, so it's a fair test, and stops by itself after 10 minutes. The time that counts is the one on the board you started last.", 13, false).setTextColor(Cine.DIM);
+        a.button(qf, "Start quick find", v -> quick(false));
+        a.button(qf, "Stop quick find", v -> quick(true));
+
         a.sub("Settings");
         LinearLayout set = a.list();
         a.row(set, "Power", "Starts low. Goes up 2 dB at a time, with a warning", v -> powerPage());
@@ -190,6 +198,7 @@ final class LoRat extends LivePage {
             JSONObject l = link;
             result.setText(said);
             if (l == null) return;
+            quickText.setText(LoRatText.quick(l.optJSONObject("quick")));
             String s = (l.optBoolean("radio") ? "Radio on" : l.optBoolean("psram") ? "The radio didn't start" : "No PSRAM: LoRat needs an ESP32-S3 N16R8")
                     + ". " + l.optLong("khz") / 1000.0 + " MHz, " + l.optInt("dbm") + " dBm" + (l.optInt("boost") > 0 ? " + boost " + l.optInt("boost") : "") + (l.optBoolean("slow") ? ", slow" : "") + ". Chip " + l.optInt("temp_x10") / 10.0 + " °C"
                     + (l.optBoolean("too_hot") ? ", too hot to send" : "") + ".\nSwitch outputs: " + (l.optBoolean("switch") ? "on" : "off")
@@ -218,6 +227,17 @@ final class LoRat extends LivePage {
         JSONObject b = g == null ? null : Store.boardIn(g, node);
         String n = b == null ? "" : b.optString("name");
         return n.isEmpty() ? "Board " + node : n;
+    }
+
+    private void quick(boolean stop) {
+        if (toolBusy) { a.toastPage("Wait for the last one to finish"); return; }
+        bg(() -> {
+            JSONObject r = null;
+            try { JSONObject c = cmd("cmd", "lorat", "do", "quick"); if (stop) c.put("stop", 1); r = ask(c, 5000); } catch (Exception ignored) {}
+            String e = err(r);
+            if (r != null && r.optJSONObject("lorat") != null) link = r.optJSONObject("lorat");
+            ui.post(() -> { if (!e.isEmpty()) a.failed(e); else a.toastPage(stop ? "Stopped" : "Started. Now start it on the other board"); });
+        });
     }
 
     private void rollCall() {

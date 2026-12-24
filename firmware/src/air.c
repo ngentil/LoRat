@@ -135,6 +135,11 @@ int air_tune(const air_t *a) {
   if (a->tx_due) return a->out.expect && a->p->peer[a->out.peer].has_xtal ? a->home[a->out.peer] : a->tuned;   // ready for its answer
   if (a->meter_end || a->listen < 0) return 0;
   // a TX that's in touch with some of its RXs doesn't go looking all over for one that has gone quiet: it'd miss the others
+  if (a->quick_end && looking(a, a->listen)) {
+    if (a->hint_until) return a->hint_spot;
+    if (a->p->peer[a->listen].has_xtal && !(a->slice[a->listen] & 1)) return a->home[a->listen];
+    if (a->hint_misses < HINT_TRIES) return 0;                    // where a tone shows, however far off it is
+  }
   if (looking(a, a->listen)) {
     int others = 0;
     for (int i = 0; i < a->p->npeer; i++) others += i != a->listen && !looking(a, i);
@@ -159,7 +164,16 @@ static void found(air_t *a, int k, int shift) {
   q->xtal_hz = (int32_t)((int64_t)h * HALF_SPOT_MHZ / 1000); q->has_xtal = 1;
   int off = h - 2 * a->home[k];
   if (first || off > 6 || off < -6) a->home[k] = h >= 0 ? (h + 1) / 2 : -((1 - h) / 2);
-  a->slice[k] = 0; a->dwell = 0;
+  a->slice[k] = 0; a->dwell = 0; a->hint_until = 0; a->hint_misses = 0;
+}
+void air_quick(air_t *a, uint32_t now_ms, int on) {
+  a->hint_until = 0; a->hint_misses = 0; a->meter_end = 0;
+  a->p->hurry = on;
+  if (!on) { a->quick_end = 0; return; }
+  proto_forget(a->p, now_ms);
+  a->tx_due = 0; a->dwell = 0; a->quick_took = 0; a->hints = 0;
+  for (int i = 0; i < PROTO_PEERS; i++) { a->home[i] = 0; a->slice[i] = 0; }
+  a->quick_from = now_ms; a->quick_end = (now_ms + QUICK_MS) | 1;
 }
 void air_meter(air_t *a, uint32_t now_ms) { a->meter_end = (now_ms + METER_MS) | 1; }
 
@@ -223,6 +237,7 @@ int air_spare(air_t *a) {
 }
 int air_break_ok(const air_t *a, uint64_t ran_raw) {
   const rx_t *r = &a->ch.rx;
+  if (a->hint_until && a->tuned != a->hint_spot && !r->reading) return 1;      // quick find has seen a tone: go there now
   if (!r->reading) return !a->expecting && ran_raw >= RUN_RAW;
   return ran_raw >= READ_RUN_RAW * (a->slow ? SLOW : 1) && r->tick > r->btick && r->pip >= 4 && r->pip < 48;
 }
@@ -259,6 +274,16 @@ static void quarter(void *ctx) {
   a->loud_quarters++;
   a->dwell += 137;
   if (a->meter_end && !a->tuned && !r->reading && !(a->loud_quarters & 3)) rx_tone(r, &a->tone);
+  if (a->quick_end && !a->meter_end && !a->hint_until && !a->tuned && !r->reading && !a->expecting && !(a->loud_quarters & 3) && a->listen >= 0 && looking(a, a->listen)) {
+    tone_t t = {0};
+    rx_tone(r, &t);
+    if (t.noise10 && t.db10 - t.noise10 >= (a->slow ? HINT_DB10_SLOW : HINT_DB10)) {
+      a->hint_spot = t.halves >= 0 ? (t.halves + 1) / 2 : -((1 - t.halves) / 2);
+      // long enough for the rest of the tone and the "lost" listen-up behind it
+      a->hint_until = a->ch.raw + (uint64_t)(((a->slow ? BEACON_SLOW : BEACON) + 1) * 140 * (a->slow ? SLOW : 1) + 200) * (RAW_HZ / 1000);
+      a->hints++;
+    }
+  }
 }
 // A message or an answer has been read, or an answer didn't come. Dealing with it (keys, the reply's patterns, the outputs) takes
 // longer than the radio can wait, so the board ends the radio's run first (main.c), and air_poll does it.
@@ -315,9 +340,16 @@ int air_poll(air_t *a, uint64_t now_raw, int budget) {
     if ((int32_t)(now - a->meter_end) < 0) return 0;
     a->meter_end = 0; a->dwell = 0;
   }
+  if (a->quick_end) {
+    if (a->hint_until && now_raw >= a->hint_until) { a->hint_until = 0; a->hint_misses++; a->dwell = 0; }
+    int all = 1;
+    for (int i = 0; i < p->npeer; i++) all &= !looking(a, i);
+    if (all && !a->quick_took) a->quick_took = (now - a->quick_from) | 1;
+    if ((int32_t)(now - a->quick_end) >= 0) air_quick(a, now, 0);
+  }
   // Enough of this slice? A TX with several RXs listens to each in turn while it waits.
   int look = a->listen >= 0 && looking(a, a->listen);
-  if (look && a->dwell >= dwell_raw(a)) { a->slice[a->listen]++; a->dwell = 0; a->rotate_ms = now; look = 0; }
+  if (look && a->dwell >= dwell_raw(a)) { a->slice[a->listen]++; a->dwell = 0; a->rotate_ms = now; if (a->hint_misses >= HINT_TRIES) a->hint_misses = 0; look = 0; }
   if (p->npeer > 1 && !p->busy && !look && (int32_t)(now - a->rotate_ms) >= 0) {
     a->rotate_ms = now + LISTEN_ROTATE_MS * (a->slow ? SLOW : 1);
     air_rekey(a, (a->listen + 1) % p->npeer);
@@ -325,6 +357,12 @@ int air_poll(air_t *a, uint64_t now_raw, int budget) {
   }
   proto_poll(p, now, &a->out);
   if (!a->out.send) return 0;
+  if (a->quick_end && !a->out.slot) {       // a "lost": the tone goes in front, on the channel's own spot
+    const int n = a->slow ? BEACON_SLOW : BEACON;
+    memmove(a->out.spots[n], a->out.spots[0], (size_t)a->out.nsym * PIPS);
+    memset(a->out.spots[0], 64, (size_t)n * PIPS);
+    a->out.nsym += n;
+  }
   if (a->out.peer != a->listen) air_rekey(a, a->out.peer);   // its answer comes with that pair's key
   a->tx_due = 1; a->tx_at = now_raw;
   return 1;

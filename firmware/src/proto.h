@@ -28,6 +28,8 @@ typedef struct {
   uint32_t sess_ms;                     // when that session started, until its first message may go
   int reached;                        // we've had something that proves it can hear us, and we it: an answer, or a message in the session
   uint32_t unreached_ms;              // when we first heard "lost" from it with no such proof since (0 = no)
+  int asks;                           // quick find: how many of its "lost"s we've heard
+  int call_back;                      // and the next thing to send it is a "lost" of our own
   // receiving from this peer
   uint32_t got_slot; int got_num;     // the last message accepted: never acted on twice
   uint8_t got_ans[MAXLEN]; int got_ans_len;
@@ -90,6 +92,7 @@ typedef struct proto {
   int have_done;
   uint32_t stretch;                   // slow mode: the random waits are this many times as long, like everything else
   int maxlen;                         // the longest message, in bytes (shorter in slow mode)
+  int hurry;                          // quick find is on (air.c)
   uint32_t gap_ms;                    // from the end of a message to the start of its answer
   // dummy messages
   uint32_t dummy_avg_ms, dummy_next_ms;
@@ -111,6 +114,8 @@ void pair_key(const uint8_t group_key[32], const char *a, const char *b, uint8_t
 void session_key(const uint8_t pair[32], const uint8_t rnd[4], uint8_t out[32]);
 void hmac_sha256(const uint8_t *key, size_t kn, const void *msg, size_t n, uint8_t out[32]);
 
+// Forget the partners' crystals and sessions, as if they'd never met, and start asking for them now.
+void proto_forget(proto_t *p, uint32_t now_ms);
 uint32_t proto_slot(const proto_t *p, uint32_t now_ms);          // 0 while there's no clock
 void proto_set_time(proto_t *p, uint32_t now_ms, uint64_t epoch_ms);   // from the phone, or the other board
 const uint8_t *proto_key(const proto_t *p, int peer);            // the key its patterns are made with now

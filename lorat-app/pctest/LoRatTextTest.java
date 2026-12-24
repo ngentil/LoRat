@@ -53,6 +53,9 @@ public class LoRatTextTest {
         assert s.startsWith("heard 1 min ago, 1.5 kHz high. Here:") : s;
         s = LoRatText.loudness(new JSONObject().put("listening", true).put("gain", 40).put("above_noise_x10", 193).put("tone_x10", -412).put("noise_x10", -605).put("off_hz", 12817));
         assert s.startsWith("Tone found: 19.3 dB above the noise, 12.8 kHz high.") : s;
+        assert LoRatText.quick(null).equals("Not started");
+        assert LoRatText.quick(new JSONObject().put("on", true).put("s", 5)).equals("Looking: 5 seconds so far. No tone heard yet.");
+        assert LoRatText.quick(new JSONObject().put("on", true).put("s", 20).put("took_ms", 13200)).equals("Found in 13 seconds.");
         assert LoRatText.loudness(new JSONObject().put("above_noise_x10", 20)).startsWith("No clear tone");
         assert LoRatText.loudness(new JSONObject().put("listening", false)).startsWith("Listening for a tone now");
 

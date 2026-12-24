@@ -3,6 +3,10 @@
 # The firmware has been run on a real board, but two boards haven't heard each other yet. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
+New: Quick find, on the LoRat page. A faster way for two boards to find each other, with a short plain tone in front of the first messages. Start it on both boards. It's off unless you start it, and the normal search is unchanged
+On simulated boards it usually took about 13 seconds, against 76 for the normal search. In slow mode, about 36 seconds against 4 minutes
+Fixed: the loudness test could take the other board's messages for a tone. It now only counts a tone that stays put
+
 The first meeting now looks much further. Two boards' crystals can put them up to 48 kHz apart, and the receiver only looked 3.4 kHz either side, so it may never have found its partner. It now steps through 17 places until it does, then remembers
 On simulated boards they always found each other: usually in a minute or two, 4 minutes at worst. Slow mode usually took about 4 minutes, 11 at worst
 The LoRat page shows the search ("looking for it: 5 of 17"), then how far off the partner is

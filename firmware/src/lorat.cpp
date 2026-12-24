@@ -588,6 +588,11 @@ static const char *notOverLoRat(const char *cmd) {
   return nullptr;
 }
 
+static void jw_obj_quick(jw_t *w, uint32_t now) {
+  jw_key_obj(w, "quick");
+  jw_bool(w, "on", A.quick_end != 0); jw_uint(w, "s", (now - A.quick_from) / 1000); jw_uint(w, "took_ms", A.quick_took); jw_uint(w, "tones", A.hints);
+  jw_end_obj(w);
+}
 static void linkJson(jw_t *w, uint32_t now) {
   char h[9];
   jw_key_obj(w, "lorat");
@@ -596,6 +601,9 @@ static void linkJson(jw_t *w, uint32_t now) {
   jw_uint(w, "dummy_s", cfg.dummyS); jw_bool(w, "clock", P.has_clock); jw_uint(w, "slot", proto_slot(&P, now));
   jw_bool(w, "too_hot", tooHot); jw_int(w, "temp_x10", lastTemp);
   jw_uint(w, "would_have_switched", wouldCount);
+  if (A.quick_end || A.quick_took) {            // quick find: how long it has been going, and how long it took if it's done
+    jw_obj_quick(w, now);
+  }
   jw_arr(w, "partners");
   for (int i = 0; i < P.npeer; i++) {
     const peer_t &q = P.peer[i];
@@ -850,6 +858,17 @@ static void handleLine(const char *line, int n) {
       }
       startOk(&w); runJson(&w, r); jw_end_obj(&w); return send(&w);
     }
+    if (!strcmp(what, "quick")) {                // quick find: forget where the partners are, and find them again with tones
+      if (json_int(&d, json_get(&d, 0, "stop"), 0)) air_quick(&A, now, 0);
+      else {
+        if (!linkUp) return replyError("This board isn't set up with a partner yet");
+        if (!radioUp) return replyError("The radio didn't start");
+        if (tooHot) return replyError("The chip is too hot to send. Let it cool down");
+        if (tool.waiting) return replyError("A message is still going out. Try again in a moment");
+        air_quick(&A, now, 1);
+      }
+      startOk(&w); linkJson(&w, now); jw_end_obj(&w); return send(&w);
+    }
     if (!strcmp(what, "tone")) {
       int spot = (int)json_int(&d, json_get(&d, 0, "spot"), 64);
       long ms = json_int(&d, json_get(&d, 0, "ms"), 1000);
@@ -904,14 +923,14 @@ static void handleLine(const char *line, int n) {
       // is what's in one spot, 458 Hz wide. Both are against full scale, so they only compare on one board at one gain
       if (A.tone.noise10) {
         jw_int(&w, "tone_x10", A.tone.db10); jw_int(&w, "noise_x10", A.tone.noise10);
-        jw_int(&w, "above_noise_x10", A.tone.db10 - A.tone.noise10); jw_int(&w, "off_hz", (long)A.tone.spots * 45776 / 100);
+        jw_int(&w, "above_noise_x10", A.tone.db10 - A.tone.noise10); jw_int(&w, "off_hz", (long)A.tone.halves * 22888 / 100);
       }
       jw_bool(&w, "listening", A.meter_end != 0);  // false the first time: ask again after the tone
       air_meter(&A, now);
       A.loudest = 0; A.loud_quarters = 0; A.tone = tone_t{};
       jw_end_obj(&w); return send(&w);
     }
-    return replyError("lorat: do is one of ping, signal, status, time, rollcall, send, range, long, tone, strongest, temp, measure, result");
+    return replyError("lorat: do is one of ping, signal, status, time, rollcall, send, range, long, quick, tone, strongest, temp, measure, result");
   }
   const char *why = notOverLoRat(cmd);
   if (why) return replyError(why);

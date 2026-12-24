@@ -22,6 +22,16 @@
 #define DWELL_MS 2500u                  // listening time for each, not counting what was spent sending. Four times as long in slow mode
 #define METER_MS 60000u                 // the loudness test: listen on the channel's own frequency, and send nothing, for this long
 
+// Quick find, only when it's asked for. Both boards put a plain steady tone in front of every "lost", which shows up anywhere in 48 kHz at
+// one listen. The board that hears it tunes there at once and is in time for the "lost" itself. The tone has no key, so it's only a hint:
+// a fake one costs a second or so. Nothing is believed until a "lost" made with the pair's key is read, as always.
+#define BEACON 2                        // the tone's length in symbols of 0.14 s...
+#define BEACON_SLOW 3                   // ...or 0.56 s in slow mode
+#define HINT_DB10 40                    // how far above the noise it must be, in tenths of a dB
+#define HINT_DB10_SLOW 13               // (slow mode adds up eight times as many pips, so less is enough)
+#define HINT_TRIES 4                    // after this many tones with no "lost" behind them, one turn of the ordinary search
+#define QUICK_MS 600000u                // it stops by itself after 10 minutes
+
 // The receiver's sound path: the radio's mirrored samples, turned the right way, the DC spike moved out of the way,
 // cut down to 117.1875 kHz, then to the receiver a quarter pip at a time.
 typedef struct {
@@ -70,6 +80,12 @@ typedef struct {
   int home[PROTO_PEERS];                // where to listen for each partner, once it's been heard
   uint32_t slice[PROTO_PEERS];          // how many slices have been tried since it was last heard
   uint32_t dwell;                       // raw samples heard from this slice so far
+  // quick find
+  uint32_t quick_from, quick_end;       // when it was started, and when it stops (0 = off)
+  uint32_t quick_took;                  // how long it took until every partner was in touch, in ms (0 = not yet)
+  uint64_t hint_until;                  // tuned to a tone until this raw sample (0 = no)
+  int hint_spot, hint_misses;
+  uint32_t hints;                       // tones followed, for the stats
   // the loudness test
   uint32_t meter_end;                   // when it stops listening for a tone (0 = it isn't)
   tone_t tone;                          // the clearest tone since it was last asked
@@ -83,6 +99,7 @@ void air_rekey(air_t *a, int peer);     // listen with this peer's key now
 int air_tune(const air_t *a);           // where the receiver should be tuned now. The board tunes it there between runs, then sets a->tuned
 int air_searching(const air_t *a, int peer, int *at, int *of);   // 1 while it's looking for this partner: on slice at, of so many
 void air_meter(air_t *a, uint32_t now_ms);   // start listening for a tone, or carry on for another METER_MS
+void air_quick(air_t *a, uint32_t now_ms, int on);   // quick find: forget the partners' crystals and look again, with tones
 // The radio's samples. Call air_poll often too. Both return 1 when there's something to send now (air_take_tx).
 void air_samples(air_t *a, const int16_t (*iq)[2], int n);
 int air_poll(air_t *a, uint64_t now_raw, int budget);  // budget: how many first-byte patterns there's time to work out

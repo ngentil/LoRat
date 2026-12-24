@@ -166,34 +166,43 @@ static int tenths_db(float v) {
 __attribute__((section(".slow_code"), noinline))
 #endif
 void rx_tone(rx_t *r, tone_t *best) {
-  static float sum[2 * TONE_SIDE + 3];
+  enum { ALL = 4 * TONE_SIDE + 3, MID = 2 * TONE_SIDE + 1 };
+  static float sum[ALL];
+  static uint8_t up_for[ALL];             // how many of the pips each place was louder than that pip's average in, up to 255
   static int n;
-  enum { ALL = 2 * TONE_SIDE + 3 };
+  const int pips = r->slow ? TONE_PIPS_SLOW : TONE_PIPS;
   int top = 1, up = 0;
   for (int i = 0; i < 4; i++) if (r->peak[i] > top) top = r->peak[i];
   while (top << (up + 1) < 16384) up++;
   v_window(x, (const int16_t (*)[2])r->ring + r->at, 1 << up);
   v_fft512(x, (const int16_t (*)[2])TW);
-  if (n >= TONE_PIPS) n = 0;
-  if (!n) memset(sum, 0, sizeof sum);
+  if (n >= pips) n = 0;
+  if (!n) { memset(sum, 0, sizeof sum); memset(up_for, 0, sizeof up_for); }
   const float back = 4.0f / (float)(1u << 2 * up) / (32768.0f * 32768.0f);      // to a share of full scale
+  static const uint8_t R[8] = {0, 4, 2, 6, 1, 5, 3, 7};      // the FFT leaves its answers in bit-reversed order
+#define WHERE(i) (R[((i) - MID) & 7] << 6 | R[((i) - MID) >> 3 & 7] << 3 | R[((i) - MID) >> 6 & 7])
+  float all = 0;
   for (int i = 0; i < ALL; i++) {
-    int f = 2 * (i - TONE_SIDE - 1) & 511, k = 0;
-    for (int b = 0; b < 9; b++) k |= (f >> b & 1) << (8 - b);
-    float re = x[k][0], im = x[k][1];
-    sum[i] += (re * re + im * im) * back;
+    const float re = x[WHERE(i)][0], im = x[WHERE(i)][1];
+    all += re * re + im * im;
   }
-  if (++n < TONE_PIPS) return;
-  int b = 1;
-  for (int i = 2; i < ALL - 1; i++) if (sum[i] > sum[b]) b = i;
+  all /= ALL;
+  for (int i = 0; i < ALL; i++) {
+    const float re = x[WHERE(i)][0], im = x[WHERE(i)][1], now = re * re + im * im;
+    sum[i] += now * back;
+    if (now > all && up_for[i] < 255) up_for[i]++;
+  }
+  if (++n < pips) return;
+  // Noise alone beats the average in 37 pips of 100. A steady tone does it in most of them, and one hop of a message in hardly any
+  const int most = r->slow ? pips * 46 / 100 : pips * 60 / 100;
+  int b = 0;
   float noise = 0;
   int m = 0;
-  for (int i = 0; i < ALL; i++) if (i < b - 3 || i > b + 3) { noise += sum[i]; m++; }
-  noise = noise / m + 1e-20f;
-  if (sum[b] < sum[b - 1] || sum[b] < sum[b + 1]) return;       // only the edge of the radio's own spike, which is further out
-  // the noise is one spot's worth
-  int db = tenths_db(sum[b] / TONE_PIPS + 1e-20f), nd = tenths_db(noise / TONE_PIPS);
-  if (!best->noise10 || db - nd > best->db10 - best->noise10) { best->spots = b - TONE_SIDE - 1; best->db10 = db; best->noise10 = nd; }
+  for (int i = 1; i < ALL - 1; i++) if (up_for[i] >= most && sum[i] >= sum[i - 1] && sum[i] >= sum[i + 1] && (!b || sum[i] > sum[b])) b = i;
+  for (int i = 0; i < ALL; i++) if (!b || i < b - 6 || i > b + 6) { noise += sum[i]; m++; }
+  noise = noise / m + 1e-20f;             // the noise is one spot's worth
+  const int nd = tenths_db(noise / pips), db = b ? tenths_db(sum[b] / pips + 1e-20f) : nd;
+  if (!best->noise10 || db - nd > best->db10 - best->noise10) { best->halves = b ? b - MID : 0; best->db10 = db; best->noise10 = nd; }
 }
 // Slow mode: a tick is one normal pip, and the slow pip that just ended is the last four of them. Add up how much energy each bin had
 // in the four, each against how loud that bin usually is. Steady tones add up; noise averages out.

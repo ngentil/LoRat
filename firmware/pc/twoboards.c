@@ -6,6 +6,7 @@
 //   twoboards messages <n> <dB>     n of every kind, at that signal strength: none may be read wrong or acted on twice
 //   twoboards attacks               recordings played back, a played-back "lost", the wrong key, every spot blasted
 //   twoboards find <Hz> <dB> <seed> two boards that have never met, with crystals this far apart. How long until they're in touch?
+//   twoboards quick <Hz> <dB> <seed> [fake]   the same with quick find on both, and with someone else sending tones too
 //   twoboards tone                  the loudness test finds a steady tone, and how far off it is
 //   twoboards powercut              each board loses power in turn; they must find each other again
 #include <math.h>
@@ -391,13 +392,56 @@ static int tone(void) {
     }
     run_for(2.2);
     tone_t *q = &B[1].a.tone;
-    double snr = (q->db10 - q->noise10) / 10., hz = q->spots * SPOT_HZ;
+    double snr = (q->db10 - q->noise10) / 10., hz = q->halves * SPOT_HZ / 2;
     if (i < 0) printf("nothing sending: clearest %.1f dB above the noise\n", snr);
     else printf("a tone %.0f dB above the noise, %.0f Hz off: found %.1f dB, %.0f Hz\n", dbs[i], off[i], snr, hz);
     if (i < 0) fails += snr > 5; else fails += fabs(hz - off[i]) > SPOT_HZ ||      // in noise it can pick the spot next door
                                      snr < dbs[i] - 5 || snr > dbs[i] + 3;
   }
-  return fails;
+  // a loud message, hopping about: not a tone
+  memset(&B[1].a.tone, 0, sizeof B[1].a.tone);
+  tx_t *t = &txs[ntx++ % MAXTX];
+  t->from = 0; t->start = now; t->n = 14; t->amp = amp_for(30); t->blast = 0; t->hold = 1;
+  for (int i = 0; i < 14 * PIPS; i++) t->spots[i / PIPS][i % PIPS] = (uint8_t)(uni() * SPOTS);
+  run_for(2.2);
+  const int up = B[1].a.tone.db10 - B[1].a.tone.noise10;
+  printf("a loud message: clearest %.1f dB above the noise\n", up / 10.);
+  return fails + (up > 40);
+}
+// Quick find on both boards, the second started a few seconds after the first. fake: someone else sends steady tones as well.
+static int quick(double hz, double db, int fake) {
+  db_now = db;
+  boot(0, "1a2b3c4d", "5e6f7081", 1); boot(1, "5e6f7081", "1a2b3c4d", 0);
+  B[0].xtal = 0; B[1].xtal = hz;
+  proto_set_time(&B[0].p, raw_ms(now), 1767225600000ull);
+  run_for(2 + uni() * 3);
+  air_quick(&B[0].a, raw_ms(now), 1);
+  run_for(uni() * 5);
+  air_quick(&B[1].a, raw_ms(now), 1);
+  const uint64_t t0 = now;
+  double met = 0;
+  uint64_t next = 0;
+  while (now - t0 < 600 * (uint64_t)FS) {
+    if (fake && now >= next) {
+      tx_t *t = &txs[ntx++ % MAXTX];
+      t->from = 2; t->start = now; t->n = 2; t->amp = amp_for(db); t->blast = 0; t->hold = slow_mode ? SLOW : 1;
+      memset(t->spots, (int)(uni() * 128), sizeof t->spots);
+      next = now + (uint64_t)((1 + uni()) * (slow_mode ? SLOW : 1) * FS);
+    }
+    run_for(.1);
+    if (B[0].p.peer[0].has_xtal && B[1].p.peer[0].has_xtal && !met) met = (now - t0) / FS;
+    if (B[0].a.quick_took && B[1].a.quick_took) break;
+  }
+  const int ok = B[0].a.quick_took && B[1].a.quick_took;
+  printf("%.0f Hz apart, quick find%s: %s after %.0f s (offsets known at %.0f s), %u and %u tones followed, they make it %d and %d Hz\n", hz, fake ? " with fake tones about" : "", ok ? "found" : "NOT found",
+         (now - t0) / FS, met, B[0].a.hints, B[1].a.hints, B[0].p.peer[0].xtal_hz, B[1].p.peer[0].xtal_hz);
+  if (!ok) return 1;
+  const uint8_t m[1] = {B_PING};
+  while (B[0].p.busy) run_for(.05);
+  proto_send(&B[0].p, 0, m, 1, raw_ms(now));
+  const int r = wait_done(0, slow_mode ? 160 : 40);
+  if (r != R_ANSWERED) printf("but a ping wasn't answered\n");
+  return r != R_ANSWERED;
 }
 static int powercut(void) {
   int fails = 0;
@@ -433,6 +477,7 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "powercut")) return powercut();
   if (!strcmp(argv[1], "find")) return find(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10);
   if (!strcmp(argv[1], "tone")) return tone();
+  if (!strcmp(argv[1], "quick")) return quick(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10, argc > 5);
   if (!strcmp(argv[1], "one")) {         // debugging: only the RX sends ("lost"); does the TX hear it?
     quiet[0] = 1; db_now = 10; start(0);
     rx_t *r = &B[0].a.ch.rx;

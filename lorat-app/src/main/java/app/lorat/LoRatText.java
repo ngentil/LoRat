@@ -129,6 +129,15 @@ final class LoRatText {
         return String.format(Locale.ROOT, "%.1f kHz %s", Math.abs(hz) / 1000.0, hz < 0 ? "low" : "high");
     }
 
+    /** How quick find is going, from the board's "quick". */
+    static String quick(JSONObject q) {
+        if (q == null) return "Not started";
+        int took = q.optInt("took_ms");
+        if (took > 0) return String.format(Locale.ROOT, "Found in %.0f seconds.", Math.max(1, took / 1000.0)) + (q.optBoolean("on") ? "" : " Quick find is off now.");
+        if (!q.optBoolean("on")) return "Off. It didn't find its partner.";
+        return "Looking: " + q.optInt("s") + " seconds so far. " + (q.optInt("tones") == 0 ? "No tone heard yet." : "Tones followed: " + q.optInt("tones") + ".");
+    }
+
     /** The loudness test's reading, from the board's "measure" answer. */
     static String loudness(JSONObject r) {
         if (!r.has("above_noise_x10")) return r.optBoolean("listening") ? "Nothing measured yet. Wait a few seconds and read it again."
