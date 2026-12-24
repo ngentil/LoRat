@@ -11,6 +11,7 @@ As of 24 December 2026. These come out of [the challenges thus far](CHALLENGES.m
 - [ ] **Slow mode keeps up on a board.** Pass: `stats` shows core 0 under 100% and no samples lost over 10 minutes of listening. So far: 6 minutes at 92%, with 0.01% lost, on firmware 0.1.25. Lighter firmware since then: expect about 48%.
 - [ ] **Find the strongest tone setting,** then run step 2a with it as well as the maker's own setting.
 - [ ] **Two boards find each other.** The receiver now searches the whole 48 kHz the crystals can be out by. On simulated boards it usually takes a minute or two, or about 4 minutes in slow mode. Pass: both boards show how far off the other is, and a ping gets an answer.
+- [ ] **Quick find.** The same, started from the app on both boards. On simulated boards it usually takes about 13 seconds, or 36 in slow mode. Pass: it finds the partner faster than the normal search did, and a ping gets an answer.
 - [ ] **Steps 3 and 4 in slow mode.** Pass: as written below.
 - [ ] **Normal speed keeps up.** The timing model in `firmware/pc/test_feed.c` now loses nothing. Pass: a board loses nothing either, over 10 minutes, and reads messages at normal speed.
 

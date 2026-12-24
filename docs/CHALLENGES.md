@@ -30,6 +30,7 @@ No two boards have been shown to hear each other yet. Each entry says how far it
 | 15 | [Core 0 was slower than core 1 at the same job](#15-core-0-was-slower-than-core-1-at-the-same-job) | Simulated |
 | 16 | [Deaf for 8% of the time, and warm](#16-deaf-for-8-of-the-time-and-warm) | Simulated |
 | 17 | [The search for a partner was far too narrow](#17-the-search-for-a-partner-was-far-too-narrow) | Simulated |
+| 18 | [The first meeting is slow](#18-the-first-meeting-is-slow) | Simulated |
 
 ## The radio
 
@@ -83,7 +84,9 @@ Commit: [`ac3fcf0`](https://github.com/ngentil/LoRat/commit/ac3fcf0)
 
 **Fix.** The tone holds one spot for its whole length. The listener keeps the loudest level that lasted a whole pip, by taking the lowest of four quarters, so a click doesn't count. Reading it clears it.
 
-**Improved since.** That level covered the whole width the radio hears, so Wi-Fi could pass for the tone. The listener now averages 32 pips' spectrums over 48 kHz either side and picks the one spot that stands out (`rx_tone()`). It reports how far that is above the noise and how far off frequency, to within a spot (458 Hz). While it does this the board sends nothing. In simulation, tones from 3 to 20 dB above the noise were found up to 48 kHz off, reading up to about 2 dB out. With nothing sending, the clearest was 2.4 dB. Wi-Fi itself wasn't simulated. Not tried on a board. Commit: [`c47003c`](https://github.com/ngentil/LoRat/commit/c47003c)
+**Improved since.** That level covered the whole width the radio hears, so Wi-Fi could pass for the tone. The listener now averages 32 pips' spectrums over 48 kHz either side and picks the one spot that stands out (`rx_tone()`). It reports how far that is above the noise and how far off frequency, to within a spot (458 Hz). While it does this the board sends nothing. In simulation, tones from 3 to 20 dB above the noise were found up to 48 kHz off, reading up to about 2 dB out. With nothing sending, the clearest was 2.4 dB. Wi-Fi itself wasn't simulated. **A fault in that,** fixed since: a loud message's hopping tones could pass for the test tone. A tone now has to stay in one spot for most of the 32 pips to count.
+
+Not tried on a board. Commit: [`c47003c`](https://github.com/ngentil/LoRat/commit/c47003c)
 
 Commits: [`a6c2d60`](https://github.com/ngentil/LoRat/commit/a6c2d60), [`fce2139`](https://github.com/ngentil/LoRat/commit/fce2139)
 
@@ -253,6 +256,34 @@ The 4 dB row was run just before the last small change to when "lost" is sent.
 **Still open.** Not tried on a board. Heat moves crystals too, and that isn't simulated.
 
 Commit: [`c47003c`](https://github.com/ngentil/LoRat/commit/c47003c)
+
+### 18. The first meeting is slow
+
+**Problem.** The search in 17 works, but it has to sit in each of 17 places long enough to catch a whole message. That usually takes over a minute, or 4 minutes in slow mode.
+
+**Being tried: quick find.** It's separate from the normal search, and off unless it's started in the app, on both boards.
+
+- Each board puts a plain steady tone in front of its "lost": 0.28 seconds, or 1.7 in slow mode.
+- A steady tone shows up anywhere in 48 kHz at one listen, so there are no 17 places to go through. The receiver tunes to it in time to hear the "lost" right behind it.
+- **The tone is only a hint.** Anyone can send one. Nothing is believed, and nothing about the partner is saved, until a "lost" made with the pair's key is read. A fake tone costs a second or two, and after 4 tones with nothing behind them the board takes a turn at the ordinary search.
+- A board that hears its partner's "lost" calls straight back with its own, while the partner is listening.
+
+**How well it works,** on simulated boards, 40 pairs at each setting, up to 48 kHz apart. All of them met.
+
+| Speed | Signal over the noise | Usual time | Longest | Normal search, usual time |
+|---|---|---|---|---|
+| Normal | 6 dB | 13 s | 39 s | 76 s |
+| Normal | 6 dB, with someone else sending tones | 15 s | 32 s | not tried |
+| Normal | 4 dB | 20 s | 86 s | 142 s |
+| Slow | 3 dB | 36 s | 138 s | 4 min |
+
+Each board usually knows where the other is after about 4 seconds, or 16 in slow mode. The rest is the handshake.
+
+**What went wrong on the way.** The first version found the partner just as fast, but 8 of 40 pings straight afterwards failed at 6 dB. The boards were starting a second session over the top of the first. A board now gives its partner time to use an answer before asking again. After that, 1 of the 160 pings above failed, at 4 dB.
+
+**Still open.** Not tried on a board. A steady signal from something else that never stops could hide the tone. Then only the turns at the ordinary search are left. And there's almost no fast memory left on the chip: 360 bytes in the main block.
+
+Commit: [`8763030`](https://github.com/ngentil/LoRat/commit/8763030)
 
 ### 14. Paired boards didn't agree on the time
 

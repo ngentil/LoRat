@@ -57,6 +57,10 @@ The two simulated boards (`pc/twoboards`) send 1,000 messages of every kind at 5
 
 The fast RAM is nearly full. Anything new should go in flash or PSRAM. `build/fill.txt` has the numbers for each build.
 
+## Being tried
+
+- **Quick find** (`{"cmd":"lorat","do":"quick"}`, or the button in the app). Finds the partner with a plain tone in front of each "lost". Start it on both boards. It stops by itself after 10 minutes. See [the protocol](../docs/PROTOCOL.md#first-meeting).
+
 ## Not done
 
 - **Following a crystal as it warms up.** Answers are read at one fixed shift, from where the partner was last heard. If it moves, answers are missed until the partner's next message is heard, or five misses in a row start the search again.
