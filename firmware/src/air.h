@@ -12,7 +12,15 @@
 #define SLOW_MAXLEN 24                  // and messages are at most this long, so one is never on air for more than 14 seconds
 #define PIP_CYCLES 524288u              // one pip in CPU cycles at 240 MHz: exactly 65536 / 30 MHz
 #define LISTEN_ROTATE_MS 4000u
-#define HALF_SPOT_MHZ 228882                // half a spot, in thousandths of a hertz: the receiver's shift step          // a TX with several RXs listens to each in turn while it waits
+#define HALF_SPOT_MHZ 228882                // half a spot, in thousandths of a hertz: the receiver's shift step
+// Finding a partner. Two crystals can be 10 parts in a million off each, opposite ways: 48.5 kHz apart at 2.4 GHz. The receiver covers
+// about 3.4 kHz either side of where it's tuned. So until a pair has met, the board tunes its receiver to one slice after another, and
+// listens to each for long enough to catch one of the partner's "lost" messages. What it hears says how far off the partner is, and
+// from then on it tunes there for that partner. Only listening moves: a board always sends on the channel's own frequency.
+#define SLICE 14                        // spots (457.8 Hz) from one slice to the next: 6.4 kHz
+#define SLICES 8                        // slices each side of the channel, so 17 in all: 54 kHz each way
+#define DWELL_MS 2500u                  // listening time for each, not counting what was spent sending. Four times as long in slow mode
+#define METER_MS 60000u                 // the loudness test: listen on the channel's own frequency, and send nothing, for this long
 
 // The receiver's sound path: the radio's mirrored samples, turned the right way, the DC spike moved out of the way,
 // cut down to 117.1875 kHz, then to the receiver a quarter pip at a time.
@@ -57,8 +65,14 @@ typedef struct {
   // counts for the board's stats
   uint32_t heard_listen, heard_lost, weak, no_table, answers_read, answers_missed, sent_msgs, sent_answers;
   uint64_t last_end;                    // raw time the last thing we sent ended
-  uint32_t guess;                       // answers from a board whose crystal isn't known yet: which shift to try next
-  uint32_t miss_run;                    // answers missed in a row
+  // finding partners
+  int tuned;                            // where the receiver is tuned, in spots above the channel: set by the board
+  int home[PROTO_PEERS];                // where to listen for each partner, once it's been heard
+  uint32_t slice[PROTO_PEERS];          // how many slices have been tried since it was last heard
+  uint32_t dwell;                       // raw samples heard from this slice so far
+  // the loudness test
+  uint32_t meter_end;                   // when it stops listening for a tone (0 = it isn't)
+  tone_t tone;                          // the clearest tone since it was last asked
   int loudest;                          // the loudest steady sound since the loudness test last asked
   uint32_t loud_quarters;               // and how long that was, in quarter pips
 } air_t;
@@ -66,6 +80,9 @@ typedef struct {
 void air_init(air_t *a, proto_t *p, const rx_mem_t *mem);
 void air_set_slow(air_t *a, int slow);  // slow mode: four times the energy in every pip, and four times as long to send
 void air_rekey(air_t *a, int peer);     // listen with this peer's key now
+int air_tune(const air_t *a);           // where the receiver should be tuned now. The board tunes it there between runs, then sets a->tuned
+int air_searching(const air_t *a, int peer, int *at, int *of);   // 1 while it's looking for this partner: on slice at, of so many
+void air_meter(air_t *a, uint32_t now_ms);   // start listening for a tone, or carry on for another METER_MS
 // The radio's samples. Call air_poll often too. Both return 1 when there's something to send now (air_take_tx).
 void air_samples(air_t *a, const int16_t (*iq)[2], int n);
 int air_poll(air_t *a, uint64_t now_raw, int budget);  // budget: how many first-byte patterns there's time to work out
@@ -80,7 +97,7 @@ int air_news(const air_t *a);           // something has been read, or an answer
 #define SPARE_PATTERNS 8
 int air_spare(air_t *a);
 #define BREAK_PATTERNS 16
-#define FIRST_PATTERNS 128
+#define FIRST_PATTERNS 512
 // 1: patterns are needed soon for this time slot, so nothing can be read: worth a longer break to make it.
 int air_no_table(const air_t *a);
 // Something is due to go out at a->tx_at: the caller sends a->out.spots, then calls this with the raw time it ended.

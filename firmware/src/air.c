@@ -112,11 +112,63 @@ void air_rekey(air_t *a, int peer) {
   a->tables_next = -1; a->table_t = 0; a->table_slot = 0;
   a->lost_todo = a->fresh = 1; a->lost_next = 0;
 }
+// ---- finding a partner ------------------------------------------------------------------------------------------------
+static int half_spots(const peer_t *q) { return (int)((q->xtal_hz * 1000LL + (q->xtal_hz < 0 ? -HALF_SPOT_MHZ : HALF_SPOT_MHZ) / 2) / HALF_SPOT_MHZ); }
+static int looking(const air_t *a, int k) { const peer_t *q = &a->p->peer[k]; return !(q->has_sess && q->reached); }
+#define EDGE (SLICE * SLICES)
+// The n-th place to look: the channel itself, then one slice up, one down, two up... For a partner that's been heard before it goes back
+// to where that was every other time, in case it was only switched off.
+static int place(const air_t *a, int k) {
+  uint32_t n = a->slice[k];
+  int from = 0;
+  if (a->p->peer[k].has_xtal) {
+    from = a->home[k];
+    if (!(n & 1)) return from;
+    n = n / 2 + 1;
+  }
+  n %= 2 * SLICES + 1;
+  int at = from + (int)((n + 1) / 2) * (n & 1 ? SLICE : -SLICE);
+  return at > EDGE ? at - (2 * SLICES + 1) * SLICE : at < -EDGE ? at + (2 * SLICES + 1) * SLICE : at;
+}
+int air_tune(const air_t *a) {
+  if (a->ch.rx.reading || a->expecting) return a->tuned;
+  if (a->tx_due) return a->out.expect && a->p->peer[a->out.peer].has_xtal ? a->home[a->out.peer] : a->tuned;   // ready for its answer
+  if (a->meter_end || a->listen < 0) return 0;
+  // a TX that's in touch with some of its RXs doesn't go looking all over for one that has gone quiet: it'd miss the others
+  if (looking(a, a->listen)) {
+    int others = 0;
+    for (int i = 0; i < a->p->npeer; i++) others += i != a->listen && !looking(a, i);
+    if (!others || !a->p->peer[a->listen].has_xtal) return place(a, a->listen);
+  }
+  return a->home[a->listen];
+}
+int air_searching(const air_t *a, int k, int *at, int *of) {
+  if (k < 0 || k >= a->p->npeer || !looking(a, k)) return 0;
+  *of = 2 * SLICES + 1; *at = (int)(a->slice[k] / (a->p->peer[k].has_xtal ? 2 : 1)) % *of + 1;
+  return 1;
+}
+static uint32_t dwell_raw(const air_t *a) {
+  const int k = a->listen;
+  // where it was last heard gets three times as long to start with: that's where it nearly always still is
+  return DWELL_MS * (RAW_HZ / 1000) * (a->slow ? SLOW : 1) * (a->p->peer[k].has_xtal && !a->slice[k] ? 3 : 1);
+}
+// Something came from this partner while the receiver was tuned to a->tuned, and it was this many half spots off that.
+static void found(air_t *a, int k, int shift) {
+  peer_t *q = &a->p->peer[k];
+  const int h = 2 * a->tuned + shift, first = !q->has_xtal;
+  q->xtal_hz = (int32_t)((int64_t)h * HALF_SPOT_MHZ / 1000); q->has_xtal = 1;
+  int off = h - 2 * a->home[k];
+  if (first || off > 6 || off < -6) a->home[k] = h >= 0 ? (h + 1) / 2 : -((1 - h) / 2);
+  a->slice[k] = 0; a->dwell = 0;
+}
+void air_meter(air_t *a, uint32_t now_ms) { a->meter_end = (now_ms + METER_MS) | 1; }
+
 void air_init(air_t *a, proto_t *p, const rx_mem_t *mem) {
   memset(a, 0, sizeof *a);
   a->p = p;
   rx_init(&a->ch.rx, mem, (const uint8_t *)"0123456789abcdef0123456789abcdef", 32, "none>none", 1);
   a->ch.rx.defer = 1;                    // whoever feeds the samples calls rx_work when there's time
+  for (int i = 0; i < p->npeer; i++) if (p->peer[i].has_xtal) a->home[i] = half_spots(&p->peer[i]) / 2;
   air_rekey(a, p->npeer ? 0 : -1);
 }
 void air_set_slow(air_t *a, int slow) {
@@ -205,6 +257,8 @@ static void quarter(void *ctx) {
   for (int i = 1; i < 4; i++) if (r->peak[i] < level) level = r->peak[i];
   if (level > a->loudest) a->loudest = level;
   a->loud_quarters++;
+  a->dwell += 137;
+  if (a->meter_end && !a->tuned && !r->reading && !(a->loud_quarters & 3)) rx_tone(r, &a->tone);
 }
 // A message or an answer has been read, or an answer didn't come. Dealing with it (keys, the reply's patterns, the outputs) takes
 // longer than the radio can wait, so the board ends the radio's run first (main.c), and air_poll does it.
@@ -221,16 +275,11 @@ static void heard(air_t *a) {
     if (r->answer) {
       a->expecting = 0;
       a->answers_read++;
-      peer_t *q = &a->p->peer[a->out.peer];
-      if (!q->has_xtal) { q->xtal_hz = r->bshift * HALF_SPOT_MHZ / 1000; q->has_xtal = 1; a->guess = 0; }   // the shift that worked
-      a->miss_run = 0;
       proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 1, raw_ms(now), raw_ms(now), snr2_of(r), dbm_of(r), &a->out);
       return;
     }
     if (a->listen < 0) return;
-    // How far off its crystal is, kept (and saved by the board) so answers can be read at the right shift after a power cut
-    peer_t *q = &a->p->peer[a->listen];
-    q->xtal_hz = r->bshift * HALF_SPOT_MHZ / 1000; q->has_xtal = 1;
+    found(a, a->listen, r->bshift);          // how far off its crystal is. The board saves it, so it needn't look again after a power cut
     uint64_t heard = chain_time_of(&a->ch, r->btick - 4 * PIPS);   // when the listen-up started
     proto_air_t reply;
     proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 0, raw_ms(now), raw_ms(heard), snr2_of(r), dbm_of(r), &reply);
@@ -247,9 +296,6 @@ static void heard(air_t *a) {
   if (a->expecting && !r->reading) {       // the answer wasn't clear enough, or didn't come
     a->expecting = 0;
     a->answers_missed++;
-    // Five in a row: the crystal may have drifted, so start looking round the last shift that worked (above)
-    peer_t *q = &a->p->peer[a->out.peer];
-    if (++a->miss_run >= PROTO_TRIES && q->has_xtal) { q->has_xtal = 0; a->guess = 1; }
     proto_no_answer(a->p, raw_ms(a->ch.raw));
   }
 }
@@ -265,13 +311,17 @@ int air_poll(air_t *a, uint64_t now_raw, int budget) {
   if (budget > 0) table_work(a, slot, budget);
   if (a->tx_due) return (int64_t)(now_raw - a->tx_at) >= 0;
   if (a->expecting || a->ch.rx.reading) return 0;
-  // A TX with several RXs listens to each in turn, the ones still without a session first.
-  if (p->tx && p->npeer > 1 && !p->busy && (int32_t)(now - a->rotate_ms) >= 0) {
+  if (a->meter_end) {                      // the loudness test: nothing goes out, as the board can't listen while it sends
+    if ((int32_t)(now - a->meter_end) < 0) return 0;
+    a->meter_end = 0; a->dwell = 0;
+  }
+  // Enough of this slice? A TX with several RXs listens to each in turn while it waits.
+  int look = a->listen >= 0 && looking(a, a->listen);
+  if (look && a->dwell >= dwell_raw(a)) { a->slice[a->listen]++; a->dwell = 0; a->rotate_ms = now; look = 0; }
+  if (p->npeer > 1 && !p->busy && !look && (int32_t)(now - a->rotate_ms) >= 0) {
     a->rotate_ms = now + LISTEN_ROTATE_MS * (a->slow ? SLOW : 1);
-    int next = -1;
-    for (int i = 1; i <= p->npeer && next < 0; i++) { int k = (a->listen + i) % p->npeer; if (!p->peer[k].has_sess) next = k; }
-    if (next < 0) next = (a->listen + 1) % p->npeer;
-    if (next != a->listen) air_rekey(a, next);
+    air_rekey(a, (a->listen + 1) % p->npeer);
+    a->dwell = 0;
   }
   proto_poll(p, now, &a->out);
   if (!a->out.send) return 0;
@@ -286,27 +336,16 @@ void air_sent(air_t *a, uint64_t start_raw, uint64_t end_raw) {
   a->last_end = end_raw;
   if (!a->out.expect) { a->sent_answers++; return; }
   a->sent_msgs++;
+  peer_t *q = &a->p->peer[a->out.peer];
+  // An answer has no listen-up to find it by, so it can only be read once we know how far off the partner's crystal is. Until then
+  // don't try: go on listening for a message of its own.
+  int shift = half_spots(q) - 2 * a->tuned;
+  if (!q->has_xtal || shift < -LANES || shift > LANES - 1) { proto_no_answer(a->p, raw_ms(end_raw)); return; }
   // The answer starts gap_ms after our last pip. Start the receiver's quarters a few before it, so one lands exactly on it, and
   // read it there, at the shift the pair was last heard at.
   const int lead = a->slow ? 4 : 8;
   uint64_t at = end_raw + (uint64_t)a->p->gap_ms * (RAW_HZ / 1000);
   chain_restart_at(&a->ch, at - ((uint64_t)lead * tick_num(&a->ch) + QUARTER_RAW_DEN / 2) / QUARTER_RAW_DEN, lead);
-  peer_t *q = &a->p->peer[a->out.peer];
-  int known = (int)((q->xtal_hz * 1000 + (q->xtal_hz < 0 ? -HALF_SPOT_MHZ : HALF_SPOT_MHZ) / 2) / HALF_SPOT_MHZ);
-  int shift = known;
-  if (!q->has_xtal) {
-    // Its crystal isn't known yet, or answers stopped coming at the shift that used to work (an answer has no listen-up to
-    // find it by). Each try reads the answer one shift further out from the last known one: +0, +1, -1, +2, -2 ...
-    uint32_t g = a->guess++ % 32;
-    shift = known + (int)((g + 1) / 2) * (g & 1 ? 1 : -1);
-    while (shift > LANES - 1) shift -= 2 * LANES;
-    while (shift < -LANES) shift += 2 * LANES;
-  }
-  if (shift < -LANES) shift = -LANES;
-  if (shift > LANES - 1) shift = LANES - 1;
-#ifdef AIR_DEBUG
-  fprintf(stderr, "%s expects answer at shift %d (has_xtal %d xtal %d guess %u miss_run %u)\n", a->p->me, shift, q->has_xtal, q->xtal_hz, a->guess, a->miss_run);
-#endif
   rx_expect(&a->ch.rx, a->ch.rx.tick + lead, shift, a->out.slot, a->out.number, a->out.attempt, a->out.msg, a->out.len);
   a->expecting = 1;
 }

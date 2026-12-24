@@ -134,8 +134,8 @@ void take(rx_t *r, const int16_t (*x)[2]) {
 static inline int log16(uint32_t v) { v |= 1; int z = __builtin_clz(v); return (31 - z) * 16 + (v << z >> 27 & 15); }   // rough log2: 16 steps to a doubling
 static inline int log32(uint32_t v) { v |= 1; int z = __builtin_clz(v); return (31 - z) * 32 + (v << z >> 26 & 31); }   // and 32 steps
 // How loud every bin is over the last pip, against how loud it usually is. One FFT, padded with zeros, gives the spots and the half ways.
+static int16_t x[512][2] ALIGNED;
 void spectrum(rx_t *r) {
-  static int16_t x[512][2] ALIGNED;
   int top = 1, up = 0;
   for (int i = 0; i < 4; i++) if (r->peak[i] > top) top = r->peak[i];
   while (top << (up + 1) < 16384) up++;
@@ -153,6 +153,47 @@ void spectrum(rx_t *r) {
     if (r->tick < 8) for (int i = 0; i < BINS; i++) r->usual[h][i] = db[i] * 16;
     v_levels(db, r->usual[h], r->loud[h]);
   }
+}
+// Tenths of a dB, within 0.03 dB. The board's build has no room for the library's log.
+static int tenths_db(float v) {
+  union { float f; uint32_t u; } a = {v};
+  const int e = (int)(a.u >> 23 & 255) - 127;
+  a.u = (a.u & 0x7FFFFF) | 0x3F800000;
+  return (int)lrintf(30.103f * ((float)e + (-0.33582878f * a.f + 2.0f) * a.f - 1.65871022f));
+}
+// A tone shows as one spot that stays louder than the rest. Wi-Fi is much wider and comes in bursts, so it lifts them all together.
+#ifdef __XTENSA__
+__attribute__((section(".slow_code"), noinline))
+#endif
+void rx_tone(rx_t *r, tone_t *best) {
+  static float sum[2 * TONE_SIDE + 3];
+  static int n;
+  enum { ALL = 2 * TONE_SIDE + 3 };
+  int top = 1, up = 0;
+  for (int i = 0; i < 4; i++) if (r->peak[i] > top) top = r->peak[i];
+  while (top << (up + 1) < 16384) up++;
+  v_window(x, (const int16_t (*)[2])r->ring + r->at, 1 << up);
+  v_fft512(x, (const int16_t (*)[2])TW);
+  if (n >= TONE_PIPS) n = 0;
+  if (!n) memset(sum, 0, sizeof sum);
+  const float back = 4.0f / (float)(1u << 2 * up) / (32768.0f * 32768.0f);      // to a share of full scale
+  for (int i = 0; i < ALL; i++) {
+    int f = 2 * (i - TONE_SIDE - 1) & 511, k = 0;
+    for (int b = 0; b < 9; b++) k |= (f >> b & 1) << (8 - b);
+    float re = x[k][0], im = x[k][1];
+    sum[i] += (re * re + im * im) * back;
+  }
+  if (++n < TONE_PIPS) return;
+  int b = 1;
+  for (int i = 2; i < ALL - 1; i++) if (sum[i] > sum[b]) b = i;
+  float noise = 0;
+  int m = 0;
+  for (int i = 0; i < ALL; i++) if (i < b - 3 || i > b + 3) { noise += sum[i]; m++; }
+  noise = noise / m + 1e-20f;
+  if (sum[b] < sum[b - 1] || sum[b] < sum[b + 1]) return;       // only the edge of the radio's own spike, which is further out
+  // the noise is one spot's worth
+  int db = tenths_db(sum[b] / TONE_PIPS + 1e-20f), nd = tenths_db(noise / TONE_PIPS);
+  if (!best->noise10 || db - nd > best->db10 - best->noise10) { best->spots = b - TONE_SIDE - 1; best->db10 = db; best->noise10 = nd; }
 }
 // Slow mode: a tick is one normal pip, and the slow pip that just ended is the last four of them. Add up how much energy each bin had
 // in the four, each against how loud that bin usually is. Steady tones add up; noise averages out.

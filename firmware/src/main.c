@@ -117,8 +117,12 @@ static void send_due(air_t *a) {
   uint64_t start_raw = (int64_t)(a->tx_at - now) > 0 ? a->tx_at : now + prep_guess_raw;
   uint32_t start_cycle = c_now + (uint32_t)(start_raw - now) * CYCLES_PER_RAW;
   uint32_t end_cycle = 0;
+  // the radio comes back from sending tuned to where the answer will be
+  int tune = air_tune(a), was = a->tuned;
+  if (tune != was && lorat_rx_move(tune, 0)) a->tuned = tune;
   int r = lorat_send((const uint8_t (*)[64])a->out.spots, a->out.nsym, lorat_tx_dbm(), lorat_tx_boost(), a->slow ? SLOW : 1, start_cycle, &end_cycle);
   if (r == 1) late_sends++;
+  if (r == -1 && a->tuned != was) lorat_rx_move(a->tuned, 1);      // it didn't send, so it didn't tune either
   uint32_t prep_us, back_us, prep_max, back_max;
   lorat_turnround(&prep_us, &back_us, &prep_max, &back_max);
   prep_guess_raw = (prep_max + 3000) / 4;     // the slowest it has been, and 3 ms more, in raw samples
@@ -288,6 +292,9 @@ void app_main(void) {
     air_t *a = lorat_air();
     // the radio's run: samples go to the receiver until something else needs core 0
     if (a && radio_ok) {
+      a->tuned = lorat_rx_spots();                // a new channel or a new group starts from the middle
+      int tune = air_tune(a);                     // looking for a partner, or listening to another one
+      if (tune != a->tuned && lorat_rx_move(tune, 1)) { a->tuned = tune; }
       feed_air = a;
       feed_want_stop = 0;
       run_started_raw = hw_raw();

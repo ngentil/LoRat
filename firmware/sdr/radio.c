@@ -510,6 +510,7 @@ extern void ram_set_txcap_reg(const uint8_t *table, unsigned channel);
 
 static struct {
     uint32_t fc_hz, word;      /* spot 64's frequency and its PLL word (low byte 128) */
+    int rx_spots;              /* where the receiver listens, in spots from there */
     int ready;
     uint32_t prep_cycles, restore_cycles, prep_max, restore_max;
     int32_t *sensor;           /* the test tone only: where to put the power detector's reading */
@@ -601,13 +602,36 @@ int lorat_plan(uint32_t want_hz, uint32_t *fc_hz)
     if (lo < LORAT_MIN_HZ || hi > LORAT_MAX_HZ || (hi > LORAT_SPUR_HZ - LORAT_SPUR_GAP_HZ && lo < LORAT_SPUR_HZ + LORAT_SPUR_GAP_HZ))
         return 0;
     lt.fc_hz = fc;
+    lt.rx_spots = 0;
     lt.word = plan.sdm_word;
     lt.ready = 1;
     *fc_hz = fc;
     return 1;
 }
 
-uint32_t lorat_rx_lo(void) { return lt.fc_hz - LORAT_RX_OFFSET_HZ; }
+uint32_t lorat_rx_lo(void)
+{
+    return lt.fc_hz - LORAT_RX_OFFSET_HZ + (uint32_t)(int32_t)((int64_t)lt.rx_spots * LORAT_STEP_MHZ / 1000);
+}
+
+int lorat_rx_spots(void) { return lt.rx_spots; }
+
+int lorat_rx_move(int spots, int now)
+{
+    if (!lt.ready || spots < -128 || spots > 128)
+        return 0;
+    int was = lt.rx_spots;
+    lt.rx_spots = spots;
+    if (!now) {
+        settings.lo_hz = lorat_rx_lo();
+        return 1;
+    }
+    uint32_t eff;
+    if (radio_set(ESP_SET_LO, lorat_rx_lo(), &eff) == CTL_OK)
+        return 1;
+    lt.rx_spots = was;
+    return 0;
+}
 
 /* Maker's scale: Espressif's tone test asks for att = asked + 40 - (signed low byte of 0x60006004), quarter dB, from 20 dBm. */
 static int lorat_att(int dbm)

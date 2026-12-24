@@ -45,6 +45,16 @@ public class LoRatTextTest {
         s = LoRatText.partner(p);
         assert s.startsWith("heard 1 min ago") && s.contains("10.0 dB") && s.contains("1 no answer") : s;
         assert LoRatText.partner(new JSONObject().put("heard_s_ago", -1)).startsWith("not heard yet, no session yet");
+        s = LoRatText.partner(new JSONObject().put("heard_s_ago", -1).put("search_at", 5).put("search_of", 17));
+        assert s.equals("not heard yet, looking for it: 5 of 17, no session yet") : s;
+        s = LoRatText.partner(new JSONObject().put("heard_s_ago", 4).put("session", true).put("reached", false).put("xtal_hz", -21300));
+        assert s.startsWith("heard 4 s ago. Found it, waiting for it to hear this board. It's 21.3 kHz low") : s;
+        s = LoRatText.partner(p.put("reached", true).put("xtal_hz", 1500));
+        assert s.startsWith("heard 1 min ago, 1.5 kHz high. Here:") : s;
+        s = LoRatText.loudness(new JSONObject().put("listening", true).put("gain", 40).put("above_noise_x10", 193).put("tone_x10", -412).put("noise_x10", -605).put("off_hz", 12817));
+        assert s.startsWith("Tone found: 19.3 dB above the noise, 12.8 kHz high.") : s;
+        assert LoRatText.loudness(new JSONObject().put("above_noise_x10", 20)).startsWith("No clear tone");
+        assert LoRatText.loudness(new JSONObject().put("listening", false)).startsWith("Listening for a tone now");
 
         assert LoRatText.partners(new JSONObject().put("partners", new org.json.JSONArray().put(p))).length == 1;
         assert LoRatText.powerUp(4, 6).contains("4 to 6 dBm");

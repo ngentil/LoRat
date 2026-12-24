@@ -122,6 +122,12 @@ void rx_quarter(rx_t *r, const int16_t (*x)[2]);                // 64 new sample
 void take(rx_t *r, const int16_t (*x)[2]);
 void spectrum(rx_t *r);
 void rank_all(rx_t *r, int half);
+// The loudness test: is there one steady tone, whatever its frequency? Call it once a pip. It adds up TONE_PIPS pips, then keeps the
+// clearest so far in best.
+#define TONE_PIPS 32
+#define TONE_SIDE 106                   // spots looked at each side of the middle: +-48.5 kHz
+typedef struct { int spots, db10, noise10; } tone_t;     // spots from the middle; tone and noise in tenths of a dB below full scale. noise10 0: nothing yet
+void rx_tone(rx_t *r, tone_t *best);
 void rank_spots(rx_t *r, int shift);
 void add_listen(rx_t *r, int step, int pip);
 void add_bytes(uint16_t *sum, const uint8_t *row, const uint16_t *points, int n);

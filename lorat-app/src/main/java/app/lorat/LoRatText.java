@@ -113,11 +113,31 @@ final class LoRatText {
     static String partner(JSONObject p) {
         int ago = p.optInt("heard_s_ago", -1);
         String heard = ago < 0 ? "not heard yet" : ago < 60 ? "heard " + ago + " s ago" : ago < 3600 ? "heard " + ago / 60 + " min ago" : "heard " + ago / 3600 + " h ago";
-        String s = heard + (p.optBoolean("session") ? "" : ", no session yet");
+        String s = heard;
+        if (p.optInt("search_of") > 0) s += ", looking for it: " + p.optInt("search_at") + " of " + p.optInt("search_of")
+                + (p.has("xtal_hz") ? ". Last found " + khz(p.optInt("xtal_hz")) : "");
+        else if (p.has("xtal_hz")) s += (p.optBoolean("reached", true) ? ", " : ". Found it, waiting for it to hear this board. It's ") + khz(p.optInt("xtal_hz"));
+        if (!p.optBoolean("session")) s += ", no session yet";
         if (ago >= 0) s += ". Here: " + p.optInt("dbm") + " dBm, " + snr(p.optInt("snr_x2")) + ". There: " + p.optInt("their_dbm") + " dBm, " + snr(p.optInt("their_snr_x2"));
         int ok1 = p.optInt("first_try"), ok5 = p.optInt("after_5"), none = p.optInt("no_answer");
         if (ok5 + none > 0) s += ". " + ok1 + " answered first try, " + ok5 + " after five tries, " + none + " no answer";
         return s;
+    }
+
+    /** How far off frequency something is, in kHz. */
+    static String khz(int hz) {
+        return String.format(Locale.ROOT, "%.1f kHz %s", Math.abs(hz) / 1000.0, hz < 0 ? "low" : "high");
+    }
+
+    /** The loudness test's reading, from the board's "measure" answer. */
+    static String loudness(JSONObject r) {
+        if (!r.has("above_noise_x10")) return r.optBoolean("listening") ? "Nothing measured yet. Wait a few seconds and read it again."
+                : "Listening for a tone now. This board stays quiet for a minute. Send the tone, then read it again.";
+        double up = r.optInt("above_noise_x10") / 10.0;
+        String more = String.format(Locale.ROOT, "Tone %.1f dB, noise %.1f dB, at gain %d. Only compare these on this board at this gain.",
+                r.optInt("tone_x10") / 10.0, r.optInt("noise_x10") / 10.0, r.optInt("gain"));
+        if (up < 4) return "No clear tone, just noise.\n" + more;
+        return String.format(Locale.ROOT, "Tone found: %.1f dB above the noise, %s.\n", up, khz(r.optInt("off_hz"))) + more;
     }
 
     /** The range or long test's counters, as one line. */

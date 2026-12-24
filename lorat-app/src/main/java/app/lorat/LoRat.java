@@ -270,7 +270,7 @@ final class LoRat extends LivePage {
         String[] items = {"Normal" + (slow ? "" : " (now)"), "Slow: more range" + (slow ? " (now)" : "")};
         new android.app.AlertDialog.Builder(a).setTitle("Speed").setItems(items, (d, w) -> {
             if (w == 0) setLoRat("slow", false, null);
-            else a.confirm("Use slow mode?", "Every tone lasts four times as long, so a weaker signal gets through. A command and its answer take about 2 seconds, and messages can be up to 23 letters.\n\nSet the other board to slow too, or they won't hear each other. Pair them at normal speed first: a first pairing in slow mode can take many minutes.", () -> setLoRat("slow", true, null));
+            else a.confirm("Use slow mode?", "Every tone lasts four times as long, so a weaker signal gets through. A command and its answer take about 2 seconds, and messages can be up to 23 letters.\n\nSet the other board to slow too, or they won't hear each other. Let them find each other at normal speed first: that takes about a minute or two. In slow mode it's more like 4 to 10 minutes.", () -> setLoRat("slow", true, null));
         }).show();
     }
 
@@ -448,7 +448,7 @@ final class LoRat extends LivePage {
         a.text(c, "1. Put two boards 2 m apart and don't move them. Set Listening gain to 40 on the one that listens, and leave it there.\n"
                 + "2. Plug in the board that listens. Tap Read the noise with nothing sending.\n"
                 + "3. Plug in the board that sends. Tap Find the strongest setting, then Use it. Then send a 2-second tone.\n"
-                + "4. The listener remembers the loudest steady sound since you last read it. So read it once to clear it, send one tone, then read it again. It needs its own power, or a second phone on it.\n"
+                + "4. Tap Read loudness once on the listener: it listens for a tone for a minute and sends nothing meanwhile. Send one tone from the other board, then tap Read loudness again. The listener needs its own power, or a second phone on it.\nIt shows how far the tone is above the noise, and how far off frequency it is. It picks out a steady tone, so Wi-Fi shouldn't fool it\n"
                 + "5. Wi-Fi packets: LoRat can't send them. Use Espressif's cert_test for that step, as the test page says.\n"
                 + "6. Do it ten times, swapping which goes first. Then swap the boards' jobs.", 14, false);
         TextView out = mono(c);
@@ -508,8 +508,7 @@ final class LoRat extends LivePage {
             JSONObject r = s.run();
             String line = System.currentTimeMillis() + "," + what + ",\"" + String.valueOf(r).replace("\"", "'") + "\"";
             loud.add(line);
-            int lv = r == null ? 0 : r.optInt("loudest", 0);
-            String db = lv > 0 ? String.format(java.util.Locale.US, "%.1f dB (only for comparing readings on this board)\n", 20 * Math.log10(lv)) : "";
+            String db = r != null && r.has("listening") ? LoRatText.loudness(r) + "\n\n" : "";
             if (r != null && r.optJSONArray("sensor") != null) db = LoRatText.strongest(r);
             said = db + what + ": " + (r == null ? "no answer" : !err(r).isEmpty() ? err(r) : r.toString()) + "\n" + loud.size() + " readings kept";
         });

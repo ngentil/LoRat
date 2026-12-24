@@ -261,7 +261,10 @@ static const char *configFrom(const jdoc_t *d, int o, Cfg &c, bool wipeLists) {
     if ((t = json_get(d, lo, "xtal")) >= 0)   // kept by the board itself
       for (int i = 0; i < d->t[t].size && i < PROTO_PEERS; i++) {
         int e = json_at(d, t, i);
-        if (d->t[e].type == J_PRIM && !json_eq(d, e, "null")) { c.xtal[i] = (int32_t)json_int(d, e, 0); c.hasXtal[i] = true; }
+        if (d->t[e].type == J_PRIM && !json_eq(d, e, "null")) {
+          c.xtal[i] = (int32_t)json_int(d, e, 0);
+          c.hasXtal[i] = c.xtal[i] > -60000 && c.xtal[i] < 60000;
+        }
       }
   }
   if ((t = json_get(d, o, "missing_min")) >= 0) c.missingMin = (int)json_int(d, t, -1);
@@ -499,6 +502,7 @@ static const char *startTool(const char *what, int peer, const uint8_t *m, int l
   if (P.busy) return "A message is still going out. Try again in a moment";
   if (len > P.maxlen) return "Too long for slow mode: up to 23 letters";
   if (!proto_send(&P, peer, m, len, hw_ms())) return "A message is still going out. Try again in a moment";
+  A.meter_end = 0;      // the loudness test's listening keeps the board quiet: this ends it
   tool.what = what; tool.peer = peer; tool.startedMs = hw_ms(); tool.waiting = true; tool.have = false;
   return nullptr;
 }
@@ -601,6 +605,9 @@ static void linkJson(jw_t *w, uint32_t now) {
     jw_int(w, "snr_x2", q.snr2_rx); jw_int(w, "their_snr_x2", q.snr2_tx);
     jw_int(w, "dbm", q.dbm_rx); jw_int(w, "their_dbm", q.dbm_tx);
     if (q.has_xtal) jw_int(w, "xtal_hz", q.xtal_hz);
+    jw_bool(w, "reached", q.reached);             // it has shown that it can hear this board
+    int at, of;
+    if (radioUp && linkUp && air_searching(&A, i, &at, &of)) { jw_int(w, "search_at", at); jw_int(w, "search_of", of); }
     jw_uint(w, "first_try", q.first_try); jw_uint(w, "after_5", q.after5); jw_uint(w, "no_answer", q.no_answer);
     jw_end_obj(w);
   }
@@ -893,7 +900,15 @@ static void handleLine(const char *line, int n) {
       // the loudest steady sound since the last time this was asked, so it can be read after the tone has stopped
       startOk(&w);
       jw_int(&w, "gain", cfg.gain ? cfg.gain : 60); jw_int(&w, "loudest", A.loudest); jw_uint(&w, "over_ms", (unsigned long)((uint64_t)A.loud_quarters * 8192u / 15000u));
-      A.loudest = 0; A.loud_quarters = 0;
+      // the clearest single tone in that time, whatever its frequency: how far above the noise, and how far off the channel. The noise
+      // is what's in one spot, 458 Hz wide. Both are against full scale, so they only compare on one board at one gain
+      if (A.tone.noise10) {
+        jw_int(&w, "tone_x10", A.tone.db10); jw_int(&w, "noise_x10", A.tone.noise10);
+        jw_int(&w, "above_noise_x10", A.tone.db10 - A.tone.noise10); jw_int(&w, "off_hz", (long)A.tone.spots * 45776 / 100);
+      }
+      jw_bool(&w, "listening", A.meter_end != 0);  // false the first time: ask again after the tone
+      air_meter(&A, now);
+      A.loudest = 0; A.loud_quarters = 0; A.tone = tone_t{};
       jw_end_obj(&w); return send(&w);
     }
     return replyError("lorat: do is one of ping, signal, status, time, rollcall, send, range, long, tone, strongest, temp, measure, result");

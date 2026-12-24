@@ -5,6 +5,8 @@
 //
 //   twoboards messages <n> <dB>     n of every kind, at that signal strength: none may be read wrong or acted on twice
 //   twoboards attacks               recordings played back, a played-back "lost", the wrong key, every spot blasted
+//   twoboards find <Hz> <dB> <seed> two boards that have never met, with crystals this far apart. How long until they're in touch?
+//   twoboards tone                  the loudness test finds a steady tone, and how far off it is
 //   twoboards powercut              each board loses power in turn; they must find each other again
 #include <math.h>
 #include <stdio.h>
@@ -57,6 +59,7 @@ static int quiet[2];                    // debugging: this board never sends
 static double amp_for(double db) { return sqrt(pow(10, db / 10) / (FS * PIP_S)); }
 
 static void transmit(board_t *b, int who) {
+  b->a.tuned = air_tune(&b->a);          // the receiver comes back on tuned for the answer
   tx_t *t = &txs[ntx++ % MAXTX];
   t->from = who; t->start = b->a.tx_at > now + PREP_RAW ? b->a.tx_at : now + PREP_RAW; t->n = b->a.out.nsym; t->amp = amp_for(db_now); t->blast = 0; t->hold = slow_mode ? SLOW : 1;
   memcpy(t->spots, b->a.out.spots, sizeof t->spots[0] * t->n);
@@ -81,13 +84,13 @@ static void radio(int who, int16_t (*iq)[2]) {
       double ts = s / FS;
       if (t->blast) {                   // every spot at once, loud
         for (int sp = 0; sp < SPOTS; sp += 1) {
-          double f = 62500 + (sp - 64) * SPOT_HZ, ph = 2 * M_PI * f * ts + sp * 1.7;
+          double f = 62500 + (sp - 64 - B[who].a.tuned) * SPOT_HZ, ph = 2 * M_PI * f * ts + sp * 1.7;
           re[i] += t->amp * cos(ph); im[i] -= t->amp * sin(ph);
         }
         continue;
       }
       // the tone, as the other radio hears it: 62.5 kHz above its LO plus the spot, moved by the two crystals, then mirrored
-      double f = 62500 + (t->spots[sym][pip % PIPS] - 64) * SPOT_HZ + B[who].xtal - B[t->from].xtal, ph = 2 * M_PI * f * ts + pip * 2.1;
+      double f = 62500 + (t->spots[sym][pip % PIPS] - 64) * SPOT_HZ + (t->from < 2 ? B[t->from].xtal : 0) - B[who].xtal - B[who].a.tuned * SPOT_HZ, ph = 2 * M_PI * f * ts + pip * 2.1;
       re[i] += t->amp * cos(ph); im[i] -= t->amp * sin(ph);
     }
   }
@@ -161,6 +164,7 @@ static void step(int who) {
   }
   if (b->idle) {
     if (now < b->idle_until) return;
+    if (air_tune(&b->a) != b->a.tuned) { b->a.tuned = air_tune(&b->a); b->idle_until = now + RESTORE_RAW; return; }   // tuning
     b->idle = 0; b->run_from = now;
     if (now > b->a.ch.raw) chain_gap(&b->a.ch, now - b->a.ch.raw);
   }
@@ -199,9 +203,9 @@ static void start(double xtal) {
   // the phone set the TX's clock; the RX gets the time from the TX after "lost"
   proto_set_time(&B[0].p, raw_ms(now), 1767225600000ull);
   run_for(12);                           // the receivers settle, then "lost" and the time check go through
-  // A board that has never heard the other reads answers at a different shift each try, until one fits: up to two minutes
+  // Two boards that have never met look through 17 slices for each other: up to a few minutes
   // ...and stays up for 10 seconds, so the "lost" tries still in flight have died down
-  for (int i = 0, up = 0; i < (slow_mode ? 900 : 180) && up < 10; i++) {
+  for (int i = 0, up = 0; i < (slow_mode ? 1800 : 600) && up < 10; i++) {
     run_for(1);
     up = B[0].p.peer[0].has_sess && B[1].p.peer[0].has_sess && B[1].p.has_clock ? up + 1 : 0;
   }
@@ -235,7 +239,7 @@ static int messages(int n, double db) {
     printf("sessions never started\n"); return 1;
   }
   db_now = db;
-  if (getenv("TB_DEBUG")) for (int w = 0; w < 2; w++) fprintf(stderr, "board %d xtal %d has %d bshift %d guess %u\n", w, B[w].p.peer[0].xtal_hz, B[w].p.peer[0].has_xtal, B[w].a.ch.rx.bshift, B[w].a.guess);
+  if (getenv("TB_DEBUG")) for (int w = 0; w < 2; w++) fprintf(stderr, "board %d xtal %d has %d bshift %d tuned %d\n", w, B[w].p.peer[0].xtal_hz, B[w].p.peer[0].has_xtal, B[w].a.ch.rx.bshift, B[w].a.tuned);
   int id = 0;
   printf("{\"db\": %.1f, \"per_kind\": %d, \"kinds\": {", db, n);
   for (int k = 0; k < 11; k++) {
@@ -351,6 +355,50 @@ static int attacks(void) {
   return fails;
 }
 
+// How long do two boards that have never met take to find each other, with their crystals this far apart (Hz)?
+static int find(double hz, double db) {
+  db_now = db;
+  boot(0, "1a2b3c4d", "5e6f7081", 1); boot(1, "5e6f7081", "1a2b3c4d", 0);
+  B[0].xtal = hz / 2; B[1].xtal = -hz / 2;
+  proto_set_time(&B[0].p, raw_ms(now), 1767225600000ull);
+  double t = 0, limit = slow_mode ? 3600 : 900;
+  while (t < limit && !(sessions_up() && B[0].p.peer[0].reached && B[1].p.peer[0].reached)) { run_for(.5); t += .5; }
+  printf("%.0f Hz apart: %s after %.0f s, they make it %d and %d Hz\n", hz, t < limit ? "found" : "NOT found", t, B[0].p.peer[0].xtal_hz, B[1].p.peer[0].xtal_hz);
+  int fails = t >= limit || fabs(B[1].p.peer[0].xtal_hz - hz) > 700 || fabs(B[0].p.peer[0].xtal_hz + hz) > 700;
+  if (fails) return 1;
+  run_for(slow_mode ? 40 : 10);
+  uint8_t m[1] = {B_PING};
+  while (B[0].p.busy) run_for(0.05);
+  proto_send(&B[0].p, 0, m, 1, raw_ms(now));
+  int r = wait_done(0, slow_mode ? 160 : 40);
+  if (r != R_ANSWERED) printf("  and then a ping wasn't answered\n");
+  return r != R_ANSWERED;
+}
+// The loudness test: board 0 sends a steady tone. Does board 1 find it, and get its frequency and strength right? Nothing when it's off.
+static int tone(void) {
+  int fails = 0;
+  boot(0, "1a2b3c4d", "5e6f7081", 1); boot(1, "5e6f7081", "1a2b3c4d", 0);
+  quiet[0] = 1;
+  static const double off[] = {0, 3000, -20000, 48000, -48000}, dbs[] = {20, 6, 3, 10, 10};
+  for (int i = -1; i < 5; i++) {
+    air_meter(&B[1].a, raw_ms(now)); run_for(.2);
+    memset(&B[1].a.tone, 0, sizeof B[1].a.tone);
+    if (i >= 0) {
+      B[0].xtal = off[i]; B[1].xtal = 0;
+      tx_t *t = &txs[ntx++ % MAXTX];
+      t->from = 0; t->start = now; t->n = 14; t->amp = amp_for(dbs[i]); t->blast = 0; t->hold = 1;
+      memset(t->spots, 64, sizeof t->spots);
+    }
+    run_for(2.2);
+    tone_t *q = &B[1].a.tone;
+    double snr = (q->db10 - q->noise10) / 10., hz = q->spots * SPOT_HZ;
+    if (i < 0) printf("nothing sending: clearest %.1f dB above the noise\n", snr);
+    else printf("a tone %.0f dB above the noise, %.0f Hz off: found %.1f dB, %.0f Hz\n", dbs[i], off[i], snr, hz);
+    if (i < 0) fails += snr > 5; else fails += fabs(hz - off[i]) > SPOT_HZ ||      // in noise it can pick the spot next door
+                                     snr < dbs[i] - 5 || snr > dbs[i] + 3;
+  }
+  return fails;
+}
 static int powercut(void) {
   int fails = 0;
   db_now = 10;
@@ -383,6 +431,8 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "clocks")) return clocks();
   if (!strcmp(argv[1], "attacks")) return attacks();
   if (!strcmp(argv[1], "powercut")) return powercut();
+  if (!strcmp(argv[1], "find")) return find(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10);
+  if (!strcmp(argv[1], "tone")) return tone();
   if (!strcmp(argv[1], "one")) {         // debugging: only the RX sends ("lost"); does the TX hear it?
     quiet[0] = 1; db_now = 10; start(0);
     rx_t *r = &B[0].a.ch.rx;

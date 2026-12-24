@@ -9,9 +9,10 @@ all: twoboards console_test test_json test_vectors test_feed
 	python3 ../tools/make_vectors_h.py $< $@
 test_vectors: test_vectors.c ../src/selftest.c ../src/json.c $(COMMON) ../src/vectors_gen.h
 	$(CC) $(CFLAGS) -o $@ test_vectors.c ../src/selftest.c ../src/json.c $(COMMON) -lm
-twoboards: twoboards.c $(COMMON)
-	$(CC) $(CFLAGS) -o $@ $^ -lm
-console_test: console_test.c fakehw.c ../src/json.c $(COMMON) ../src/lorat.cpp ../ratcomms/router.cpp ../ratcomms/missing.cpp
+HEADERS = $(wildcard ../src/*.h $(R)/*.h)
+twoboards: twoboards.c $(COMMON) $(HEADERS)
+	$(CC) $(CFLAGS) -o $@ twoboards.c $(COMMON) -lm
+console_test: console_test.c fakehw.c ../src/json.c $(COMMON) ../src/lorat.cpp ../ratcomms/router.cpp ../ratcomms/missing.cpp $(wildcard ../src/*.h $(R)/*.h)
 	$(CC) $(CFLAGS) -c console_test.c fakehw.c ../src/json.c $(COMMON)
 	$(CXX) $(CXXFLAGS) -c ../src/lorat.cpp ../ratcomms/router.cpp ../ratcomms/missing.cpp
 	$(CXX) -o $@ console_test.o fakehw.o json.o proto.o air.o rx.o plain.o lorat.o router.o missing.o -lm
@@ -34,6 +35,11 @@ test: all ratcomms_tests
 	TB_SLOW=1 ./twoboards messages 2 3
 	for s in 1 2 3 4 5 6 7 8; do TB_SLOW=1 ./twoboards clocks 0 0 $$s || exit 1; done
 	./twoboards powercut
+	./twoboards tone
+	./twoboards find 0 6 1
+	./twoboards find 48000 6 2
+	./twoboards find -30000 4 3
+	TB_SLOW=1 ./twoboards find -20000 3 4
 	./twoboards attacks
 clean:
 	rm -f twoboards console_test test_json test_vectors test_feed t_router t_rules t_timekeep t_missing *.o

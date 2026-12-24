@@ -148,6 +148,9 @@ static void finish(proto_t *p, int result, const uint8_t *ans, int ans_len, uint
 }
 static uint32_t rnd32(proto_t *p) { return p->random32 ? p->random32() : 4; }
 
+// We've answered its "lost", and it has had time to use the answer, but it hasn't.
+#define UNPROVEN(p, q, now) (!(q)->reached && (q)->unreached_ms && (now) - (q)->unreached_ms > PROTO_READY_MS + PROTO_PROOF_MS * (p)->stretch)
+
 // What to send now, if anything.
 void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
   air->send = air->expect = 0;
@@ -156,6 +159,8 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
     memcpy(p->pend, p->msg, p->len); p->pend_len = p->len; p->pend_peer = p->cur;
     p->busy = 0;
   }
+  // In touch since this "lost" was first sent, because the other board's own got through first: another would only start one more session
+  if (p->busy && p->lost_msg && !p->waiting && p->peer[p->cur].has_sess && p->peer[p->cur].reached) p->busy = 0;
   if (!p->busy && p->npeer) {
     // After a power-up every pair needs a new session before anything else goes out ("lost", step 1).
     if (!p->lost_wait_set) {
@@ -163,14 +168,19 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
       p->lost_wait_set = 1;
       p->due_ms = now_ms + p->stretch * (p->has_clock ? 1500 + rnd32(p) % 2000 : rnd32(p) % 500);
     }
-    for (int i = 0; i < p->npeer; i++)
-      if (!p->peer[i].has_sess && (int32_t)(now_ms - p->due_ms) >= 0) {
+    // Also for a pair where we answered its "lost" but nothing shows that it heard the answer. An answer can only be read by a board
+    // that knows how far off our crystal is, and it learns that from a message of ours that it wasn't expecting.
+    for (int k = 1; k <= p->npeer; k++) {
+      const int i = (p->cur + k) % p->npeer;               // in turn, so one that's switched off doesn't hold up the others
+      const peer_t *q = &p->peer[i];
+      if ((!q->has_sess || UNPROVEN(p, q, now_ms)) && (int32_t)(now_ms - p->due_ms) >= 0) {
         p->cur = i; p->busy = 1; p->lost_msg = 1; p->attempt = 0; p->waiting = 0; p->started_ms = now_ms;
         uint32_t r = rnd32(p);
         memcpy(p->rnd, &r, 4); memcpy(p->msg, p->rnd, 4); p->len = 4;
         p->peer[i].lost_sent++;
         break;
       }
+    }
     if (!p->busy && p->pend_len && p->has_clock && p->peer[p->pend_peer].has_sess) {
       int n = p->pend_len; p->pend_len = 0;
       proto_send(p, p->pend_peer, p->pend, n, now_ms);
@@ -217,6 +227,7 @@ void proto_no_answer(proto_t *p, uint32_t now_ms) {
     }
     p->attempt = PROTO_TRIES - 1;
     finish(p, R_NO_ANSWER, 0, 0, now_ms);
+    p->peer[p->cur].reached = 0; p->peer[p->cur].unreached_ms = 0;
     p->peer[p->cur].has_sess = 0;                       // five tries and nothing: start a new session before the next one
     return;
   }
@@ -244,6 +255,7 @@ static void answered(proto_t *p, const uint8_t *ans, int len, uint32_t now_ms) {
         session_key(q->pair, p->rnd, q->sess);
         q->has_sess = 1; q->sess_ms = now_ms | 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0;
         q->lost_answered++;
+        q->reached = 1; q->unreached_ms = 0;
         if (!p->pend_len) { uint8_t b = B_TIME; proto_send(p, p->cur, &b, 1, now_ms); }   // then tighten the clock
         return;
       }
@@ -264,6 +276,7 @@ static void answered(proto_t *p, const uint8_t *ans, int len, uint32_t now_ms) {
     p->clock_rough = 0;
   }
   if (len >= 3 && p->msg[0] == B_SIGNAL && ans[0] == ANS_DONE) { q->dbm_tx = (int16_t)ans[1] - 150; q->snr2_tx = ans[2]; }
+  q->reached = 1; q->unreached_ms = 0;
   finish(p, R_ANSWERED, ans, len, now_ms);
 }
 
@@ -296,6 +309,14 @@ void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, 
   int n;
   if (slot == 0) {                                      // "lost": 4 random bytes as message 0
     if (len != 4 || number != 0) return;
+    q->reached = 0;
+    if (!q->unreached_ms) q->unreached_ms = now_ms | 1;
+    // It keeps asking, so it can't read our answers: it may not have found us yet. It listens as soon as it has asked, so that's the best
+    // time for a "lost" of our own. Only every other time, on average: two boards both doing this must still answer each other.
+    if (UNPROVEN(p, q, now_ms) && (rnd32(p) & 1) && (!p->busy || (p->lost_msg && !p->waiting))) {
+      p->busy = 0; p->due_ms = now_ms; p->cur = (peer + p->npeer - 1) % p->npeer;      // proto_poll starts with the one after cur
+      return;
+    }
     if (!p->has_clock && p->tx) { p->clock_at = now_ms; p->has_clock = 1; }   // both lost: the TX's time wins
     if (!p->has_clock) { ans[0] = ANS_BUSY; n = 1; }
     else {
@@ -310,6 +331,7 @@ void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, 
     return;
   }
   if (!p->has_clock || !q->has_sess) return;            // no clock or no session yet: act on nothing
+  q->reached = 1; q->unreached_ms = 0;                  // it's using the session, so it read our answer
   if (slot == q->got_slot && number == q->got_num) {    // the same message again: the same answer, not acted on twice
     p->repeats++;
     if (msg[0] == B_TIME) n = builtin(p, peer, msg, len, heard_ms, snr2, dbm, ans);   // the time it was heard this time: it does nothing, so doing it twice is fine

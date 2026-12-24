@@ -3,6 +3,14 @@
 # The firmware has been run on a real board, but two boards haven't heard each other yet. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
+The first meeting now looks much further. Two boards' crystals can put them up to 48 kHz apart, and the receiver only looked 3.4 kHz either side, so it may never have found its partner. It now steps through 17 places until it does, then remembers
+On simulated boards they always found each other: usually in a minute or two, 4 minutes at worst. Slow mode usually took about 4 minutes, 11 at worst
+The LoRat page shows the search ("looking for it: 5 of 17"), then how far off the partner is
+The loudness test now picks out the tone itself, not Wi-Fi. It shows how far above the noise it is and how far off frequency
+Both boards need this firmware
+Fixed: a TX with several RXs could get stuck waiting on one it had no session with
+
+None of this block has been tried on a board yet
 Much less work for the chip. Catching and filtering the radio's samples takes about half as much, and listening for a message about a third less. The answers are exactly the same. Slow mode should put core 0 at about 48%, down from 92%
 Normal speed should now keep up with the samples, by our sums. It lost about half of them before
 Core 0 was slower than core 1 at the same job because its data shared a block of memory with its own code. They're apart now

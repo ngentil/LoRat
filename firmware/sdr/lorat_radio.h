@@ -17,6 +17,11 @@
  * any spot would be outside the band or within 1 MHz of 2440 MHz. */
 int lorat_plan(uint32_t want_hz, uint32_t *fc_hz);
 uint32_t lorat_rx_lo(void);
+/* Moves the receiver this many spots (457.8 Hz) up or down, to listen to a board whose crystal is that far off. Sending isn't moved.
+ * now: tune it at once, about 26 ms. Otherwise it's tuned when the radio next goes back to listening, which lorat_send does anyway.
+ * lorat_plan puts it back to 0. */
+int lorat_rx_move(int spots, int now);
+int lorat_rx_spots(void);           /* where it is now */
 /* hold: 1, or 4 in slow mode, where every pip is held four times as long.
  * Sends nsym symbols of 64 pips, the first pip starting at start_cycle (CPU cycles). Stops the receiver and sets it up
  * again. Returns 0, 1 if it started late, or negative if the radio failed. */
