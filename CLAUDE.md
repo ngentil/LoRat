@@ -18,7 +18,7 @@ Simulation and reference code for a new radio format. Read `README.md`, then `do
 - The brief is built by `docs/brief/make.py` (needs reportlab). Look at the pages after rebuilding.
 - The boards are called TX and RX. The example command is "on".
 - This repo is public: no real keys, places, names or addresses. Plain words, short sentences.
-- Use the words in `docs/GLOSSARY.md`, in the docs and the app. A new thing gets a line there, and in the app where it's shown.
+- Use standard radio terms, and the words in `docs/GLOSSARY.md`, in the docs and the app. A new thing gets a line there, and in the app where it's shown.
 - Leave third-party code out unless its licence has been checked.
 
 ## Firmware and app

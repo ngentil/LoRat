@@ -32,6 +32,7 @@ No two boards have been shown to hear each other yet. Each entry says how far it
 | 17 | [The scan for a peer was far too narrow](#17-the-scan-for-a-peer-was-far-too-narrow) | Simulated |
 | 18 | [Signal acquisition is slow](#18-signal-acquisition-is-slow) | Simulated |
 | 19 | [The chip's fast memory ran out](#19-the-chips-fast-memory-ran-out) | Simulated |
+| 20 | [The TX was never told about its RX](#20-the-tx-was-never-told-about-its-rx) | Simulated |
 
 ## The radio
 
@@ -320,10 +321,21 @@ Commit: [`667ab24`](https://github.com/ngentil/LoRat/commit/667ab24)
 
 ## App and builds
 
+### 20. The TX was never told about its RX
+
+**Problem.** Found by reading the code, while making the link test. Each board's settings name its peers, because the pair's key is made from both names. The app sets the TX up first, before there is an RX, so its list of peers was empty. Setting up the RX named the TX, but nothing went back and named the RX on the TX. Nor did the app say it had to be plugged in again. Two boards set up in the order the app asks for could never have locked, however good the radio was.
+
+**Fix.** When the app has a TX plugged in on the LoRat page or in the link test, it adds any RX in the same group that follows it. Only the list of peers changes. After setting up an RX the app now asks for the TX and does this by itself, then starts the link test. An RX whose TX hasn't been told says so.
+
+**Checked** on a simulated board: the peers are added, kept through a power cut, and the key, inputs and power stay as they were. Not tried on a real one.
+
+Commit: [`0f00630`](https://github.com/ngentil/LoRat/commit/0f00630)
+
 ### 12. App and build faults
 
 | Problem | Fix | Commit |
 |---|---|---|
+| Installing went from 94% straight to finished. The counter kept room for the restart, but a board on built-in USB drops off then, so the end never came. It also trailed behind the log | The install itself now fills the whole 100%, and only the newest reading waits to be shown | [`0f00630`](https://github.com/ngentil/LoRat/commit/0f00630) |
 | The app said a board wasn't answering when it was. It waited for an `@` that LoRat boards don't send | Bare JSON is accepted over USB, even with start-up text run into it | [`dea05d2`](https://github.com/ngentil/LoRat/commit/dea05d2) |
 | The app closed itself as an install began, if the log was empty | An empty log gives empty text | [`255075d`](https://github.com/ngentil/LoRat/commit/255075d) |
 | The replay test could pick a try that was never answered, so it wasn't always testing a replay | It checks the real message was acted on, then replays that one | [`a04d4e1`](https://github.com/ngentil/LoRat/commit/a04d4e1) |

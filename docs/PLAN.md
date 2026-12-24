@@ -8,7 +8,7 @@ One step at a time. Each has a pass mark. If a step fails, stop and rethink befo
 
 As of 24 December 2026. These come out of [the challenges thus far](CHALLENGES.md), and fit around the steps below.
 
-Each two-board test is written up by the app's **Test report** (on the LoRat page), run once on each board. It has the settings, the lock, the pings and the raw log.
+Each two-board test is done with the app's **Link test**: one tap, then it asks for the other board. Its report has the settings, both ways of locking, the pings and the raw log, and compares with the last 10.
 
 - [ ] **Slow mode keeps up on a board.** Pass: `stats` shows core 0 under 100% and no samples lost over 10 minutes of listening. So far: 6 minutes at 92%, with 0.01% lost, on firmware 0.1.25. Lighter firmware since then: expect about 48%.
 - [ ] **Find the strongest tone setting,** then run step 2a with it as well as the maker's own setting.

@@ -7,6 +7,7 @@
 //   twoboards attacks               recordings played back, a played-back "lost", the wrong key, every spot blasted
 //   twoboards find <Hz> <dB> <seed> two boards that have never met, with crystals this far apart. How long until they're in touch?
 //   twoboards pilot <Hz> <dB> <seed> [fake]   the same with the pilot carrier on both, and with someone else sending tones too
+//   twoboards handover <Hz> <dB> <seed>   the app's link test: the second board's pilot carrier is started a while after the first's
 //   twoboards tone                  the loudness test finds a steady tone, and how far off it is
 //   twoboards powercut              each board loses power in turn; they must find each other again
 #include <math.h>
@@ -443,6 +444,30 @@ static int pilot(double hz, double db, int fake) {
   if (r != R_ANSWERED) printf("but a ping wasn't answered\n");
   return r != R_ANSWERED;
 }
+// The app's link test: they lock by scan, the first board is left with its pilot carrier on, and the second one's is started a while later,
+// when the phone has been swapped over. Then the second one pings.
+static int handover(double hz, double db) {
+  db_now = db;
+  start(hz);
+  if (!sessions_up()) { printf("never locked by scan\n"); return 1; }
+  const double gap = 20 + uni() * 160;
+  air_pilot(&B[0].a, raw_ms(now), 1);
+  run_for(gap);
+  air_pilot(&B[1].a, raw_ms(now), 1);
+  const uint64_t t0 = now, most = (uint64_t)(slow_mode ? 300 : 180) * (uint64_t)FS;
+  while (now - t0 < most && !(B[1].p.peer[0].has_sess && B[1].p.peer[0].reached)) run_for(.2);
+  const int ok = B[1].p.peer[0].has_sess && B[1].p.peer[0].reached;
+  const double took = (now - t0) / FS;
+  int answered = 0;
+  if (ok) for (int i = 0; i < 10; i++) {
+    const uint8_t m[1] = {B_PING};
+    for (int k = 0; k < 400 && B[1].p.busy; k++) run_for(.05);
+    proto_send(&B[1].p, 0, m, 1, raw_ms(now));
+    answered += wait_done(1, slow_mode ? 160 : 40) == R_ANSWERED;
+  }
+  printf("%.0f Hz apart, swapped over after %.0f s: %s after %.0f s, %d of 10 pings answered\n", hz, gap, ok ? "locked" : "NOT locked", took, answered);
+  return !ok || answered < 8;
+}
 static int powercut(void) {
   int fails = 0;
   db_now = 10;
@@ -477,6 +502,7 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "powercut")) return powercut();
   if (!strcmp(argv[1], "find")) return find(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10);
   if (!strcmp(argv[1], "tone")) return tone();
+  if (!strcmp(argv[1], "handover")) return handover(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10);
   if (!strcmp(argv[1], "pilot")) return pilot(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10, argc > 5);
   if (!strcmp(argv[1], "one")) {         // debugging: only the RX sends ("lost"); does the TX hear it?
     quiet[0] = 1; db_now = 10; start(0);

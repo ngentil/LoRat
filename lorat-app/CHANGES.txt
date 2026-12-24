@@ -3,7 +3,11 @@
 # The firmware has been run on a real board, but two boards haven't heard each other yet. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
-New: Test report, on the LoRat page. It runs a test by itself (waits for the lock, sends 10 pings, reads the signal) and writes it up, with the raw log underneath, all in one file to share. Run it on both boards and they go in the same report. The firmware hasn't changed
+New: Link test, on the board's page. One tap and it does everything: checks the board, locks, sends 20 pings, reads the signal both ways and sends a message. Each step ticks off as it's done. Then it asks for the other board and carries on there by itself, this time locking by pilot carrier
+It writes a link test report, with the raw log underneath, in one file to share. The last 10 stay on the phone. Compare them side by side, or tick just two
+Fixed: a TX was never told about its RX, so two boards could never have locked. After setting up an RX the app now asks for the TX, tells it, and starts the link test
+Fixed: installing jumped from 94% to finished, and the percentage trailed behind the log. It now goes to 100% as the firmware is written and checked
+The old 20-ping link test is gone. The new one does the same and more
 
 One word for each thing, everywhere: peer, link key, normal mode, RX gain, TX power, RSSI, SNR, CFO, signal acquisition, locked. The loudness test is now the signal report. The words are explained on the pages that use them
 The chip's fast memory is 90% full, down from 99%. Things only used now and then moved out of the way of the listening

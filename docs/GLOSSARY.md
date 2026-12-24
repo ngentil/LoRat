@@ -2,7 +2,7 @@
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
 
-One word for each thing. Most are standard radio terms. The app uses the same words, with a line under each saying what it is.
+One word for each thing. New things get the standard radio term where there is one, not a made-up or themed name. The app uses the same words, with a line under each saying what it is.
 
 ## The two boards
 
@@ -47,6 +47,13 @@ One word for each thing. Most are standard radio terms. The app uses the same wo
 | **Pair key** | Made from the link key and the two boards' names, so every pair has its own | |
 | **Session key** | Made fresh from the pair key when two boards lock, or after a power cut, so old recordings don't work | |
 | **Auth tag** | The proof of who a message is from. In LoRat the whole pattern is the auth tag. Nothing extra is sent | signature |
+
+## Testing
+
+| Word | Means | Not |
+|---|---|---|
+| **Link test** | The app's one-tap test of two boards: check, lock by scan, pings, signal both ways, a message, then lock by pilot carrier | test report |
+| **Link test report** | What it writes: the results, how they compare with the last 10, and the raw log | |
 
 ## Keeping up
 

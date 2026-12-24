@@ -41,6 +41,7 @@ test: all ratcomms_tests
 	./twoboards find -30000 4 3
 	TB_SLOW=1 ./twoboards find -20000 3 4
 	./twoboards pilot 48000 6 1
+	./twoboards handover -36000 6 1
 	./twoboards pilot -30000 6 2 fake
 	TB_SLOW=1 ./twoboards pilot 24000 3 3
 	./twoboards attacks
