@@ -122,7 +122,7 @@ static void boot(int who, const char *name, const char *other, int tx) {
   b->name = name;
   if (!b->mem.next) {
     for (int t = 0; t < SLOTS; t++) b->mem.tab[t] = malloc(PIPS * FIRST);
-    b->mem.next = malloc(PIPS * NEXT); b->mem.lost = malloc(PIPS * LOSTN); b->mem.sum = malloc(FIRST * 2); b->mem.looks = malloc(LOOKSIZE * 2); b->mem.tone = malloc(TONESIZE);
+    b->mem.next = malloc(PIPS * NEXT); b->mem.lost = malloc(PIPS * LOSTN); b->mem.sum = malloc(FIRST * 2); b->mem.looks = malloc(LOOKSIZE * 2); b->mem.tone = malloc(TONESIZE); b->mem.batch = malloc(BATCHSIZE);
   }
   int32_t xtal = b->p.peer[0].xtal_hz; int has = b->p.peer[0].has_xtal;   // kept in the board's settings
   proto_init(&b->p, name, tx, 60, act, rand32);
@@ -174,16 +174,16 @@ static void step(int who) {
   air_samples(a, (const int16_t (*)[2])iq, CHUNK);
   work(b);
   // core 0's spare time while it only listens, taken as an eighth of the core, goes to the patterns
-  for (b->spare += CHUNK / 8.0; b->spare >= SPARE_PATTERNS * PATTERN_RAW; b->spare -= SPARE_PATTERNS * PATTERN_RAW) if (!air_spare(a)) { b->spare = 0; break; }
+  for (b->spare += CHUNK / 8.0; b->spare >= GO_PATTERNS * PATTERN_RAW; b->spare -= GO_PATTERNS * PATTERN_RAW) if (!air_spare(a)) { b->spare = 0; break; }
   int busy = a->ch.rx.reading || a->expecting || air_news(a);
   if (!air_news(a) && !air_break_ok(a, now - b->run_from) && !(a->tx_due && now + PREP_RAW + 1250 >= a->tx_at)) return;
   // a break
   int budget = 0;
-  if (!busy && !a->tx_due) budget = air_no_table(a) ? FIRST_PATTERNS : BREAK_PATTERNS;
+  if (!busy && !a->tx_due) budget = air_no_table(a) ? FIRST_GOES : BREAK_GOES;
   int before = a->tables_next;
   int due = air_poll(a, now, budget);
   if ((due || a->tx_due) && a->tx_at <= now + PREP_RAW + 2500 && !quiet[who]) { transmit(b, who); return; }
-  b->idle = 1; b->idle_until = now + BREAK_RAW + (budget && a->tables_next != before ? budget * PATTERN_RAW : 0);
+  b->idle = 1; b->idle_until = now + BREAK_RAW + (budget && a->tables_next != before ? budget * GO_PATTERNS * PATTERN_RAW : 0);
 }
 static void run_for(double seconds) {
   uint64_t end = now + (uint64_t)(seconds * FS);

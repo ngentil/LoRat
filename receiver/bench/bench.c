@@ -90,7 +90,7 @@ int main(void) {
 
   TIME("million", 1, spin(250000));      // checks the clock: should say about 1000000
   for (int i = 0; i < FIRST; i++) row[i] = dice() & 127;
-  rx_mem_t mem = {{pats, pats, pats}, pats, pats, sums, 0, 0};   // every table points at the one row: only the timing matters here
+  rx_mem_t mem = {{pats, pats, pats}, pats, pats, sums, 0, 0, 0};   // every table points at the one row: only the timing matters here
   rx_init(&rx, &mem, (const uint8_t *)"example-key-not-a-real-one", 26, "tx>rx", 1000);
   for (int i = 0; i < 64; i++) { in[i][0] = (int)(dice() & 1023) - 512; in[i][1] = (int)(dice() & 1023) - 512; }
   for (int q = 0; q < 8; q++) take(&rx, (const int16_t (*)[2])in);

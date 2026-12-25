@@ -304,13 +304,15 @@ static void prefix(rx_t *r, uint32_t slot, int number, int attempt, int pos, sha
   *pre = (slot ? &r->key : &r->lkey)->in;                   // slot 0 is "lost": the pair's own key
   sha_add(pre, m, upto(r, m, number, attempt, pos) - m);
 }
+static void one_pattern(rx_t *r, const sha_t *pre, uint32_t slot, int b, uint8_t *spots) {
+  char e[40], *p = put(hex(e, b >> 1), b & 1 ? "/last|" : "/more|");
+  p = num(p, slot); *p++ = '|';
+  pattern(slot ? &r->key : &r->lkey, pre, e, p - e, spots);
+}
 static void columns(rx_t *r, const sha_t *pre, uint32_t slot, uint8_t *table, int stride, int at, int from, int to) {
-  char e[40];
   uint8_t s[PIPS];
   for (int b = from; b < to; b++) {
-    char *p = put(hex(e, b >> 1), b & 1 ? "/last|" : "/more|");
-    p = num(p, slot); *p++ = '|';
-    pattern(slot ? &r->key : &r->lkey, pre, e, p - e, s);
+    one_pattern(r, pre, slot, b, s);
     for (int i = 0; i < PIPS; i++) table[i * stride + at + b] = s[i];
   }
 }
@@ -324,24 +326,33 @@ void rx_first(rx_t *r, int t, uint32_t slot, int from, int to) {
   for (int g = from; g < to; g++) group(r, slot, g / 5, g % 5, 0, r->mem.tab[t], FIRST, g * NEXT, 0, NEXT);
   if (to >= 20) r->tabslot[t] = slot;
 }
-void rx_some(rx_t *r, int t, uint32_t slot, int from, int to) {
-  if (from == 0) r->tabslot[t] = 0;
-  while (from < to) {
-    int g = from / NEXT, b = from % NEXT, e = to - g * NEXT < NEXT ? to - g * NEXT : NEXT;
-    group(r, slot, g / 5, g % 5, 0, r->mem.tab[t], FIRST, g * NEXT, b, e);
-    from = g * NEXT + e;
+// A table has 64 rows, and a pattern puts one byte in each. The rows are 10,240 bytes apart, which is only two places in the S3's data cache,
+// so writing a pattern straight in went out to PSRAM for every byte. Here 32 patterns are worked out side by side first. Then each row gets
+// its 32 bytes at once: one trip a row, not 32.
+int rx_table_go(rx_t *r, int t, uint32_t slot, int *next) {
+  const int lost = t == LOST, all = lost ? LOSTN : FIRST;
+  uint8_t *batch = r->mem.batch;
+  if (!*next) { r->held = 0; if (lost) r->lost_ready = 0; else r->tabslot[t] = 0; }   // not ready until the last batch is in
+  if (r->held) {
+    uint8_t *row = (lost ? r->mem.lost : r->mem.tab[t]) + *next - BATCH;
+    for (int p = 0; p < PIPS; p++, row += all) for (int b = 0; b < BATCH; b++) row[b] = batch[b * PIPS + p];
+    r->held = 0;
+    if (*next < all) return 0;
+    if (lost) r->lost_ready = 1; else r->tabslot[t] = slot;
+    return 1;
   }
-  if (to >= FIRST) r->tabslot[t] = slot;
+  const int g = *next / NEXT, from = *next % NEXT;           // "lost" is always message 0
+  sha_t pre;
+  prefix(r, lost ? 0 : slot, lost ? 0 : g / 5, g % 5, 0, &pre);
+  for (int b = 0; b < GO_PATTERNS; b++) one_pattern(r, &pre, lost ? 0 : slot, from + b, batch + (*next % BATCH + b) * PIPS);
+  *next += GO_PATTERNS;
+  r->held = *next % BATCH == 0;
+  return 0;
 }
-void rx_lost_some(rx_t *r, int from, int to) {
-  while (from < to) {
-    int g = from / NEXT, b = from % NEXT, e = to - g * NEXT < NEXT ? to - g * NEXT : NEXT;
-    group(r, 0, 0, g, 0, r->mem.lost, LOSTN, g * NEXT, b, e);
-    from = g * NEXT + e;
-  }
-  if (to >= LOSTN) r->lost_ready = 1;
+void rx_lost(rx_t *r) {
+  for (int g = 0; g < LOSTN / NEXT; g++) group(r, 0, 0, g, 0, r->mem.lost, LOSTN, g * NEXT, 0, NEXT);
+  r->lost_ready = 1;
 }
-void rx_lost(rx_t *r) { rx_lost_some(r, 0, LOSTN); }
 static void calls(rx_t *r) {
   char m[60];
   for (int s = 0; s < SLOTS; s++) {

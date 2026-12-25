@@ -193,19 +193,16 @@ void air_set_slow(air_t *a, int slow) {
   a->p->gap_ms = a->slow ? 90 : 60;       // the first slow quarters are longer, and mustn't start before the radio is back
 }
 // The pair's lost table uses the pair key, which only changes with a new pairing; the slot tables use whatever key the pair
-// uses now. n patterns at a time.
-static int table_work(air_t *a, uint32_t slot, int n) {
+// uses now. One small go at a time (rx_table_go). 0: they're all there.
+static int table_go(air_t *a, uint32_t slot) {
   rx_t *r = &a->ch.rx;
   if (a->listen < 0) return 0;
   if (a->lost_todo) {                                             // "lost" is made with the pair's own key: needs no clock
-    int to = a->lost_next + n > LOSTN ? LOSTN : a->lost_next + n;
-    rx_lost_some(r, a->lost_next, to);
-    a->lost_next = to;
-    if (to >= LOSTN) a->lost_todo = 0;
+    if (rx_table_go(r, LOST, 0, &a->lost_next)) a->lost_todo = 0;
     return 1;
   }
   if (!slot) return 0;
-  if (a->tables_next < 0 || a->tables_next >= FIRST) {
+  if (a->tables_next < 0) {
     // which slot is missing, in the order it'll be needed: this one, the next, the last
     static const int order[3] = {0, 1, -1};
     for (int k = 0; k < 3; k++) {
@@ -222,18 +219,17 @@ static int table_work(air_t *a, uint32_t slot, int n) {
       a->table_t = free_t; a->table_slot = want; a->tables_next = 0;
       break;
     }
-    if (a->tables_next < 0 || a->tables_next >= FIRST) { a->fresh = 0; return 0; }   // they're all there
+    if (a->tables_next < 0) { a->fresh = 0; return 0; }   // they're all there
   }
-  int to = a->tables_next + n > FIRST ? FIRST : a->tables_next + n;
-  rx_some(r, a->table_t, a->table_slot, a->tables_next, to);
-  a->tables_next = to >= FIRST ? -1 : to;
+  if (rx_table_go(r, a->table_t, a->table_slot, &a->tables_next)) a->tables_next = -1;
   return 1;
 }
+static void table_work(air_t *a, uint32_t slot, int goes) { while (goes-- > 0 && table_go(a, slot)) {} }
 // The board has nothing to do until more samples come: get on with the patterns. 1 if there were any to do. Not while a message is
 // being read, as its patterns are in use.
 int air_spare(air_t *a) {
   if (a->tx_due || a->ch.rx.reading || air_news(a)) return 0;
-  return table_work(a, a->last_slot, SPARE_PATTERNS);
+  return table_go(a, a->last_slot);
 }
 int air_break_ok(const air_t *a, uint64_t ran_raw) {
   const rx_t *r = &a->ch.rx;
@@ -333,7 +329,7 @@ int air_poll(air_t *a, uint64_t now_raw, int budget) {
   if (slot && slot != a->last_slot) { a->last_slot = slot; rx_set_slot(&a->ch.rx, slot); }
   if (!a->ch.rx.reading && !a->expecting && !a->tx_due && a->listen >= 0 && memcmp(a->keyed, proto_key(p, a->listen), 32))
     air_rekey(a, a->listen);                                    // a new session: listen with its key
-  if (budget > 0) table_work(a, slot, budget);
+  table_work(a, slot, budget);
   if (a->tx_due) return (int64_t)(now_raw - a->tx_at) >= 0;
   if (a->expecting || a->ch.rx.reading) return 0;
   if (a->meter_end) {                      // the loudness test: nothing goes out, as the board can't listen while it sends

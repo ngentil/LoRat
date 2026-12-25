@@ -29,7 +29,7 @@ static int sends_within(uint32_t ms) {          // ms until it wants to send, or
   return -1;
 }
 static void settle_test(void) {
-  rx_mem_t m = {{0}, 0, 0, 0, 0, 0};
+  rx_mem_t m = {{0}, 0, 0, 0, 0, 0, 0};
   for (int t = 0; t < SLOTS; t++) m.tab[t] = t_tab[t];
   m.next = t_next; m.lost = t_lost; m.sum = t_sum; m.looks = t_looks; m.tone = t_tone;
   fake_radio = 1;

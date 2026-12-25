@@ -256,7 +256,7 @@ void app_main(void) {
   uint32_t eff;
   if (radio_ok) radio_ok = radio_set(ESP_SET_RATE, ESP_RATE_16M, &eff) == CTL_OK && radio_set(ESP_SET_WIDTH, 20, &eff) == CTL_OK;
   start_stage(ST_SETTINGS);
-  rx_mem_t mem = {{0}, 0, 0, 0, 0, 0};
+  rx_mem_t mem = {{0}, 0, 0, 0, 0, 0, 0};
   void *json = (void *)CAPTURE_BANK_BASE;         // the console's working space. With no PSRAM the radio never starts, so bank 0 is free
   if (psram_ok) {
     // PSRAM: three first-byte tables, the next-byte and "lost" tables, the scores, and the ROM's data during a run
@@ -268,7 +268,8 @@ void app_main(void) {
     mem.looks = looks;
     capture_rom_save = (uint32_t *)(mem.sum + FIRST);
     mem.tone = (uint8_t *)capture_rom_save + 0x4000;
-    json = mem.tone + 0x1000;
+    mem.batch = mem.tone + 0x1000;                  // a batch of patterns on its way to a table: side by side, so the cache holds it
+    json = mem.batch + BATCHSIZE;
   }
   // a line on the chip's first serial port, for the bench (the app talks over USB)
   static char why[96];
@@ -325,7 +326,7 @@ void app_main(void) {
     if (!a) continue;
     uint64_t now = hw_raw();
     int budget = 0;
-    if (!a->ch.rx.reading && !a->expecting && !a->tx_due && !air_news(a)) budget = air_no_table(a) ? FIRST_PATTERNS : BREAK_PATTERNS;
+    if (!a->ch.rx.reading && !a->expecting && !a->tx_due && !air_news(a)) budget = air_no_table(a) ? FIRST_GOES : BREAK_GOES;
     if (air_poll(a, now, budget) || a->tx_due) send_due(a);
     // the time the radio wasn't listening is added at the start of the next run (feed_begin)
   }

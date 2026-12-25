@@ -4,11 +4,13 @@ R = ../../receiver
 CFLAGS = -O2 -g -Wall -Wextra -I$(R) -I../src -I../sdr
 CXXFLAGS = -O2 -g -Wall -Wextra -std=c++17 -I$(R) -I../src -I../ratcomms
 COMMON = ../src/proto.c ../src/air.c $(R)/rx.c $(R)/plain.c
-all: twoboards console_test test_json test_vectors test_feed
+all: twoboards console_test test_json test_vectors test_feed test_tables
 ../src/vectors_gen.h: ../../tests/protocol-vectors.json ../tools/make_vectors_h.py
 	python3 ../tools/make_vectors_h.py $< $@
 test_vectors: test_vectors.c ../src/selftest.c ../src/json.c $(COMMON) ../src/vectors_gen.h
 	$(CC) $(CFLAGS) -o $@ test_vectors.c ../src/selftest.c ../src/json.c $(COMMON) -lm
+test_tables: test_tables.c $(COMMON) $(wildcard ../src/*.h $(R)/*.h)
+	$(CC) $(CFLAGS) -o $@ test_tables.c $(COMMON) -lm
 HEADERS = $(wildcard ../src/*.h $(R)/*.h)
 twoboards: twoboards.c $(COMMON) $(HEADERS)
 	$(CC) $(CFLAGS) -o $@ twoboards.c $(COMMON) -lm
@@ -30,6 +32,7 @@ test: all ratcomms_tests
 	./test_json
 	./test_vectors
 	./test_feed
+	./test_tables
 	./console_test
 	./twoboards messages 10 6
 	TB_SLOW=1 ./twoboards messages 2 3
@@ -46,4 +49,4 @@ test: all ratcomms_tests
 	TB_SLOW=1 ./twoboards pilot 24000 3 3
 	./twoboards attacks
 clean:
-	rm -f twoboards console_test test_json test_vectors test_feed t_router t_rules t_timekeep t_missing *.o
+	rm -f twoboards console_test test_json test_vectors test_feed test_tables t_router t_rules t_timekeep t_missing *.o

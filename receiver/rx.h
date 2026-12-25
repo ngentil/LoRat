@@ -37,7 +37,11 @@ void pattern(const hmac_t *k, const sha_t *prefix, const char *rest, size_t n, u
 #define TONE_ALL (4 * TONE_SIDE + 3)    // half spots, and one more at each end
 #define TONESIZE (TONE_ALL * 5)
 #define LOOKSIZE (4 * 2 * BINS)
-typedef struct { uint8_t *tab[SLOTS], *next, *lost; uint16_t *sum, *looks; uint8_t *tone; } rx_mem_t;
+// batch: patterns on their way to a table (BATCHSIZE bytes, lined up to 64; 0 if rx_table_go is never used).
+#define BATCH 32                        // patterns in a batch: one line of the S3's data cache in each row of a table
+#define BATCHSIZE (BATCH * PIPS)
+#define GO_PATTERNS 8                   // patterns worked out in one go
+typedef struct { uint8_t *tab[SLOTS], *next, *lost; uint16_t *sum, *looks; uint8_t *tone, *batch; } rx_mem_t;
 
 // One pip's points to add to every pattern's score: up to 10,240 of them. With defer set, the board's other core does it a piece at a time.
 typedef struct {
@@ -81,6 +85,7 @@ typedef struct {
   uint8_t msg[MAXLEN];
   rx_mem_t mem;
   uint32_t tabslot[SLOTS];            // which slot each first-byte table holds; 0 = none yet
+  int held;                           // mem.batch is full, and goes into its table next (rx_table_go)
   int lost_ready;                     // the table for "lost" has been worked out for this key
   int heard_listen, heard_lost, weak, notable;   // listen-ups and "lost" heard, bytes not clear enough, first bytes with no table
   int last_score;                     // the score of the last byte read, for signal reports
@@ -113,11 +118,12 @@ void rx_rekey(rx_t *r, const uint8_t *key, size_t n);           // a new key: li
 void rx_lost_key(rx_t *r, const uint8_t *key, size_t n);        // the pair's key, for "lost" (rx_init sets both to the same)
 void rx_set_slot(rx_t *r, uint32_t slot);                       // the clock moved on: listen-ups for the new slots
 void rx_first(rx_t *r, int t, uint32_t slot, int from, int to); // work out table t for this slot, groups from..to of 20
-void rx_some(rx_t *r, int t, uint32_t slot, int from, int to);  // the same, but patterns from..to of FIRST
+// One small piece of table t (LOST: the one for "lost"), for a board that has little time at once. next: patterns worked out so far, 0 to
+// start. It either works out GO_PATTERNS more, or copies a full batch into the table. 1: the table is finished.
+int rx_table_go(rx_t *r, int t, uint32_t slot, int *next);
 void rx_set_slow(rx_t *r, int slow);                            // slow mode on or off: needs mem.looks. Starts listening again
 void rx_skip(rx_t *r, int n);                                   // n ticks weren't heard: keep the count, and what's been heard so far
 void rx_lost(rx_t *r);                                          // the table for the first byte after "lost", once a key
-void rx_lost_some(rx_t *r, int from, int to);                   // the same, but patterns from..to of LOSTN
 int rx_work(rx_t *r);                                           // one small piece of the work of reading. 0: nothing to do now
 // Read an answer at a known time: tick is where its first symbol starts, in quarter pips, and shift is the shift found when
 // the message came in. msg is the message it answers. The answer's patterns are worked out here, so call it a little early.

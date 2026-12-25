@@ -107,19 +107,19 @@ void air_meter(air_t *a, uint32_t now_ms);   // start listening for a tone, or c
 void air_pilot(air_t *a, uint32_t now_ms, int on);   // the pilot carrier: forget the partners' crystals and look again, with tones
 // The radio's samples. Call air_poll often too. Both return 1 when there's something to send now (air_take_tx).
 void air_samples(air_t *a, const int16_t (*iq)[2], int n);
-int air_poll(air_t *a, uint64_t now_raw, int budget);  // budget: how many first-byte patterns there's time to work out
+int air_poll(air_t *a, uint64_t now_raw, int budget);  // budget: how many goes at the first-byte patterns there's time for
 // How long the radio may listen without a break, in raw samples, and whether now is a good time for one: not close to the end of a
 // byte, because the next byte's patterns depend on it.
 #define RUN_RAW (RAW_HZ / 20)
 #define READ_RUN_RAW (RAW_HZ / 4)
 int air_break_ok(const air_t *a, uint64_t ran_raw);
 int air_news(const air_t *a);           // something has been read, or an answer didn't come: end the run, so air_poll can deal with it
-// First-byte patterns are worked out in core 0's spare time, this many at a go. A few are done in each break as well, so they still
-// get done on a board with no time to spare, and more of them while there's no table at all.
-#define SPARE_PATTERNS 8
+// First-byte patterns are worked out in core 0's spare time, one go at a time: 8 patterns, or a batch of 32 copied into its table
+// (rx_table_go). Two are done in each break as well, so they still get done on a board with no time to spare, and more of them while
+// there's no table at all: 80 goes are 512 patterns and their copies.
 int air_spare(air_t *a);
-#define BREAK_PATTERNS 16
-#define FIRST_PATTERNS 512
+#define BREAK_GOES 2
+#define FIRST_GOES 80
 // 1: patterns are needed soon for this time slot, so nothing can be read: worth a longer break to make it.
 int air_no_table(const air_t *a);
 // Something is due to go out at a->tx_at: the caller sends a->out.spots, then calls this with the raw time it ended.
