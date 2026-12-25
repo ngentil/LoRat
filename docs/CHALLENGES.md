@@ -551,7 +551,7 @@ The next ping was answered every time. Two mistakes were found on the way. The f
 
 **Still open.** Whether drift is what drops the lock on real boards. A 1 kHz drift didn't drop it in the old code on simulated boards, so it takes a big one. A sudden 5 kHz jump can still take over 2 minutes in slow mode. Neither fix has been tried between two real boards yet.
 
-Commits: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070), then BIGJUMP for big jumps
+Commits: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070), then [`8d31794`](https://github.com/ngentil/LoRat/commit/8d31794) for big jumps
 
 ### 12. App and build faults
 
