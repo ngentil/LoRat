@@ -386,6 +386,8 @@ Nothing does that for a board on a charger or a power bank. If it happens there,
 
 The old search only covered 3.4 kHz either side, so it would have missed this TX ([17](#17-the-scan-for-a-peer-was-far-too-narrow)).
 
+**Heard again, live.** At 21:36 the app showed the RX had heard the TX a minute before, on firmware 0.1.35 and after the RX's restart. It wasn't locked. The RX had no session, so what it heard was the TX asking for a new one ("lost"). That means the TX had no session either. To lock, the TX has to hear the RX, and that's the way round not yet seen.
+
 **The owner also reports** that the app's link test showed a lock and had started its 20 pings, then stopped and lost it. The app only starts the pings when the board says it's locked both ways. The report from that test hasn't been read yet, so this isn't confirmed.
 
 **Losing the lock.** A restart drops it, as the session is only kept while the board has power. So does one message that gets no answer in five tries: the board then starts a new session, and in slow mode that can take minutes. Which one it was isn't known.
