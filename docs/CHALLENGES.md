@@ -364,12 +364,14 @@ The same log showed 31 tries at testing an output during setup, all refused. The
 
 **Checked** on a simulated board: with the hold taken out, the new test fails. Not tried on a real one.
 
+Commit: [`0c2e8e1`](https://github.com/ngentil/LoRat/commit/0c2e8e1)
+
 ### 12. App and build faults
 
 | Problem | Fix | Commit |
 |---|---|---|
 | Installing went from 94% straight to finished. The counter kept room for the restart, but a board on built-in USB drops off then, so the end never came. It also trailed behind the log | The install itself now fills the whole 100%, and only the newest reading waits to be shown | [`0f00630`](https://github.com/ngentil/LoRat/commit/0f00630) |
-| The board's page asked for an update for the pairing lock, which LoRat doesn't have, and said the board had no light. Both were left over from Ratcomms | Neither shows for a LoRat board | With 22 |
+| The board's page asked for an update for the pairing lock, which LoRat doesn't have, and said the board had no light. Both were left over from Ratcomms | Neither shows for a LoRat board | [`0c2e8e1`](https://github.com/ngentil/LoRat/commit/0c2e8e1) |
 | The app said a board wasn't answering when it was. It waited for an `@` that LoRat boards don't send | Bare JSON is accepted over USB, even with start-up text run into it | [`dea05d2`](https://github.com/ngentil/LoRat/commit/dea05d2) |
 | The app closed itself as an install began, if the log was empty | An empty log gives empty text | [`255075d`](https://github.com/ngentil/LoRat/commit/255075d) |
 | The replay test could pick a try that was never answered, so it wasn't always testing a replay | It checks the real message was acted on, then replays that one | [`a04d4e1`](https://github.com/ngentil/LoRat/commit/a04d4e1) |
