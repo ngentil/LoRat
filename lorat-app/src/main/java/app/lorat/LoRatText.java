@@ -122,6 +122,8 @@ final class LoRatText {
         String t = ago < 60 ? ago + " s ago" : ago < 3600 ? ago / 60 + " min ago" : ago / 3600 + " h ago";
         if (locked(p)) return "Locked" + (p.has("lock_took_s") ? " in " + took(p.optLong("lock_took_s")) : "") + (ago < 0 ? "" : (ago < 60 ? ", heard " : ", last message ") + t);
         String scan = p.optInt("search_of") > 0 ? ". Scanning, " + p.optInt("search_at") + " of " + p.optInt("search_of") : "";
+        // a board can wait in the chip's own installer after it gets power, and then it's silent until RST is pressed
+        if (Math.max(ago, p.optInt("dropped_s")) >= 300 && (ago < 0 || ago >= 300)) scan += ". If it has power, press its RST button";
         if (p.has("dropped_s")) return "Lock dropped " + took(p.optLong("dropped_s")) + " ago, relocking" + scan;
         if (ago >= 0) return "Heard " + t + ", not locked yet" + scan;
         return "Not heard since power-up" + (p.has("xtal_hz") ? ". It has been before" : "") + scan;
