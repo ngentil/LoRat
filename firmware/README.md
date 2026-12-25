@@ -59,6 +59,8 @@ The fast RAM is nearly full. Anything new should go in flash or PSRAM. `build/fi
 
 ## Being tried
 
+- **The light:** steady green is locked, slow blue is looking, blue and green in turn is waiting to be heard, fast orange is a dropped lock, slow purple is not set up, slow red is a radio that didn't start, and two red flashes is too hot. A white flash is a message coming in.
+- **Automatic power and gain** (`{"cmd":"set","lorat":{"auto":1}}`: 0 off, 1 watch, 2 on). Off as it comes. Only tried on simulated boards. See [PROTOCOL](../docs/PROTOCOL.md#automatic-power-and-gain).
 - **A peer's power and gain** (`{"cmd":"lorat","do":"levels"}`, with `"dbm"` or `"gain"` to set them). A new setting goes back by itself if no ping is answered in 300 seconds: see [PROTOCOL](../docs/PROTOCOL.md#setting-a-peers-power-and-gain).
 - **The pilot carrier** (`{"cmd":"lorat","do":"pilot"}`, or its page in the app, which shows it live). Finds the peer with a plain tone in front of each "lost". Start it on both boards. It stops by itself after 10 minutes. See [the protocol](../docs/PROTOCOL.md#signal-acquisition).
 

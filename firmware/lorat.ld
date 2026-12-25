@@ -31,14 +31,14 @@ SECTIONS {
     .flash.rodata : ALIGN(16) {
         KEEP(*(.rodata.app_desc))
         *lorat.o(.rodata .rodata.*) *router.o(.rodata .rodata.*) *missing.o(.rodata .rodata.*) *json.o(.rodata .rodata.*)
-        *selftest.o(.rodata .rodata.*) *main.o(.rodata .rodata.*) *proto.o(.rodata .rodata.*) *radio.o(.rodata .rodata.*) *libphy.a:*(.rodata .rodata.*)
+        *auto.o(.rodata .rodata.*) *selftest.o(.rodata .rodata.*) *main.o(.rodata .rodata.*) *proto.o(.rodata .rodata.*) *radio.o(.rodata .rodata.*) *libphy.a:*(.rodata .rodata.*)
         *phy_init_data.o(.rodata .rodata.*) *libm.a:*(.rodata .rodata.*)
     } > drom
 
     .flash.text : ALIGN(16) {
         *lorat.o(.literal .literal.* .text .text.*) *router.o(.literal .literal.* .text .text.*)
         *missing.o(.literal .literal.* .text .text.*) *json.o(.literal .literal.* .text .text.*)
-        *selftest.o(.literal .literal.* .text .text.*) *main.o(.literal .literal.* .text .text.*)
+        *auto.o(.literal .literal.* .text .text.*) *selftest.o(.literal .literal.* .text .text.*) *main.o(.literal .literal.* .text .text.*)
         *start.o(.literal .literal.* .text .text.*) *(.slow_code .slow_code.*)
         *proto.o(.literal .literal.* .text .text.*) *radio.o(.literal .literal.* .text .text.*) *libphy.a:*(.literal .literal.* .text .text.*)
         *air.o(.literal.heard .text.heard)

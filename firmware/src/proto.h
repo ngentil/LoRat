@@ -41,8 +41,9 @@ typedef struct {
   // what's known about the link
   int32_t xtal_hz;                    // the other board's crystal against ours, found when pairing
   int has_xtal;
-  int8_t snr2_rx, snr2_tx;            // last dB above noise x2: how we heard them, how they heard us
+  int16_t snr2_rx, snr2_tx;           // last dB above noise x2: how we heard them, how they heard us
   int16_t dbm_rx, dbm_tx;             // uncalibrated strength in dBm
+  uint32_t readings; int read_tries;  // how many times both ways have been measured, and how many tries the last one took
   uint32_t heard_ms;                  // when we last heard anything from it (0 = never)
   uint32_t first_try, after5, no_answer;   // counts for the tools
   uint32_t lost_sent, lost_answered;
@@ -106,6 +107,7 @@ typedef struct proto {
   int dummy_on;
   // check-ins: how a lost lock is noticed when there's nothing else to say, and how the pair keeps up with its crystals
   int check_on, checking;             // checking: the message going out is one of these
+  int measure;                        // check-ins measure the signal both ways, for the automatic power and gain
   int check_ok;                       // the peer that has just answered one, plus 1, for the board (which clears it)
   // things the board fills in for answers
   int status_byte;                    // battery | health << 2 | output << 4 (restarted is added here)

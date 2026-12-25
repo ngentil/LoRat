@@ -3,8 +3,10 @@
 R = ../../receiver
 CFLAGS = -O2 -g -Wall -Wextra -I$(R) -I../src -I../sdr
 CXXFLAGS = -O2 -g -Wall -Wextra -std=c++17 -I$(R) -I../src -I../ratcomms
-COMMON = ../src/proto.c ../src/air.c $(R)/rx.c $(R)/plain.c
-all: twoboards console_test test_json test_vectors test_feed test_tables test_keep
+COMMON = ../src/proto.c ../src/air.c ../src/auto.c $(R)/rx.c $(R)/plain.c
+all: twoboards console_test test_json test_vectors test_feed test_tables test_keep test_auto
+test_auto: test_auto.c ../src/auto.c ../src/auto.h
+	$(CC) $(CFLAGS) -o $@ test_auto.c ../src/auto.c -lm
 test_keep: test_keep.c ../sdr/keep.h
 	$(CC) $(CFLAGS) -o $@ test_keep.c
 ../src/vectors_gen.h: ../../tests/protocol-vectors.json ../tools/make_vectors_h.py
@@ -19,7 +21,7 @@ twoboards: twoboards.c $(COMMON) $(HEADERS) ../sdr/keep.h
 console_test: console_test.c fakehw.c ../src/json.c $(COMMON) ../src/lorat.cpp ../ratcomms/router.cpp ../ratcomms/missing.cpp $(wildcard ../src/*.h $(R)/*.h)
 	$(CC) $(CFLAGS) -c console_test.c fakehw.c ../src/json.c $(COMMON)
 	$(CXX) $(CXXFLAGS) -c ../src/lorat.cpp ../ratcomms/router.cpp ../ratcomms/missing.cpp
-	$(CXX) -o $@ console_test.o fakehw.o json.o proto.o air.o rx.o plain.o lorat.o router.o missing.o -lm
+	$(CXX) -o $@ console_test.o fakehw.o json.o proto.o air.o auto.o rx.o plain.o lorat.o router.o missing.o -lm
 # feed.c itself, with a simulated clock and receiver (fake/platform.h takes the place of sdr/platform.h)
 test_feed: test_feed.c ../src/feed.c ../src/feed.h ../src/air.h ../sdr/stream.h fake/platform.h
 	$(CC) -O2 -g -Wall -Wextra -Ifake -I$(R) -I../src -I../sdr -o $@ test_feed.c ../src/feed.c
@@ -36,6 +38,7 @@ test: all ratcomms_tests
 	./test_feed
 	./test_keep
 	./test_tables
+	./test_auto
 	./console_test
 	./twoboards messages 10 6
 	TB_SLOW=1 ./twoboards messages 2 3
@@ -45,6 +48,8 @@ test: all ratcomms_tests
 	TB_SLOW=1 ./twoboards clockjump
 	./twoboards checkins
 	TB_SLOW=1 ./twoboards checkins
+	./twoboards auto 25 60 1
+	TB_SLOW=1 ./twoboards auto 20 60 3
 	./twoboards drift 1400 10 1
 	TB_SLOW=1 TB_WARM=2000 ./twoboards drift 0 10 2
 	./twoboards relock 2800 10 1

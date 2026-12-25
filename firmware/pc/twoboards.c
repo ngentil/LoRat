@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "air.h"
+#include "auto.h"
 #include "keep.h"
 
 #define FS 250000.0
@@ -40,6 +41,10 @@ typedef struct { int from; uint64_t start; int n, hold; uint8_t spots[PROTO_MAXS
 static tx_t txs[MAXTX];
 static int ntx;
 static double db_now = 8, noise_on = 1;
+// Automatic power and gain (twoboards auto): db_now is then what 20 dBm gives. Off, both boards are as they always were.
+static auto_t AU[2]; static int auto_on;
+#define RX_NOISE 1.0                   // what the receiver adds after its gain, against the air's noise at gain 60
+static double gain_of(int who) { return auto_on ? pow(10, (AU[who].gain - 60) / 20.) : 1; }
 static uint64_t rng = 88172645463325252ull;
 static double uni(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return (rng >> 11) * (1.0 / 9007199254740992.0); }
 static double gauss(void) { double u = uni() + 1e-12, v = uni(); return sqrt(-2 * log(u)) * cos(2 * M_PI * v); }
@@ -77,7 +82,7 @@ static void transmit(board_t *b, int who) {
   b->a.tuned = air_tune(&b->a);          // the receiver comes back on tuned for the answer
   tx_t *t = &txs[ntx++ % MAXTX];
   uint64_t t_now = board_time(b);
-  t->from = who; t->start = now + (b->a.tx_at > t_now + PREP_RAW ? b->a.tx_at - t_now : PREP_RAW); t->n = b->a.out.nsym; t->amp = amp_for(db_now); t->blast = 0; t->hold = slow_mode ? SLOW : 1;
+  t->from = who; t->start = now + (b->a.tx_at > t_now + PREP_RAW ? b->a.tx_at - t_now : PREP_RAW); t->n = b->a.out.nsym; t->amp = amp_for(db_now + (auto_on ? AU[who].dbm - 20 : 0)); t->blast = 0; t->hold = slow_mode ? SLOW : 1;
   memcpy(t->spots, b->a.out.spots, sizeof t->spots[0] * t->n);
   b->deaf = 1; b->deaf_from = t->start;
   b->deaf_until = t->start + (uint64_t)ceil(t->n * PIPS * PIP_S * t->hold * FS);
@@ -110,7 +115,9 @@ static void radio(int who, int16_t (*iq)[2]) {
       re[i] += t->amp * cos(ph); im[i] -= t->amp * sin(ph);
     }
   }
+  const double g = gain_of(who);
   for (int i = 0; i < CHUNK; i++) {
+    if (auto_on) { re[i] = re[i] * g + gauss() * RX_NOISE * .3; im[i] = im[i] * g + gauss() * RX_NOISE * .3; }
     double x = re[i] * 300, y = im[i] * 300;
     iq[i][0] = x > 32767 ? 32767 : x < -32768 ? -32768 : (int16_t)lrint(x);
     iq[i][1] = y > 32767 ? 32767 : y < -32768 ? -32768 : (int16_t)lrint(y);
@@ -596,6 +603,35 @@ static int relock(double hz, double db) {
   printf("%u drop(s) counted, then a ping was %s\n", B[0].p.peer[0].drops + B[1].p.peer[0].drops - drops, ok ? "answered" : "NOT answered");
   return !ok;
 }
+// The whole of it, over the air: check-ins that measure both ways, and each board setting its own power and gain. Quicker numbers than
+// the real ones, so it fits in minutes.
+static int automatic(double db, int gain) {
+  db_now = db; start(-1700); run_for(slow_mode ? 100 : 30);
+  if (!locked(0) || !locked(1)) { printf("never locked\n"); return 1; }
+  uint32_t seen[2];
+  for (int i = 0; i < 2; i++) {
+    auto_defaults(&AU[i].set, slow_mode); AU[i].set.readings = 2; AU[i].set.calm = 1; AU[i].set.rest_s = 60;
+    auto_start(&AU[i], AUTO_ON, 20, gain, raw_ms(now)); seen[i] = B[i].p.peer[0].readings;
+    B[i].p.check_on = B[i].p.measure = 1;
+  }
+  auto_on = 1;
+  const uint32_t d0 = B[0].p.peer[0].drops + B[1].p.peer[0].drops;
+  for (uint64_t end = now + (uint64_t)((slow_mode ? 900 : 600) * FS); now < end;) {
+    run_for(.1);
+    for (int i = 0; i < 2; i++) {
+      peer_t *q = &B[i].p.peer[0];
+      if (q->readings != seen[i]) { seen[i] = q->readings; auto_reading(&AU[i], raw_ms(now), q->snr2_rx, q->dbm_rx, q->snr2_tx, q->read_tries); }
+      auto_poll(&AU[i], raw_ms(now), locked(i));
+    }
+  }
+  const uint32_t d = B[0].p.peer[0].drops + B[1].p.peer[0].drops - d0;
+  const int ok = locked(0) && locked(1) && ping_from(1) && seen[0] > 5 && seen[1] > 5;
+  for (int i = 0; i < 2; i++) for (uint32_t k = AU[i].logged > AUTO_LOG ? AU[i].logged - AUTO_LOG : 0; k < AU[i].logged && getenv("TB_DEBUG"); k++) {
+    const auto_log_t *l = &AU[i].log[k % AUTO_LOG]; printf("  %.0f s board %d why %d: %d dBm gain %d (here %d, there %d)\n", l->ms / 1000., i, l->why, l->dbm, l->gain, l->rx, l->tx); }
+  printf("automatic, %.0f dB at full power, from gain %d: %u and %u readings, ends at %d and %d dBm, gain %d and %d, %u drop(s), then a ping was %s\n", db, gain,
+         seen[0], seen[1], AU[0].dbm, AU[1].dbm, AU[0].gain, AU[1].gain, d, ok ? "answered" : "NOT answered");
+  return !ok;
+}
 static int checkins(void) {
   db_now = 6; start(-1700); run_for(slow_mode ? 100 : 30);
   if (!locked(0) || !locked(1)) { printf("never locked\n"); return 1; }
@@ -630,6 +666,7 @@ int main(int argc, char **argv) {
 #ifndef NO_CHECKINS
   if (!strcmp(argv[1], "relock")) return relock(argc > 2 ? atof(argv[2]) : 2500, argc > 3 ? atof(argv[3]) : 10);
   if (!strcmp(argv[1], "checkins")) return checkins();
+  if (!strcmp(argv[1], "auto")) return automatic(argc > 2 ? atof(argv[2]) : 25, argc > 3 ? atoi(argv[3]) : 60);
 #endif
   if (!strcmp(argv[1], "clockjump")) { keep_off = argc > 2 && !strcmp(argv[2], "nofix"); return clockjump(); }
   if (!strcmp(argv[1], "find")) return find(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10);

@@ -62,7 +62,7 @@ SDK_CFLAGS := $(COMMON_FLAGS) -Os -std=gnu17 -freorder-blocks -fstrict-volatile-
 ASFLAGS := -g -mlongcalls -mtext-section-literals -Isdr
 
 SDR_SOURCES := app_desc.c capture.c dsp_fast.c libc.c platform.c radio.c
-SRC_SOURCES := air.c chip.c feed.c flashcode.c json.c main.c proto.c selftest.c start.c
+SRC_SOURCES := air.c auto.c chip.c feed.c flashcode.c json.c main.c proto.c selftest.c start.c
 SDK_SOURCES := \
 	$(IDF)/esp_hw_support/port/esp32s3/rtc_clk.c \
 	$(IDF)/esp_hw_support/port/esp32s3/rtc_init.c \

@@ -7,7 +7,7 @@
 
 extern uint32_t fake_ms; extern int fake_restarts; extern char fake_out[]; extern int fake_out_n;
 extern int fake_pin_mode[], fake_pin_level[], fake_pin_in[];
-extern int fake_radio, fake_gain; extern char fake_settings[]; extern int fake_settings_n;
+extern int fake_radio, fake_gain, fake_led[]; extern char fake_settings[]; extern int fake_settings_n;
 static uint32_t json_work[LORAT_WORK / 4];
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n   last answer: %s\n", __LINE__, #c, fake_out); fails++; } } while (0)
@@ -67,6 +67,23 @@ static void settle_test(void) {
 // so there's a radio and one peer.
 static int saved(const char *s) { fake_settings[fake_settings_n] = 0; return strstr(fake_settings, s) != 0; }
 static void loops(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 100) { fake_ms += 100; lorat_loop(); } }
+// What the light shows over two seconds: how many of the 200 looks had red, green and blue in them.
+static int lit[3], dark;
+static const char *light(void) {
+  lit[0] = lit[1] = lit[2] = dark = 0;
+  for (int i = 0; i < 200; i++) { fake_ms += 10; lorat_loop(); int on = 0; for (int c = 0; c < 3; c++) { lit[c] += fake_led[c] > 0; on |= fake_led[c]; } dark += !on; }
+  return cmd("{\"cmd\":\"partners\"}");
+}
+static void light_test(void) {
+  peer_t *q = &lorat_air()->p->peer[0];
+  cmd("{\"cmd\":\"light\",\"quiet\":0}"); fake_ms += 5000;
+  q->has_sess = q->reached = 1; q->drop_ms = 0; light();
+  light(); CHECK(has("\"light\":\"locked\"") && lit[1] == 200 && !lit[0] && !lit[2]);     // steady green, nothing else
+  lorat_air()->p->heard++; light(); CHECK(lit[0] > 5 && lit[0] < 25 && !dark);              // a white flash for a message
+  q->reached = 0; q->drop_ms = 0; q->has_sess = 0; light(); CHECK(has("\"looking\"") && lit[2] == 100 && dark == 100);
+  q->has_sess = 1; light(); CHECK(has("\"half\"") && lit[1] == 100 && lit[2] == 100);
+  q->drop_ms = 5; light(); CHECK(has("\"dropped\"") && lit[0] > 80 && lit[0] < 120 && !lit[2]);
+}
 static void levels_test(void) {
   proto_t *p = lorat_air()->p;
   lorat_air()->tx_due = 0; p->busy = 0;                                       // settle_test left it about to call
@@ -105,6 +122,30 @@ static void levels_test(void) {
   CHECK(lorat_tx_dbm() == 4 && fake_gain == 40);
   cmd("{\"cmd\":\"set\",\"lorat\":{\"gain\":60}}");
   CHECK(lorat_tx_dbm() == 2 && fake_gain == 60 && saved("\"dbm\":2"));
+  // automatic: from readings to the radio, never over the user's power, and nothing saved but the setting itself
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"auto\":3}}"); CHECK(has("auto is 0 off"));
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"auto\":2,\"auto_set\":[1,2,3]}}"); CHECK(has("10 numbers"));
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"auto\":2}}"); CHECK(has("\"ok\":true") && saved("\"auto\":2"));
+  peer_t *q = &p->peer[0];
+  q->has_sess = q->reached = 1; loops(200);
+  CHECK(p->measure && fake_gain == 60);
+  for (int i = 0; i < 4; i++) { q->snr2_rx = 20; q->snr2_tx = 60; q->dbm_rx = -80; q->read_tries = 1; q->readings++; loops(200); }
+  CHECK(fake_gain == 66 && saved("\"gain\":60"));                             // weak here: it tries more gain
+  for (int i = 0; i < 4; i++) { q->readings++; loops(200); }
+  CHECK(fake_gain == 60);                                                     // no better: back
+  for (int i = 0; i < 20; i++) { q->snr2_rx = q->snr2_tx = 120; q->readings++; loops(200); }
+  CHECK(lorat_tx_dbm() == 0 && saved("\"dbm\":2"));                           // plenty to spare: power down
+  CHECK(p->act(p, 0, both, 3, a) == 5 && a[0] == ANS_REFUSED && a[1] == 0 && a[4] == 3);   // it sets its own
+  q->reached = 0; loops(200);
+  CHECK(lorat_tx_dbm() == 2);                                                 // lost: back to the user's power
+  cmd("{\"cmd\":\"lorat\",\"do\":\"auto\"}"); CHECK(has("\"why\":\"gain back\"") && has("\"why\":\"lost\"") && has("\"why\":\"power down\""));
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"auto\":1,\"auto_set\":[30,90,8,-32,2,4,6,900,300,90]}}"); loops(200);
+  CHECK(has("\"ok\":true") && fake_gain == 60 && saved("\"auto_set\":[30,90"));
+  q->reached = 1; loops(200);
+  for (int i = 0; i < 8; i++) { q->snr2_rx = 10; q->readings++; loops(200); }
+  CHECK(fake_gain == 60 && lorat_tx_dbm() == 2);                              // watching: nothing changes
+  cmd("{\"cmd\":\"lorat\",\"do\":\"auto\"}"); CHECK(has("\"why\":\"gain try\",\"dbm\":2,\"gain\":66"));
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"auto\":0,\"auto_set\":[]}}"); loops(200); CHECK(!p->measure && !saved("auto"));
   // asking for it from the console
   cmd("{\"cmd\":\"lorat\",\"do\":\"levels\",\"gain\":90}"); CHECK(has("RX gain is 35 to 76"));
   cmd("{\"cmd\":\"lorat\",\"do\":\"levels\",\"dbm\":21}"); CHECK(has("0 to 20"));
@@ -279,6 +320,7 @@ int main(void) {
   CHECK(fake_pin_mode[7] == 2);
   settle_test();
   levels_test();
+  light_test();
   if (!fails) printf("console tests passed\n");
   return fails != 0;
 }

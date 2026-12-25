@@ -40,6 +40,9 @@ public class LoRatTextTest {
                 .put("their_power_dbm", 10).put("their_boost", 0).put("their_gain", 40).put("their_levels", "trial");
         s = LoRatText.result(lv);
         assert s.contains("TX power 10 dBm, RX gain 40") && s.contains("300 seconds") : s;
+        assert LoRatText.result(lv.put("their_levels", "automatic")).endsWith("so it sets its own");
+        assert LoRatText.auto(new JSONObject()).isEmpty();
+        assert LoRatText.auto(new JSONObject().put("auto", 2).put("now_dbm", 6).put("now_gain", 46)).contains("6 dBm and RX gain 46");
         assert LoRatText.result(lv.put("their_levels", "went back")).endsWith("so it went back");
         assert LoRatText.result(new JSONObject().put("what", "levels").put("answered", true).put("tries", 1).put("answer", "unknown")).endsWith("newer firmware");
         assert LoRatText.result(new JSONObject().put("answered", true).put("tries", 1).put("answer", "refused")).contains("said no");

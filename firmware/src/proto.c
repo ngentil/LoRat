@@ -240,8 +240,10 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
     if (!q->check_ms) q->check_ms = base + rnd32(p) % (base / 2);
     if ((int32_t)(now_ms - q->heard_ms) < (int32_t)q->check_ms) continue;
     q->check_ms = 0;
-    const uint8_t b = B_PING;
-    proto_send(p, i, &b, 1, now_ms);
+    // Measuring: it asks how we're heard, and says how we heard them. Older firmware answers this too, and takes no notice of the rest.
+    const uint8_t m[3] = {p->measure ? B_SIGNAL : B_PING, (uint8_t)(q->dbm_rx < -150 ? 0 : q->dbm_rx > 105 ? 255 : q->dbm_rx + 150),
+                          (uint8_t)(q->snr2_rx < 0 ? 0 : q->snr2_rx > 255 ? 255 : q->snr2_rx)};
+    proto_send(p, i, m, p->measure && q->dbm_rx ? 3 : 1, now_ms);
     p->checking = 1;
   }
   if (!p->busy || p->waiting || (int32_t)(now_ms - p->due_ms) < 0) return;
@@ -329,23 +331,23 @@ static void answered(proto_t *p, const uint8_t *ans, int len, uint32_t now_ms) {
     if (!p->tx || p->clock_rough) p->clock_at -= d;
     p->clock_rough = 0;
   }
-  if (len >= 3 && p->msg[0] == B_SIGNAL && ans[0] == ANS_DONE) { q->dbm_tx = (int16_t)ans[1] - 150; q->snr2_tx = ans[2]; }
+  if (len >= 3 && p->msg[0] == B_SIGNAL && ans[0] == ANS_DONE) { q->dbm_tx = (int16_t)ans[1] - 150; q->snr2_tx = ans[2]; q->readings++; q->read_tries = p->attempt + 1; }
   q->reached = 1; q->unreached_ms = 0;
   finish(p, R_ANSWERED, ans, len, now_ms);
 }
 
 // ---- receiving ------------------------------------------------------------------------------------------------------
 static int builtin(proto_t *p, int peer, const uint8_t *msg, int len, uint32_t heard_ms, int snr2, int dbm, uint8_t *ans) {
-  (void)peer;
   switch (msg[0]) {
   case B_PING: case B_DUMMY: ans[0] = ANS_DONE; return 1;
   case B_SIGNAL:
+    if (len >= 3) { peer_t *q = &p->peer[peer]; q->dbm_tx = (int16_t)msg[1] - 150; q->snr2_tx = msg[2]; q->readings++; }   // and how it heard us
     ans[0] = ANS_DONE; ans[1] = dbm < -150 ? 0 : dbm > 105 ? 255 : dbm + 150; ans[2] = snr2 < 0 ? 0 : snr2 > 255 ? 255 : snr2;
     return 3;
   case B_STATUS: ans[0] = ANS_DONE; ans[1] = (p->status_byte & 31) | (p->restarted ? 32 : 0); p->restarted = 0; return 2;
   case B_HEALTH: ans[0] = ANS_DONE; memcpy(ans + 1, p->health, sizeof p->health); return 1 + sizeof p->health;
   case B_TIME: { uint32_t t = into_slot(p, heard_ms); ans[0] = ANS_DONE; ans[1] = t >> 8; ans[2] = t; return 3; }
-  default: (void)len; return 0;
+  default: return 0;
   }
 }
 void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, int attempt, uint32_t slot, int answer,
@@ -408,6 +410,7 @@ void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, 
     // someone playing messages back late must not be able to hold it back.
     uint32_t mine = proto_slot(p, heard_ms), in = into_slot(p, heard_ms);
     if (!p->tx && attempt == 0 && slot == mine + 1 && in > SLOT_EDGE_MS && in < PROTO_SLOT_MS - SLOT_EDGE_MS) p->clock_at -= PROTO_SLOT_MS;
+    q->read_tries = attempt + 1;
     n = builtin(p, peer, msg, len, heard_ms, snr2, dbm, ans);
     if (!n) n = p->act ? p->act(p, peer, msg, len, ans) : 0;
     if (n <= 0) { ans[0] = ANS_UNKNOWN; n = 1; p->unknown_bytes++; }
