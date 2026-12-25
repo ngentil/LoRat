@@ -79,6 +79,8 @@ typedef struct {
   int tuned;                            // where the receiver is tuned, in spots above the channel: set by the board
   int home[PROTO_PEERS];                // where to listen for each partner, once it's been heard
   uint32_t slice[PROTO_PEERS];          // how many slices have been tried since it was last heard
+  uint8_t aim;                          // which place the answer to the next "lost" is listened for in (see aimed)
+  uint32_t found_ms[PROTO_PEERS];       // when each partner was last heard, so where it is now
   uint32_t dwell;                       // raw samples heard from this slice so far
   // the pilot carrier
   uint32_t pilot_from, pilot_end;       // when it was started, and when it stops (0 = off)
