@@ -38,7 +38,8 @@ int hw_psram_ok(void) { return fake_radio; }
 const char *hw_start_note(void) { return ""; }
 const char *hw_listen_note(void) { return ""; }
 int hw_set_channel(uint32_t want, uint32_t *fc) { *fc = want; return 1; }
-int hw_set_gain(int gain) { (void)gain; return 1; }
+int fake_gain;
+int hw_set_gain(int gain) { fake_gain = gain; return 1; }
 int hw_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor) { (void)spot; (void)ms; int s = dbm / 2 + boost + 1; *sensor = 1000 * (s > 15 ? 15 : s); return 0; }
 int hw_temp_x10(void) { return 350; }
 uint32_t hw_clock_jumps(void) { return 0; }

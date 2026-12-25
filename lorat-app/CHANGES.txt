@@ -3,6 +3,7 @@
 # By their logs, two real boards have locked and answered 126 of 129 pings in slow mode, but the lock still drops. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
+New: read and change the other board's TX power and RX gain over LoRat, from Settings on the LoRat page. If no ping gets through in 300 seconds, that board goes back to its old setting by itself. This needs the new firmware on both boards
 New: if a peer hasn't been heard for 5 minutes, the main screen suggests pressing its RST button. A board can get stuck in the chip's own installer when it gets power
 Changed: boards get their lock back sooner after a big jump in frequency. On simulated boards a 5 kHz jump took 1 to 2½ minutes, down from 3½ to 4½. This needs the new firmware on both boards
 

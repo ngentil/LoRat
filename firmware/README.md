@@ -59,6 +59,7 @@ The fast RAM is nearly full. Anything new should go in flash or PSRAM. `build/fi
 
 ## Being tried
 
+- **A peer's power and gain** (`{"cmd":"lorat","do":"levels"}`, with `"dbm"` or `"gain"` to set them). A new setting goes back by itself if no ping is answered in 300 seconds: see [PROTOCOL](../docs/PROTOCOL.md#setting-a-peers-power-and-gain).
 - **The pilot carrier** (`{"cmd":"lorat","do":"pilot"}`, or its page in the app, which shows it live). Finds the peer with a plain tone in front of each "lost". Start it on both boards. It stops by itself after 10 minutes. See [the protocol](../docs/PROTOCOL.md#signal-acquisition).
 
 ## Not done

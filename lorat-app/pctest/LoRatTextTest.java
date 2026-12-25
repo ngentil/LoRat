@@ -36,6 +36,12 @@ public class LoRatTextTest {
                 .put("their_temp_c", 56).put("their_up_min", 61).put("their_drops", 1).put("their_clock_jumps", 2);
         s = LoRatText.result(he);
         assert s.contains("Chip 56 °C") && s.contains("1 lock drop,") && s.endsWith("2 clock jumps") : s;
+        JSONObject lv = new JSONObject().put("what", "levels").put("answered", true).put("tries", 1).put("rtt_ms", 5200).put("answer", "done")
+                .put("their_power_dbm", 10).put("their_boost", 0).put("their_gain", 40).put("their_levels", "trial");
+        s = LoRatText.result(lv);
+        assert s.contains("TX power 10 dBm, RX gain 40") && s.contains("300 seconds") : s;
+        assert LoRatText.result(lv.put("their_levels", "went back")).endsWith("so it went back");
+        assert LoRatText.result(new JSONObject().put("what", "levels").put("answered", true).put("tries", 1).put("answer", "unknown")).endsWith("newer firmware");
         assert LoRatText.result(new JSONObject().put("answered", true).put("tries", 1).put("answer", "refused")).contains("said no");
 
         JSONObject run = new JSONObject().put("sent", 10).put("first_try", 7).put("after_5", 9).put("no_answer", 1).put("rtt_ms_avg", 500);

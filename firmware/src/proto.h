@@ -17,7 +17,8 @@
 
 enum { ANS_DONE = 0, ANS_REFUSED = 1, ANS_BUSY = 2, ANS_UNKNOWN = 3 };
 enum { B_RAW = 0, B_OPEN = 1, B_CLOSE = 2, B_STOP = 3, B_ON = 4, B_OFF = 5, B_INPUT = 16, B_TEMP = 32, B_HUMID = 33, B_VIB = 34,
-       B_TEXT = 64, B_YOURS = 128, B_YOURS_END = 239, B_PING = 240, B_SIGNAL = 241, B_STATUS = 242, B_TIME = 243, B_DUMMY = 244, B_HEALTH = 245 };
+       B_TEXT = 64, B_YOURS = 128, B_YOURS_END = 239, B_PING = 240, B_SIGNAL = 241, B_STATUS = 242, B_TIME = 243, B_DUMMY = 244, B_HEALTH = 245,
+       B_LEVELS = 246 };              // TX power and RX gain: alone it asks, with 2 bytes more it sets them (lorat.cpp)
 
 // How a message ended, for the board's log and the app.
 enum { R_NONE = 0, R_ANSWERED = 1, R_NO_ANSWER = 2, R_NOT_SENT = 3 };
