@@ -3,6 +3,9 @@
 # By their logs, two real boards have locked and answered 126 of 129 pings in slow mode, but the lock still drops. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
+New: if a peer hasn't been heard for 5 minutes, the main screen suggests pressing its RST button. A board can get stuck in the chip's own installer when it gets power
+
+None of this block has been tried on a board yet
 New: the app tells you as soon as a lock drops. The phone buzzes and beeps, and the peer goes red with "Lock dropped 12 s ago, relocking". A short buzz says it's back. It only works while the main screen is open. The board's light blinks orange quickly until the lock is back
 New: locked boards check on each other when it's been quiet for 20 to 30 seconds in slow mode, or 10 to 15 in normal mode. That's how a lost lock gets noticed. Check-ins aren't counted as pings. This needs the new firmware on both boards
 New: Health, next to Status on the LoRat page. It asks the other board, over LoRat, for its chip temperature, how long it's been up, and how many lock drops and clock jumps it's had. This needs the new firmware on both boards

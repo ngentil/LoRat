@@ -30,6 +30,8 @@ public class LoRatTextTest {
                 .put("health", 0).put("battery", 2).put("output_on", false).put("restarted", true);
         s = LoRatText.result(st);
         assert s.contains("after 3 tries") && s.contains("all fine") && s.contains("battery OK") && s.contains("restarted") : s;
+        assert LoRatText.brief(new JSONObject().put("session", false).put("heard_s_ago", 400).put("dropped_s", 390)).endsWith("press its RST button");
+        assert !LoRatText.brief(new JSONObject().put("session", false).put("heard_s_ago", 20).put("dropped_s", 390)).contains("RST");
         JSONObject he = new JSONObject().put("what", "health").put("answered", true).put("tries", 1).put("rtt_ms", 5200).put("answer", "done")
                 .put("their_temp_c", 56).put("their_up_min", 61).put("their_drops", 1).put("their_clock_jumps", 2);
         s = LoRatText.result(he);

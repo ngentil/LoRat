@@ -530,7 +530,11 @@ It dropped again about 3 minutes later. The TX heard the RX at -86 dBm then, aga
 
 The times count from when a board noticed, which took 9 to 38 seconds. The next ping was answered every time. Before the longer waits, it wasn't in 2 of 4 slow runs.
 
-**Still open.** Whether drift is what drops the lock on real boards. A 1 kHz drift didn't drop it in the old code on simulated boards, so it takes a big one. A sudden 5 kHz jump is still slow to recover from. Not tried on a real board yet.
+**Tried, and taken out.** Waiting only 45 seconds before looking either side, not 2 minutes, to get back sooner after a 5 kHz jump. On simulated boards it was worse: in 3 of 4 runs they never locked again within 10 minutes, and the fourth took 357 seconds against 152.
+
+**On a real board.** One board, the TX, runs 0.1.39 with its settings kept and no failed runs in its first minutes. It hasn't locked on this version yet, as its RX was silent.
+
+**Still open.** Whether drift is what drops the lock on real boards. A 1 kHz drift didn't drop it in the old code on simulated boards, so it takes a big one. A sudden 5 kHz jump is still slow to recover from. The fix hasn't been tried between two real boards yet.
 
 Commit: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070)
 
@@ -538,6 +542,7 @@ Commit: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070)
 
 | Problem | Fix | Commit |
 |---|---|---|
+| A board stuck in the chip's installer after getting power looked the same as one out of range ([23](#23-boards-wait-in-the-chips-installer-at-power-up)) | If a peer has been silent for 5 minutes, the app suggests pressing its RST button. Tested on a PC | This commit |
 | Board stats said "No peers" on a locked board, and showed rows LoRat boards don't send | It reads LoRat's own numbers: peers, messages, radio and chip | [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070) |
 | The board's page said "Locked, heard 7 min ago", which looked like a fault. Locked boards only send when there's something to say | It says "last message 7 min ago", with how long the lock took and the RSSI both ways | [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070) |
 | Installing went from 94% straight to finished. The counter kept room for the restart, but a board on built-in USB drops off then, so the end never came. It also trailed behind the log | The install itself now fills the whole 100%, and only the newest reading waits to be shown | [`0f00630`](https://github.com/ngentil/LoRat/commit/0f00630) |
