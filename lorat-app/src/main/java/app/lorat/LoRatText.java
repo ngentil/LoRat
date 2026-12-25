@@ -94,6 +94,10 @@ final class LoRatText {
             case "status":
                 if (r.has("health")) s += ". " + status(r);
                 break;
+            case "health":
+                if (r.has("their_temp_c")) s += ". Chip " + r.optInt("their_temp_c") + " °C, up " + took(r.optLong("their_up_min") * 60) + ", " + r.optInt("their_drops")
+                        + (r.optInt("their_drops") == 1 ? " lock drop, " : " lock drops, ") + r.optInt("their_clock_jumps") + (r.optInt("their_clock_jumps") == 1 ? " clock jump" : " clock jumps");
+                break;
             case "time":
                 if (r.has("ms_into_slot")) s += ". Its clock is " + r.optInt("ms_into_slot") + " ms into the slot";
                 break;
@@ -112,14 +116,46 @@ final class LoRatText {
     /** Locked both ways: there's a session, and it has shown that it can hear this board. */
     static boolean locked(JSONObject p) { return p.optBoolean("session") && p.optBoolean("reached"); }
 
-    /** One partner in a few words, for the board's own page. A locked pair can be quiet for hours, so that isn't called lost. */
+    /** One partner in a few words, for the board's own page. A locked pair only sends when there's something to say, so after a quiet minute it says when the last message was. */
     static String brief(JSONObject p) {
         int ago = p.optInt("heard_s_ago", -1);
         String t = ago < 60 ? ago + " s ago" : ago < 3600 ? ago / 60 + " min ago" : ago / 3600 + " h ago";
-        if (locked(p)) return "Locked" + (ago < 0 ? "" : ", heard " + t);
+        if (locked(p)) return "Locked" + (p.has("lock_took_s") ? " in " + took(p.optLong("lock_took_s")) : "") + (ago < 0 ? "" : (ago < 60 ? ", heard " : ", last message ") + t);
         String scan = p.optInt("search_of") > 0 ? ". Scanning, " + p.optInt("search_at") + " of " + p.optInt("search_of") : "";
+        if (p.has("dropped_s")) return "Lock dropped " + took(p.optLong("dropped_s")) + " ago, relocking" + scan;
         if (ago >= 0) return "Heard " + t + ", not locked yet" + scan;
         return "Not heard since power-up" + (p.has("xtal_hz") ? ". It has been before" : "") + scan;
+    }
+
+    /** What has happened to a lock since the last look: -1 it dropped, 1 it's back, 0 nothing to say. before: what the board said then (null: first look).
+     *  The board counts the drops, so one that was over between two looks is still told. A lock that's undone while it's being made isn't one, nor is a restart. */
+    static int lockEvent(JSONObject before, JSONObject p) {
+        if (before == null) return 0;
+        if (!p.has("drops")) return locked(before) == locked(p) ? 0 : locked(p) ? 1 : -1;    // older firmware
+        if (p.optInt("drops") > before.optInt("drops")) return -1;
+        return before.has("dropped_s") && locked(p) ? 1 : 0;
+    }
+
+    /** How strong a locked peer is here, and how strong this board is there, on a line of its own. Empty if it isn't locked. */
+    static String rssi(JSONObject p) {
+        if (!locked(p) || p.optInt("dbm") == 0) return "";
+        return "\nRSSI: " + p.optInt("dbm") + " dBm here, " + (p.optInt("their_dbm") == 0 ? "not known yet there" : p.optInt("their_dbm") + " dBm there");
+    }
+
+    /** Time to ask a peer how it hears this board? agoMs: since it was last asked (below 0: never). */
+    static boolean askRssi(JSONObject p, long agoMs) {
+        return locked(p) && (agoMs < 0 || agoMs > (p.optInt("their_dbm") == 0 ? 60000 : 300000));
+    }
+
+    /** How long a lock took. */
+    static String took(long s) { return s < 60 ? s + " s" : s < 3600 ? s / 60 + " min " + s % 60 + " s" : s / 3600 + " h " + s / 60 % 60 + " min"; }
+
+    /** How often the chip's timer has jumped, from "chip". Empty if it hasn't, or the firmware is too old to say. */
+    static String clockJumps(JSONObject c) {
+        int n = c.optInt("clock_jumps");
+        long ms = c.optLong("clock_jump_ms");
+        return n <= 0 ? "" : (n == 1 ? "once" : n + " times") + ", last " + (ms < 0 ? "back " : "forwards ") + took(Math.abs(ms) / 1000) + ", " + took(c.optLong("clock_jump_s"))
+                + " after power-up. LoRat put it right";
     }
 
     /** One partner, from the board's "partners" list. */
@@ -136,6 +172,64 @@ final class LoRatText {
         if (ok5 + none > 0) s += ". " + ok1 + " answered first try, " + ok5 + " after five tries, " + none + " no answer";
         return s;
     }
+
+    // ---- Board stats: a LoRat board keeps its numbers in "chip", "air" and "lorat" ----
+
+    /** What's on right now, from "status". names: what to call each peer, in the board's order. */
+    static String statsNow(JSONObject st, String[] names) {
+        JSONObject lo = part(st, "lorat");
+        StringBuilder b = new StringBuilder(!lo.optBoolean("radio") ? "The radio isn't running" : lo.optBoolean("too_hot") ? "Too hot to send" : "Radio on");
+        org.json.JSONArray l = st.optJSONArray("inputs");
+        for (int i = 0; l != null && i < l.length(); i++)
+            b.append("\nInput ").append(l.optJSONObject(i).optInt("ch")).append(": ").append(l.optJSONObject(i).optBoolean("on") ? "ON" : "off");
+        l = st.optJSONArray("outputs");
+        for (int i = 0; l != null && i < l.length(); i++) {
+            JSONObject o = l.optJSONObject(i);
+            b.append("\nOutput ").append(o.optInt("ch")).append(": ").append(o.optBoolean("on") ? "ON" : "off")
+                    .append(o.optBoolean("would") && !o.optBoolean("on") ? " (would be on, but LoRat isn't allowed to switch outputs)" : "");
+        }
+        l = lo.optJSONArray("partners");
+        if (l == null || l.length() == 0) b.append("\nNo peers set up");
+        for (int i = 0; l != null && i < l.length(); i++) b.append("\n").append(names[i]).append(": ").append(brief(l.optJSONObject(i)));
+        return b.toString();
+    }
+
+    /** How the board is doing, from "stats". upS: seconds since it started, from "status" (below 0: not known). */
+    static String statsHealth(JSONObject s, long upS) {
+        JSONObject c = part(s, "chip"), lo = part(s, "lorat");
+        String up = upS < 0 ? "not known yet" : upS < 120 ? upS + " s" : upS < 7200 ? upS / 60 + " min" : String.format(Locale.ROOT, "%.1f h", upS / 3600.0);
+        return "Up for " + up
+                + String.format(Locale.ROOT, "\nChip temperature %.1f °C", lo.optInt("temp_x10") / 10.0) + (lo.optBoolean("too_hot") ? ", too hot to send" : "")
+                + "\nCore 0 and 1 busy: " + c.optInt("core0_busy_pct") + "%, " + c.optInt("core1_busy_pct") + "%"
+                + "\nRX duty cycle: " + c.optInt("heard_pct") + "%"
+                + "\nRadio runs that failed: " + c.optLong("run_fails") + " of " + c.optLong("runs")
+                + "\nSamples lost: " + c.optLong("lost_samples")
+                + (clockJumps(c).isEmpty() ? "" : "\nClock jumped: " + clockJumps(c))
+                + "\nThe chip reads warmer than the air around it.";
+    }
+
+    /** How the link is doing, from "stats". */
+    static String statsLink(JSONObject s, String[] names) {
+        JSONObject air = part(s, "air");
+        org.json.JSONArray l = part(s, "lorat").optJSONArray("partners");
+        StringBuilder b = new StringBuilder();
+        if (l == null || l.length() == 0) b.append("No peers set up\n");
+        for (int i = 0; l != null && i < l.length(); i++) b.append("● ").append(names[i]).append(": ").append(partner(l.optJSONObject(i))).append("\n");
+        // Every try counts as a message sent. An answer the board didn't read is also counted in "too_weak", so that isn't shown twice.
+        return b.append("\nSince power-up: sent ").append(air.optLong("sent")).append(" messages, tries and scans included")
+                .append("\nAnswers read ").append(air.optLong("answers_read")).append(", not read ").append(air.optLong("answers_missed"))
+                .append("\nAnswers sent ").append(air.optLong("answered"))
+                .append("\nNew messages heard ").append(air.optLong("acted")).append(", repeats ").append(air.optLong("repeats")).toString();
+    }
+
+    /** The radio's settings, from "stats". */
+    static String statsRadio(JSONObject s) {
+        JSONObject lo = part(s, "lorat");
+        return String.format(Locale.ROOT, "%.3f MHz, ", lo.optLong("khz") / 1000.0) + (lo.optBoolean("slow") ? "slow" : "normal") + " mode"
+                + "\nTX power " + power(lo.optInt("dbm"), lo.optInt("boost")) + ", RX gain " + lo.optInt("gain");
+    }
+
+    private static JSONObject part(JSONObject o, String k) { JSONObject x = o == null ? null : o.optJSONObject(k); return x == null ? new JSONObject() : x; }
 
     /** A carrier frequency offset (CFO), in kHz. */
     static String khz(int hz) {
@@ -197,6 +291,7 @@ final class LoRatText {
     static final String PING = "Asks the other board \"are you there?\" and times the answer. Nothing else happens.";
     static final String SIGNAL = "How well each board hears the other. A ping that also brings back the peer's RSSI and SNR.";
     static final String STATUS = "Asks how the other board is: its health, its battery, and whether an output is on.";
+    static final String HEALTH = "Asks the other board for its chip temperature, how long it's been up, and how many lock drops and clock jumps it's had. It changes nothing.";
     static final String TIME = "Asks for the other board's clock. Both must agree on the time, because the pattern of every message changes each 10 seconds.";
     static final String ROLL = "Pings every peer in turn, and lists who answered.";
     static final String MESSAGE = "Sends a few words. The other board has no screen, so this only shows that text gets through.";

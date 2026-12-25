@@ -1,6 +1,23 @@
 # What changed in the LoRat app, in plain English, newest first.
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
-# By their logs, two real boards have locked and answered pings, 4 of 5, but the lock doesn't last yet. Only the owner marks something as tested.
+# By their logs, two real boards have locked and answered 126 of 129 pings in slow mode, but the lock still drops. Only the owner marks something as tested.
+
+None of this block has been tried on a board yet
+New: the app tells you as soon as a lock drops. The phone buzzes and beeps, and the peer goes red with "Lock dropped 12 s ago, relocking". A short buzz says it's back. It only works while the main screen is open. The board's light blinks orange quickly until the lock is back
+New: locked boards check on each other when it's been quiet for 20 to 30 seconds in slow mode, or 10 to 15 in normal mode. That's how a lost lock gets noticed. Check-ins aren't counted as pings. This needs the new firmware on both boards
+New: Health, next to Status on the LoRat page. It asks the other board, over LoRat, for its chip temperature, how long it's been up, and how many lock drops and clock jumps it's had. This needs the new firmware on both boards
+Changed: after a lock drops the boards call each other quickly for 2 minutes, near where they last heard each other, before they scan further out. This needs the new firmware
+Fixed: a board missed answers when the other board's frequency had drifted. It now looks up to 1.4 kHz either side, and follows a message that drifts as it goes. This needs the new firmware
+Fixed: in slow mode, two boards that sent at the same moment kept talking over each other on every try, so a ping straight after a relock could fail. They now wait longer, and by different amounts. This needs the new firmware
+New: the main screen shows how long the connected board took to lock with each peer, such as "Locked in 2 min 5 s". It counts from power-up, or from when the lock was lost. This one needs the new firmware
+New: the main screen shows the RSSI both ways: how strong the peer is at the connected board, and how strong that board is at the peer. To find that out the app sends one Signal message once they're locked, then one every 5 minutes while that screen is open
+Changed: a locked peer that's been quiet for a minute now says "last message 7 min ago", not "heard 7 min ago". Locked boards only send when there's something to say
+Fixed: a board could go silent if its chip's timer jumped, as a real RX's did. It now puts its time right and carries on, and Board stats and the link test report say how often it happened and how far. This one needs the new firmware
+Fixed: the link test report showed the RX duty cycle as 0%
+
+None of this block has been tried on a board yet
+Fixed: Board stats said "No peers heard yet" and showed zeros. It was looking for the numbers where Ratcomms boards put them. It now shows the peer and its lock, how long the board has been up, its temperature, the radio's counts and its settings
+Board stats no longer shows dropouts, restarts, lifetime totals or a Reset counters button for a LoRat board, as it doesn't have them. It also asks the board half as often, because each question stops it listening for a moment
 
 None of this block has been tried on a board yet
 Fixed: once two boards had locked, the radio on each kept stopping for a moment, about 40 times a second. This one needs the new firmware on both boards

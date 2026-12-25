@@ -22,7 +22,10 @@ static inline uint32_t cpu_cycles(void)
 
 void platform_init(void);        /* 240 MHz CPU, system timer, watchdogs off */
 void start_core1(void);          /* releases core 1 into core1_main() */
-uint64_t timer_ticks(void);      /* 16 MHz system timer, 64 bits */
+uint64_t timer_ticks(void);      /* the board's time, 16 MHz. LoRat: right even if the timer jumps (keep.h). Core 0 only */
+uint64_t timer_raw(void);        /* LoRat: the 16 MHz system timer itself, as core 1 sees it */
+uint64_t timer_ticks_at(uint64_t raw); /* LoRat: the board's time at a reading just taken with timer_raw() */
+uint32_t timer_jumps(uint64_t *at, int64_t *ticks); /* LoRat: how many times the timer has jumped, when it last did, and how far */
 void delay_us(uint32_t us);      /* busy-wait on the cycle counter */
 
 void serial_write(const void *data, size_t size);

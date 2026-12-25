@@ -28,6 +28,7 @@ final class GroupLive {
     static final class Board {
         String node, name, role = "";
         boolean me, heard, gone, lock;
+        boolean lockLost;                          // LoRat: the lock dropped and isn't back yet
         String fw = "";                            // as the phone last saw it (the connected board: right now)
         long lastAt;                               // when it was last heard
         long bleEnd;                               // when its Bluetooth closes (if 0 < ble < OPEN)
@@ -95,6 +96,43 @@ final class GroupLive {
         if (r == null) { err = "No answer from the board"; return; }
         if (!r.optBoolean("ok")) { old = true; err = null; return; }
         take(r, System.currentTimeMillis());
+        if (askRssi && Product.LORAT) askRssi(r.optJSONObject("lorat"));
+    }
+
+    boolean askRssi;                               // the main screen: find out how the peers hear this board
+    private final Map<String, Long> rssiAsked = new LinkedHashMap<>();
+
+    /** A board only learns how a peer hears it by asking, with a Signal message. So that's sent once a peer is locked, and again now and then. */
+    private void askRssi(JSONObject lo) {
+        long now = System.currentTimeMillis();
+        JSONArray l = lo == null ? null : lo.optJSONArray("partners");
+        for (int i = 0; l != null && i < l.length() && !LinkCheck.busy(); i++) {
+            JSONObject p = l.optJSONObject(i);
+            Long last = rssiAsked.get(p.optString("node"));
+            if (!LoRatText.askRssi(p, last == null ? -1 : now - last)) continue;
+            rssiAsked.put(p.optString("node"), now);
+            try { a.node.poll(new JSONObject().put("cmd", "lorat").put("do", "signal").put("node", p.optString("node")), 1200); } catch (Exception ignored) {}
+            return;                                // one at a time: the board can only send one message at once
+        }
+    }
+
+    private final Map<String, JSONObject> lockSeen = new LinkedHashMap<>();   // what the board last said about each peer
+
+    /** A lock dropped: a long buzz, a sound and a message, at once. A short buzz when it's back. Only while the main screen is open. */
+    private void lockAlert(String name, int e) {
+        a.runOnUiThread(() -> {
+            if (a.isFinishing()) return;
+            android.widget.Toast.makeText(a, e < 0 ? "Lock dropped: " + name + ". Relocking" : "Locked again: " + name, android.widget.Toast.LENGTH_LONG).show();
+            try {
+                android.os.Vibrator v = (android.os.Vibrator) a.getSystemService(android.content.Context.VIBRATOR_SERVICE);
+                if (v != null) v.vibrate(android.os.VibrationEffect.createOneShot(e < 0 ? 800 : 120, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+            } catch (Exception ignored) {}
+            try {
+                final android.media.ToneGenerator t = new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 90);
+                t.startTone(e < 0 ? android.media.ToneGenerator.TONE_CDMA_ABBR_ALERT : android.media.ToneGenerator.TONE_PROP_ACK, 600);
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(t::release, 900);
+            } catch (Exception ignored) {}
+        });
     }
 
     synchronized void take(JSONObject r, long now) {
@@ -121,7 +159,10 @@ final class GroupLive {
             JSONObject x = lp.optJSONObject(i);
             Board b = board(x.optString("node"));
             b.heard = LoRatText.locked(x);
-            b.lorat = LoRatText.brief(x);
+            b.lockLost = x.has("dropped_s");
+            int e = LoRatText.lockEvent(lockSeen.put(b.node, x), x);
+            if (e != 0 && askRssi) lockAlert(b.name, e);
+            b.lorat = LoRatText.brief(x) + LoRatText.rssi(x);
         }
         JSONArray ps = r.optJSONArray("partners");
         for (int i = 0; ps != null && i < ps.length(); i++) {
@@ -226,13 +267,14 @@ final class GroupLive {
     String brief(Board b, long now) {
         if (asked && err == null && b.heard && !b.gone && b.rssi != 0 && now - b.lastAt < 2000 && now - b.dropAt > 60000) return b.rssi + "\u00A0dBm";
         String s = line(b, now);
+        if (s.indexOf('\n') > 0) s = s.substring(0, s.indexOf('\n'));
         int dot = s.startsWith("Back after") ? s.indexOf(" · ") : -1;
         return dot > 0 ? s.substring(0, dot) : s;
     }
 
     synchronized int colour(Board b) {
         if (b.me) return err == null ? GREEN : RED;
-        return !asked || !b.heard ? GREY : b.gone ? RED : GREEN;
+        return asked && b.lockLost ? RED : !asked || !b.heard ? GREY : b.gone ? RED : GREEN;
     }
 
     // ================= missing partner alert, at the top of the board's page =================

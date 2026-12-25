@@ -21,7 +21,7 @@ public class LinkReportTest {
         return tries == 0 ? new JSONObject().put("answered", false).put("result", "no answer") : new JSONObject().put("answered", true).put("tries", tries).put("rtt_ms", 400 * tries);
     }
     static JSONObject stats(long lost) throws Exception {
-        return new JSONObject().put("chip", new JSONObject().put("core0_busy_pct", 55).put("core1_busy_pct", 30).put("rx_duty_pct", 91).put("lost_samples", lost).put("runs", 900).put("run_fails", 1)
+        return new JSONObject().put("chip", new JSONObject().put("core0_busy_pct", 55).put("core1_busy_pct", 30).put("heard_pct", 91).put("lost_samples", lost).put("runs", 900).put("run_fails", 1)
                 .put("stack0_left", 3000).put("stack1_left", 900)).put("air", new JSONObject().put("too_weak", 43).put("answers_missed", 40));
     }
     static JSONObject run(boolean second, int lockMs, int snr2, int... tries) throws Exception {

@@ -16,7 +16,7 @@ DONE, REFUSED, BUSY, UNKNOWN = 0, 1, 2, 3                          # the first a
 RAW, OPEN, CLOSE, STOP, ON, OFF = 0, 1, 2, 3, 4, 5                 # first bytes of messages
 INPUT, TEMPERATURE, HUMIDITY, VIBRATION, TEXT = 16, 32, 33, 34, 64
 YOURS = range(128, 240)
-PING, SIGNAL, STATUS, TIME, DUMMY = 240, 241, 242, 243, 244
+PING, SIGNAL, STATUS, TIME, DUMMY, HEALTH = 240, 241, 242, 243, 244, 245
 
 
 def check_name(name: str) -> str:
@@ -108,6 +108,11 @@ def status_reply(battery: int, health: int, output_on: bool, restarted: bool) ->
     if not (0 <= battery < 4 and 0 <= health < 3):
         raise ValueError("battery 0 to 3, health 0 to 2")
     return bytes([DONE, battery | health << 2 | int(output_on) << 4 | int(restarted) << 5])
+
+
+def health_reply(temp_c: int, up_minutes: int, drops: int, clock_jumps: int) -> bytes:
+    """Chip temperature from -40 C, minutes since power-up (highest byte first), locks lost and clock jumps. Each stops at its top."""
+    return bytes([DONE, max(0, min(255, temp_c + 40)), *min(65535, up_minutes).to_bytes(2, "big"), min(255, drops), min(255, clock_jumps)])
 
 
 def time_reply(ms_into_slot: int) -> bytes:

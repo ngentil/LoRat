@@ -30,6 +30,10 @@ public class LoRatTextTest {
                 .put("health", 0).put("battery", 2).put("output_on", false).put("restarted", true);
         s = LoRatText.result(st);
         assert s.contains("after 3 tries") && s.contains("all fine") && s.contains("battery OK") && s.contains("restarted") : s;
+        JSONObject he = new JSONObject().put("what", "health").put("answered", true).put("tries", 1).put("rtt_ms", 5200).put("answer", "done")
+                .put("their_temp_c", 56).put("their_up_min", 61).put("their_drops", 1).put("their_clock_jumps", 2);
+        s = LoRatText.result(he);
+        assert s.contains("Chip 56 °C") && s.contains("1 lock drop,") && s.endsWith("2 clock jumps") : s;
         assert LoRatText.result(new JSONObject().put("answered", true).put("tries", 1).put("answer", "refused")).contains("said no");
 
         JSONObject run = new JSONObject().put("sent", 10).put("first_try", 7).put("after_5", 9).put("no_answer", 1).put("rtt_ms_avg", 500);
@@ -78,7 +82,49 @@ public class LoRatTextTest {
         own.put("heard_s_ago", 12).put("session", true);
         assert LoRatText.brief(own).equals("Heard 12 s ago, not locked yet. Scanning, 1 of 17") && !LoRatText.locked(own) : LoRatText.brief(own);
         own.put("reached", true).put("heard_s_ago", 7300);
-        assert LoRatText.brief(own).equals("Locked, heard 2 h ago") && LoRatText.locked(own) : LoRatText.brief(own);
+        assert LoRatText.brief(own).equals("Locked, last message 2 h ago") && LoRatText.locked(own) : LoRatText.brief(own);
+        own.put("lock_took_s", 125);
+        assert LoRatText.brief(own).equals("Locked in 2 min 5 s, last message 2 h ago") : LoRatText.brief(own);
+        assert LoRatText.rssi(own).isEmpty();
+        own.put("dbm", -74);
+        assert LoRatText.rssi(own).equals("\nRSSI: -74 dBm here, not known yet there") && LoRatText.askRssi(own, -1) && !LoRatText.askRssi(own, 5000) && LoRatText.askRssi(own, 61000);
+        own.put("their_dbm", -86);
+        assert LoRatText.rssi(own).equals("\nRSSI: -74 dBm here, -86 dBm there") && !LoRatText.askRssi(own, 61000) && LoRatText.askRssi(own, 301000);
+        assert LoRatText.rssi(new JSONObject().put("dbm", -74)).isEmpty() && !LoRatText.askRssi(new JSONObject(), -1);
+        assert LoRatText.took(9).equals("9 s") && LoRatText.took(3700).equals("1 h 1 min");
+        assert LoRatText.clockJumps(new JSONObject()).isEmpty();
+        s = LoRatText.clockJumps(new JSONObject().put("clock_jumps", 2).put("clock_jump_s", 823).put("clock_jump_ms", -2110500));
+        assert s.equals("2 times, last back 35 min 10 s, 13 min 43 s after power-up. LoRat put it right") : s;
+        // A lock that drops is told once, and once more when it's back
+        JSONObject up = new JSONObject().put("session", true).put("reached", true).put("heard_s_ago", 3).put("drops", 0);
+        JSONObject down = new JSONObject().put("session", false).put("reached", false).put("heard_s_ago", 40).put("drops", 1).put("dropped_s", 12);
+        JSONObject back = new JSONObject().put("session", true).put("reached", true).put("heard_s_ago", 1).put("drops", 1);
+        assert LoRatText.lockEvent(null, down) == 0 && LoRatText.lockEvent(up, up) == 0 && LoRatText.lockEvent(up, down) == -1;
+        assert LoRatText.lockEvent(down, down) == 0 && LoRatText.lockEvent(down, back) == 1 && LoRatText.lockEvent(back, back) == 0;
+        assert LoRatText.lockEvent(up, back) == -1;                 // over between two looks
+        assert LoRatText.lockEvent(back, new JSONObject().put("drops", 0)) == 0;   // the board restarted
+        assert LoRatText.lockEvent(new JSONObject().put("session", true).put("reached", true), new JSONObject()) == -1;   // older firmware
+        assert LoRatText.brief(down).equals("Lock dropped 12 s ago, relocking") : LoRatText.brief(down);
+        // Board stats, with the answers a real RX gave (firmware 0.1.38), cut down
+        JSONObject sp = new JSONObject("{\"node\":\"a1b2c3d4\",\"session\":true,\"heard_s_ago\":7,\"snr_x2\":56,\"dbm\":-74,\"xtal_hz\":-19683,\"reached\":true,\"first_try\":1,\"after_5\":1,\"no_answer\":0}");
+        JSONObject slo = new JSONObject().put("radio", true).put("khz", 2425019).put("dbm", 20).put("boost", 0).put("gain", 76).put("slow", true).put("temp_x10", 549)
+                .put("partners", new org.json.JSONArray().put(sp));
+        JSONObject sst = new JSONObject("{\"ok\":true,\"uptime_s\":203,\"inputs\":[{\"ch\":2,\"on\":true}],\"outputs\":[{\"ch\":1,\"on\":false,\"would\":true}]}").put("lorat", slo);
+        String[] nm = {"TEST TX"};
+        s = LoRatText.statsNow(sst, nm);
+        assert s.equals("Radio on\nInput 2: ON\nOutput 1: off (would be on, but LoRat isn't allowed to switch outputs)\nTEST TX: Locked, heard 7 s ago") : s;
+        JSONObject sts = new JSONObject("{\"ok\":true,\"chip\":{\"core0_busy_pct\":38,\"core1_busy_pct\":28,\"heard_pct\":79,\"runs\":2745,\"run_fails\":1,\"lost_samples\":0},"
+                + "\"air\":{\"sent\":9,\"answers_read\":2,\"answers_missed\":7,\"answered\":17,\"acted\":12,\"repeats\":5}}").put("lorat", slo);
+        s = LoRatText.statsHealth(sts, 203);
+        assert s.startsWith("Up for 3 min\nChip temperature 54.9 °C\nCore 0 and 1 busy: 38%, 28%\nRX duty cycle: 79%\nRadio runs that failed: 1 of 2745") : s;
+        assert !s.contains("Clock jumped") : s;
+        assert LoRatText.statsHealth(sts, -1).startsWith("Up for not known yet");
+        s = LoRatText.statsLink(sts, nm);
+        assert s.startsWith("● TEST TX: heard 7 s ago, CFO -19.7 kHz") && s.contains("Answers read 2, not read 7") && s.contains("New messages heard 12, repeats 5") && !s.contains("No peers") : s;
+        assert LoRatText.statsRadio(sts).equals("2425.019 MHz, slow mode\nTX power 20 dBm, RX gain 76") : LoRatText.statsRadio(sts);
+        slo.put("partners", new org.json.JSONArray());
+        assert LoRatText.statsNow(sst, new String[0]).endsWith("No peers set up") && LoRatText.statsLink(sts, new String[0]).startsWith("No peers set up");
+        assert LoRatText.statsNow(new JSONObject(), new String[0]).startsWith("The radio isn't running");
         System.out.println("LoRatText ok");
     }
 }

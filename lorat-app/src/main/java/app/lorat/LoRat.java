@@ -181,6 +181,8 @@ final class LoRat extends LivePage {
         about(tools, LoRatText.SIGNAL);
         a.button(tools, "Status", v -> runTool("Status", "status"));
         about(tools, LoRatText.STATUS);
+        a.button(tools, "Health", v -> runTool("Health", "health"));
+        about(tools, LoRatText.HEALTH);
         a.button(tools, "Time", v -> runTool("Time", "time"));
         about(tools, LoRatText.TIME);
         a.button(tools, "Roll call", v -> rollCall());

@@ -126,14 +126,25 @@ int proto_add_peer(proto_t *p, const char *name, const uint8_t group_key[32]) {
 }
 
 // ---- sending --------------------------------------------------------------------------------------------------------
+int proto_free(const proto_t *p) { return !p->busy || (p->checking && !p->pend_len); }
 int proto_send(proto_t *p, int peer, const uint8_t *msg, int len, uint32_t now_ms) {
-  if (p->busy || peer < 0 || peer >= p->npeer || len < 1 || len > p->maxlen) return 0;
+  if (!proto_free(p) || peer < 0 || peer >= p->npeer || len < 1 || len > p->maxlen) return 0;
+  if (p->busy && p->waiting) {                          // a check-in is on air: this goes as soon as that's answered, or missed once
+    memcpy(p->pend, msg, len); p->pend_len = len; p->pend_peer = peer;
+    return 1;
+  }
+  p->checking = 0;
   memcpy(p->msg, msg, len); p->len = len; p->cur = peer;
   p->busy = 1; p->attempt = 0; p->lost_msg = 0; p->waiting = 0; p->number = -1;
   p->due_ms = now_ms; p->started_ms = now_ms;
   return 1;
 }
 static void finish(proto_t *p, int result, const uint8_t *ans, int ans_len, uint32_t now_ms) {
+  if (p->checking) {                                    // nobody asked for it: not a result, and not in the counts
+    p->checking = p->busy = p->waiting = 0;
+    if (result == R_ANSWERED) p->check_ok = p->cur + 1;
+    return;
+  }
   proto_done_t *d = &p->done;
   d->result = result; d->peer = p->cur; d->tries = p->attempt + 1;
   memcpy(d->msg, p->msg, p->len); d->len = p->len;
@@ -146,6 +157,9 @@ static void finish(proto_t *p, int result, const uint8_t *ans, int ans_len, uint
   if (result == R_ANSWERED) { if (p->attempt == 0) q->first_try++; else q->after5++; }
   else if (result == R_NO_ANSWER) q->no_answer++;
 }
+// The wait between "lost" tries just after a lock is dropped
+#define QUICK_MS 200
+#define QUICK_MORE_MS 1300
 static uint32_t rnd32(proto_t *p) { return p->random32 ? p->random32() : 4; }
 
 // We've answered its "lost", and it has had time to use the answer, but it hasn't.
@@ -156,17 +170,31 @@ void proto_forget(proto_t *p, uint32_t now_ms) {
     peer_t *q = &p->peer[i];
     q->has_sess = q->reached = q->has_xtal = q->asks = q->call_back = 0; q->unreached_ms = 0; q->xtal_hz = 0;
   }
-  p->busy = p->waiting = p->pend_len = 0;
+  p->busy = p->waiting = p->pend_len = p->checking = 0;
   p->lost_wait_set = 1; p->due_ms = now_ms + rnd32(p) % 500;
 }
 
 // What to send now, if anything.
 void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
   air->send = air->expect = 0;
+  for (int i = 0; i < p->npeer; i++) {                    // how long each lock takes, for the app
+    peer_t *q = &p->peer[i];
+    int st = q->has_sess && q->reached ? 2 : 1;
+    if (st == q->lock_state) continue;
+    if (st == 2) { q->lock_took_ms = q->lock_state ? now_ms - q->lock_from_ms : 0; q->drop_ms = 0; }
+    // The other board's own "lost" can undo a lock that's only just been made. That's still the same lock being made, so it counts on
+    else {
+      const uint32_t held = now_ms - q->lock_from_ms - q->lock_took_ms;
+      if (q->lock_state && held > 5000 * p->stretch) q->drops++;
+      if (!q->lock_state || held > 60000 * p->stretch) q->lock_from_ms = now_ms;
+    }
+    if (st == 1 && q->lock_state) { q->drop_ms = now_ms | 1; if (!p->busy) p->due_ms = now_ms + rnd32(p) % 300; }   // call at once
+    q->lock_state = st;
+  }
   if (p->busy && !p->waiting && !p->lost_msg && (!p->has_clock || !p->peer[p->cur].has_sess)) {
     // A message for a pair with no session yet: put it aside, sort out "lost" first, then send it.
-    memcpy(p->pend, p->msg, p->len); p->pend_len = p->len; p->pend_peer = p->cur;
-    p->busy = 0;
+    if (!p->checking) { memcpy(p->pend, p->msg, p->len); p->pend_len = p->len; p->pend_peer = p->cur; }
+    p->busy = p->checking = 0;
   }
   // In touch since this "lost" was first sent, because the other board's own got through first: another would only start one more session
   if (p->busy && p->lost_msg && !p->waiting && p->peer[p->cur].has_sess && p->peer[p->cur].reached) p->busy = 0;
@@ -203,6 +231,19 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
       p->dummy_next_ms = now_ms + avg / 10 + rnd32(p) % (avg * 19 / 10);
     }
   }
+  // Nothing heard from a locked partner for a while: is it still there? A TX asks first. An RX waits twice as long, so it only asks if
+  // its TX has gone quiet. The gap is random, so there's no steady beat.
+  for (int i = 0; i < p->npeer && p->check_on && !p->hurry && !p->busy && !p->pend_len; i++) {
+    peer_t *q = &p->peer[i];
+    if (!q->has_sess || !q->reached) continue;
+    const uint32_t base = PROTO_CHECK_MS * (p->stretch > 1 ? 2 : 1) * (uint32_t)p->npeer * (p->tx ? 1 : 2);
+    if (!q->check_ms) q->check_ms = base + rnd32(p) % (base / 2);
+    if ((int32_t)(now_ms - q->heard_ms) < (int32_t)q->check_ms) continue;
+    q->check_ms = 0;
+    const uint8_t b = B_PING;
+    proto_send(p, i, &b, 1, now_ms);
+    p->checking = 1;
+  }
   if (!p->busy || p->waiting || (int32_t)(now_ms - p->due_ms) < 0) return;
   peer_t *q = &p->peer[p->cur];
   // A new session means new patterns on both boards. Until they've been worked out the other one can't hear a message, and five
@@ -230,7 +271,10 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
 void proto_no_answer(proto_t *p, uint32_t now_ms) {
   if (!p->busy || !p->waiting) return;
   p->waiting = 0;
+  if (p->checking && p->pend_len) { p->busy = p->checking = 0; return; }   // a real message is waiting: it has five tries of its own
+  const int quick = p->peer[p->cur].drop_ms && (int32_t)(now_ms - p->peer[p->cur].drop_ms) < (int32_t)PROTO_RELOCK_MS;   // it was here a moment ago
   if (++p->attempt >= PROTO_TRIES) {
+    if (p->lost_msg && quick) { p->busy = 0; p->due_ms = now_ms + p->stretch * (200 + rnd32(p) % 800); return; }
     if (p->lost_msg) {                                  // a TX that was asleep misses "lost": it sends one of its own later
       p->busy = 0; p->due_ms = now_ms + p->stretch * (2000 + rnd32(p) % 3000);
       return;
@@ -242,9 +286,9 @@ void proto_no_answer(proto_t *p, uint32_t now_ms) {
     return;
   }
   // 50 to 300 ms, picked at random, and up to 250 ms more for each try after that, so two boards that both have something to
-  // say stop talking over each other. "lost" waits longer: both boards often send it at once after a power cut, and it's
-  // five symbols long, so short waits would keep them talking over each other.
-  p->due_ms = now_ms + (p->lost_msg ? p->stretch * (300 + rnd32(p) % 2200) : 50 + rnd32(p) % (250u * p->attempt + 1));
+  // say stop talking over each other. Slow mode's messages are four times as long, so the waits are too. "lost" waits longer: both
+  // boards often send it at once after a power cut, and it's five symbols long, so short waits would keep them talking over each other.
+  p->due_ms = now_ms + (p->lost_msg ? p->stretch * (quick ? QUICK_MS + rnd32(p) % QUICK_MORE_MS : 300 + rnd32(p) % 2200) : p->stretch * (50 + rnd32(p) % (250u * p->attempt + 1)));
 }
 
 static void answered(proto_t *p, const uint8_t *ans, int len, uint32_t now_ms) {
@@ -299,6 +343,7 @@ static int builtin(proto_t *p, int peer, const uint8_t *msg, int len, uint32_t h
     ans[0] = ANS_DONE; ans[1] = dbm < -150 ? 0 : dbm > 105 ? 255 : dbm + 150; ans[2] = snr2 < 0 ? 0 : snr2 > 255 ? 255 : snr2;
     return 3;
   case B_STATUS: ans[0] = ANS_DONE; ans[1] = (p->status_byte & 31) | (p->restarted ? 32 : 0); p->restarted = 0; return 2;
+  case B_HEALTH: ans[0] = ANS_DONE; memcpy(ans + 1, p->health, sizeof p->health); return 1 + sizeof p->health;
   case B_TIME: { uint32_t t = into_slot(p, heard_ms); ans[0] = ANS_DONE; ans[1] = t >> 8; ans[2] = t; return 3; }
   default: (void)len; return 0;
   }
@@ -346,6 +391,9 @@ void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, 
     // With the pilot carrier on: that was probably heard, as it follows a "lost" of ours. Wait for its first message, and don't start another session
     // over the top of this one. If it wasn't heard, it asks again.
     if (n == 5 && p->hurry) { q->call_back = 0; q->unreached_ms = now_ms | 1; if (p->busy && p->lost_msg && p->cur == peer && !p->waiting) p->busy = 0; }
+    // Otherwise a "lost" of our own that's still to go waits for it to use this answer: sent at once, it'd only start another session
+    // over the top of this one. If nothing comes, it goes.
+    else if (n == 5 && p->busy && p->lost_msg && p->cur == peer && !p->waiting) p->due_ms = now_ms + PROTO_READY_MS + 1500 * p->stretch;
     if (n == 5) { session_key(q->pair, msg, q->sess); q->has_sess = 1; q->sess_ms = now_ms | 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0; }
     return;
   }

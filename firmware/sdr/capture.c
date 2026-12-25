@@ -533,10 +533,10 @@ unsigned capture_run(unsigned seconds)
     REG(DUMP_CTRL_REG) = ring.dump_control;
     REG(DUMP_BANK_SELECT_REG) = (REG(DUMP_BANK_SELECT_REG) & ~15u) | 1u;
     memory_barrier();
-    uint64_t started = timer_ticks();
+    uint64_t started = timer_raw(); /* LoRat: the timer itself, as both cores compare their readings with it */
     ring.t0 = (uint32_t)started;
     ring.epoch[0] = ring.t0;
-    feed_begin(started); /* LoRat: where the run starts on the board's timeline */
+    feed_begin(timer_ticks_at(started)); /* LoRat: where the run starts on the board's timeline */
     REG(DUMP_CTRL_REG) = ring.dump_control | DUMP_CTRL_RUN;
     memory_barrier();
     ring.started = 1;
@@ -546,7 +546,7 @@ unsigned capture_run(unsigned seconds)
     }
 
     /* Extend the 32-bit stop tick with a fresh 64-bit reading. */
-    uint64_t finished = timer_ticks();
+    uint64_t finished = timer_raw();
     uint64_t stop = finished - (uint32_t)((uint32_t)finished - ring.t_stop);
     stop_writer();
     memory_barrier();

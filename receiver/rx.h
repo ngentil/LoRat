@@ -15,6 +15,10 @@
 #define CALLS (SLOTS + 1)             // listen-ups listened for: three slots and "lost"
 #define FIRST (4 * 5 * 512)           // 4 message numbers x 5 tries x 256 bytes x more or last
 #define NEXT 512
+// Crystals drift, by hundreds of Hz as a board warms up from sending. So bytes after the first are read at the shift so far and half a spot
+// either side, and an answer's first byte, which has no listen-up in front of it, at up to 6 half spots either way (1.4 kHz).
+#define SIDES 3
+#define SIDES_ANSWER 7
 #define LOSTN (5 * 512)               // the first byte after "lost": message 0, any of 5 tries
 #define MAXLEN 64
 #define BINS (SPOTS + LANES)          // spots, and room to shift
@@ -65,7 +69,7 @@ typedef struct {
   int sub;                            // slow mode: quarters of a normal pip taken towards the next tick
   int16_t usual[2][BINS] ALIGNED;             // how loud each bin usually is, x16. [0]: on the spots, [1]: half way between
   uint8_t loud[2][BINS] ALIGNED;              // how loud it is now, against that
-  uint16_t points[SPOTS];             // score for each spot (the bench only: reading keeps 64 pips of them in acc)
+  uint16_t points[SPOTS];             // score for each spot, for the row being added up
   // listening
   uint8_t call[CALLS][PIPS];
   uint16_t worth[2][BINS + 16] ALIGNED;   // score for every bin
@@ -75,6 +79,7 @@ typedef struct {
   // The work of reading, in small pieces (rx_work). With defer set the caller does them when it has time: a radio can't wait 10 ms
   int defer, phase, work_i, best_b, finish;
   int npip, row, base, fresh;         // pips heard since btick, the next one to add up, the first of this byte, none added yet
+  int side;                           // the row is added up at several shifts, one after the other: which is next (see SIDES)
   uint8_t got[PIPS];                  // which of the last 64 pips were heard
   rx_row_t job;
   sha_t pre;                          // the start of the next byte's patterns, already mixed in

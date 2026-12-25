@@ -155,7 +155,10 @@ int air_searching(const air_t *a, int k, int *at, int *of) {
 static uint32_t dwell_raw(const air_t *a) {
   const int k = a->listen;
   // where it was last heard gets three times as long to start with: that's where it nearly always still is
-  return DWELL_MS * (RAW_HZ / 1000) * (a->slow ? SLOW : 1) * (a->p->peer[k].has_xtal && !a->slice[k] ? 3 : 1);
+  // and one whose lock has only just been lost hasn't gone anywhere: stay with it
+  const peer_t *q = &a->p->peer[k];
+  if (q->has_xtal && q->drop_ms && (int32_t)(raw_ms(a->ch.raw) - q->drop_ms) < (int32_t)PROTO_RELOCK_MS && !a->slice[k]) return PROTO_RELOCK_MS * (RAW_HZ / 1000);
+  return DWELL_MS * (RAW_HZ / 1000) * (a->slow ? SLOW : 1) * (q->has_xtal && !a->slice[k] ? 3 : 1);
 }
 // Something came from this partner while the receiver was tuned to a->tuned, and it was this many half spots off that.
 static void found(air_t *a, int k, int shift) {
@@ -296,6 +299,7 @@ static void heard(air_t *a) {
     if (r->answer) {
       a->expecting = 0;
       a->answers_read++;
+      if (a->listen >= 0) found(a, a->listen, r->bshift);     // the crystals drift: keep up with the answers too
       proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 1, raw_ms(now), raw_ms(now), snr2_of(r), dbm_of(r), &a->out);
       return;
     }
@@ -345,6 +349,7 @@ int air_poll(air_t *a, uint64_t now_raw, int budget) {
   }
   // Enough of this slice? A TX with several RXs listens to each in turn while it waits.
   int look = a->listen >= 0 && looking(a, a->listen);
+  if (!look) a->dwell = 0;                 // so a lock that's lost starts its search from the beginning
   if (look && a->dwell >= dwell_raw(a)) { a->slice[a->listen]++; a->dwell = 0; a->rotate_ms = now; if (a->hint_misses >= HINT_TRIES) a->hint_misses = 0; look = 0; }
   if (p->npeer > 1 && !p->busy && !look && (int32_t)(now - a->rotate_ms) >= 0) {
     a->rotate_ms = now + LISTEN_ROTATE_MS * (a->slow ? SLOW : 1);

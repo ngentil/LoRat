@@ -14,6 +14,9 @@ import java.util.Locale;
  * Board stats: what's on right now (inputs, outputs, partners: what Live status used to show), how the board is doing (uptime, temperature, restarts and why, memory), how its links are
  * doing (signal from each partner, messages, answers), and lifetime totals kept on the board. The phone
  * also keeps a short history each time it looks, because the board only keeps totals.
+ *
+ * A LoRat board says all this its own way (LoRatText.stats...). It keeps no dropouts, restarts or lifetime totals, and its counters
+ * only start again when it does, so those parts and the reset button aren't shown for one.
  */
 class StatsPage extends LivePage {
     StatsPage(MainActivity a) { super(a); }
@@ -27,6 +30,7 @@ class StatsPage extends LivePage {
     @Override void build() {
         ((android.widget.ScrollView) a.page.getParent()).scrollTo(0, 0);
         a.title("Board stats");
+        if (LoRatText.running(a.info)) { buildLoRat(); return; }
         final TextView right = section("Right now"), health = section("Health"), link = section("Link"), drop = section("Dropouts (newest first)"), board = section("Board"), rst = section("Restarts (newest first)");
         LinearLayout row = new LinearLayout(a);
         a.button(row, "Refresh", v -> refresh = true).setLayoutParams(new LinearLayout.LayoutParams(0, 48 * a.dp, 1));
@@ -82,6 +86,52 @@ class StatsPage extends LivePage {
             rst.setText(restarts(s));
             hist.setText("This phone has kept " + history(a.info.optString("node")).length() + " snapshots of this board.");
         });
+    }
+
+    private void buildLoRat() {
+        final TextView right = section("Right now"), health = section("Health"), link = section("Link"), board = section("Board");
+        a.button(a.page, "Refresh", v -> refresh = true);
+        a.back(() -> a.boardPage());
+        work(() -> {
+            long next = 0;
+            while (running) {
+                long now = System.currentTimeMillis();
+                if (refresh || now >= next) {
+                    refresh = false;
+                    try {
+                        JSONObject r = a.node.send(new JSONObject().put("cmd", "status"), 4500);   // it can't answer while it sends
+                        if (r == null) nowErr = "No answer from the board.";
+                        else if (!r.optBoolean("ok")) nowErr = r.optString("error");
+                        else { nowErr = null; nowSt = r; }
+                        r = a.node.send(new JSONObject().put("cmd", "stats"), 4500);
+                        if (r == null) err = "No answer from the board.";
+                        else if (!r.optBoolean("ok")) err = r.optString("error");
+                        else { err = null; last = r; }
+                    } catch (Exception e) { err = e.getMessage(); if (nowSt == null) nowErr = err; }
+                    next = System.currentTimeMillis() + 10000;     // each question stops it listening for a moment
+                }
+                sleep(100);
+            }
+        });
+        every(500, () -> {
+            JSONObject n = nowSt, s = last;
+            right.setText(n != null ? LoRatText.statsNow(n, names(n)) + (nowErr != null ? "\n" + nowErr : "") : nowErr != null ? nowErr : "Reading…");
+            if (s == null) { health.setText(err != null ? err : "Reading…"); return; }
+            health.setText(LoRatText.statsHealth(s, n == null ? -1 : n.optLong("uptime_s", -1)) + (err != null ? "\n" + err : ""));
+            link.setText(LoRatText.statsLink(s, names(s)));
+            String node = a.info.optString("node");
+            board.setText("Firmware " + a.info.optString("fw") + "  ·  " + (Boards.discreet ? Product.NAME + " module" : a.info.optString("board"))
+                    + "\nID " + node + " (" + LinkTest.shortId(node) + ")\n" + LoRatText.statsRadio(s));
+        });
+    }
+
+    /** What the app calls each of a LoRat board's peers, in the board's order. */
+    private String[] names(JSONObject r) {
+        JSONObject lo = r.optJSONObject("lorat");
+        JSONArray l = lo == null ? null : lo.optJSONArray("partners");
+        String[] out = new String[l == null ? 0 : l.length()];
+        for (int i = 0; i < out.length; i++) out[i] = name(l.optJSONObject(i).optString("node"));
+        return out;
     }
 
     /** Inputs, outputs and partners as the board has them now (the old Live status page). */

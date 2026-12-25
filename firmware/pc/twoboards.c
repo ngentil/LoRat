@@ -9,12 +9,17 @@
 //   twoboards pilot <Hz> <dB> <seed> [fake]   the same with the pilot carrier on both, and with someone else sending tones too
 //   twoboards handover <Hz> <dB> <seed>   the app's link test: the second board's pilot carrier is started a while after the first's
 //   twoboards tone                  the loudness test finds a steady tone, and how far off it is
+//   twoboards clockjump [nofix]     the chip's timer jumps back, then forwards, on each board in turn, as a real RX's did
+//   twoboards drift <Hz> <dB> <seed>   the RX's crystal moves this far while they're locked and quiet. Are pings still answered?
+//   twoboards relock <Hz> <dB> <seed>  check-ins on: it moves too far for that. How soon is the lost lock noticed, and how soon is it back?
+//   twoboards checkins              15 minutes of check-ins (5 at normal speed): the lock holds, and pings sent into them get through
 //   twoboards powercut              each board loses power in turn; they must find each other again
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "air.h"
+#include "keep.h"
 
 #define FS 250000.0
 #define PIP_S (65536.0 / 30e6)
@@ -51,6 +56,7 @@ typedef struct board {
   int acted[65536];                     // how many times each message number was acted on
   int wrong;
   int alive;
+  uint64_t timer_shift; keep_t keep;    // how far its timer has jumped, and what the firmware makes of it (keep.h)
   double spare;                         // raw samples' worth of time core 0 has for first-byte patterns
   double spare0, spare1;                // microseconds each core has for the work of reading
 } board_t;
@@ -58,12 +64,20 @@ static board_t B[2];
 static int slow_mode;                   // every pip four times as long
 static int quiet[2];                    // debugging: this board never sends
 
+static int keep_off;                    // clockjump nofix: the firmware as it was, taking the timer at its word
+// This board's time, in raw samples: the simulated timer, through the firmware's own keep.h
+static uint64_t board_time(board_t *b) {
+  uint64_t timer = (now + b->timer_shift) * 64;
+  return (keep_off ? timer : keep_time(&b->keep, timer, (uint32_t)(now * 960))) / 64;
+}
+
 static double amp_for(double db) { return sqrt(pow(10, db / 10) / (FS * PIP_S)); }
 
 static void transmit(board_t *b, int who) {
   b->a.tuned = air_tune(&b->a);          // the receiver comes back on tuned for the answer
   tx_t *t = &txs[ntx++ % MAXTX];
-  t->from = who; t->start = b->a.tx_at > now + PREP_RAW ? b->a.tx_at : now + PREP_RAW; t->n = b->a.out.nsym; t->amp = amp_for(db_now); t->blast = 0; t->hold = slow_mode ? SLOW : 1;
+  uint64_t t_now = board_time(b);
+  t->from = who; t->start = now + (b->a.tx_at > t_now + PREP_RAW ? b->a.tx_at - t_now : PREP_RAW); t->n = b->a.out.nsym; t->amp = amp_for(db_now); t->blast = 0; t->hold = slow_mode ? SLOW : 1;
   memcpy(t->spots, b->a.out.spots, sizeof t->spots[0] * t->n);
   b->deaf = 1; b->deaf_from = t->start;
   b->deaf_until = t->start + (uint64_t)ceil(t->n * PIPS * PIP_S * t->hold * FS);
@@ -131,6 +145,7 @@ static void boot(int who, const char *name, const char *other, int tx) {
   b->p.peer[0].xtal_hz = xtal; b->p.peer[0].has_xtal = has;
   air_init(&b->a, &b->p, &b->mem);
   air_set_slow(&b->a, slow_mode);
+  b->timer_shift = 0; memset(&b->keep, 0, sizeof b->keep);
   b->a.ch.raw = b->a.ch.tick_raw = b->a.ch.phase = now;   // the board's timeline is the same clock as everyone's
   b->alive = 1; b->deaf = b->idle = 0; b->run_from = now;
 }
@@ -157,10 +172,11 @@ static void step(int who) {
   if (!b->alive) return;
   int16_t iq[CHUNK][2];
   radio(who, iq);
+  uint64_t t_now = board_time(b);
   if (b->deaf) {
     if (now < b->deaf_until) return;
     b->deaf = 0;
-    air_sent(&b->a, b->deaf_from, b->deaf_until);
+    air_sent(&b->a, t_now - (now - b->deaf_from), t_now - (now - b->deaf_until));
     b->idle = 1; b->idle_until = now + RESTORE_RAW;
     return;
   }
@@ -168,7 +184,7 @@ static void step(int who) {
     if (now < b->idle_until) return;
     if (air_tune(&b->a) != b->a.tuned) { b->a.tuned = air_tune(&b->a); b->idle_until = now + RESTORE_RAW; return; }   // tuning
     b->idle = 0; b->run_from = now;
-    if (now > b->a.ch.raw) chain_gap(&b->a.ch, now - b->a.ch.raw);
+    if (t_now > b->a.ch.raw) chain_gap(&b->a.ch, t_now - b->a.ch.raw);
   }
   air_t *a = &b->a;
   air_samples(a, (const int16_t (*)[2])iq, CHUNK);
@@ -176,24 +192,35 @@ static void step(int who) {
   // core 0's spare time while it only listens, taken as an eighth of the core, goes to the patterns
   for (b->spare += CHUNK / 8.0; b->spare >= GO_PATTERNS * PATTERN_RAW; b->spare -= GO_PATTERNS * PATTERN_RAW) if (!air_spare(a)) { b->spare = 0; break; }
   int busy = a->ch.rx.reading || a->expecting || air_news(a);
-  if (!air_news(a) && !air_break_ok(a, now - b->run_from) && !(a->tx_due && now + PREP_RAW + 1250 >= a->tx_at)) return;
+  if (!air_news(a) && !air_break_ok(a, now - b->run_from) && !(a->tx_due && t_now + PREP_RAW + 1250 >= a->tx_at)) return;
   // a break
   int budget = 0;
   if (!busy && !a->tx_due) budget = air_no_table(a) ? FIRST_GOES : BREAK_GOES;
   int before = a->tables_next;
-  int due = air_poll(a, now, budget);
-  if ((due || a->tx_due) && a->tx_at <= now + PREP_RAW + 2500 && !quiet[who]) { transmit(b, who); return; }
+  int due = air_poll(a, t_now, budget);
+  if ((due || a->tx_due) && a->tx_at <= t_now + PREP_RAW + 2500 && !quiet[who]) { transmit(b, who); return; }
   b->idle = 1; b->idle_until = now + BREAK_RAW + (budget && a->tables_next != before ? budget * GO_PATTERNS * PATTERN_RAW : 0);
+}
+// warm: a board's crystal slides towards this many Hz off while it sends, and back again while it listens. The other board hears a message
+// slide as it goes. Only the size and the rough speed are guessed from a real board's log; it's not a model of the chip.
+static double warm, warmth[2];
+static void warming(void) {
+  for (int i = 0; i < 2 && warm; i++) {
+    const int on = B[i].deaf && now >= B[i].deaf_from;
+    const double was = warmth[i];
+    warmth[i] += ((on ? warm : 0) - was) * CHUNK / FS / (on ? 3 : 15);
+    B[i].xtal += warmth[i] - was;
+  }
 }
 static void run_for(double seconds) {
   uint64_t end = now + (uint64_t)(seconds * FS);
-  for (; now < end; now += CHUNK) { step(0); step(1); }
+  for (; now < end; now += CHUNK) { step(0); step(1); warming(); }
 }
 static int wait_done(int who, double limit) {
   uint64_t end = now + (uint64_t)(limit * FS);
   B[who].p.have_done = 0;
   for (; now < end; now += CHUNK) {
-    step(0); step(1);
+    step(0); step(1); warming();
     if (B[who].p.have_done) return B[who].p.done.result;
   }
   return -1;
@@ -230,7 +257,7 @@ static int clocks(void) {
 static int sessions_up(void) { return B[0].p.peer[0].has_sess && B[1].p.peer[0].has_sess && B[1].p.has_clock; }
 
 static int messages(int n, double db) {
-  static const char *kinds[] = {"command", "input", "temperature", "text", "raw 16", "yours", "ping", "signal", "status", "time", "dummy"};
+  static const char *kinds[] = {"command", "input", "temperature", "text", "raw 16", "yours", "ping", "signal", "status", "time", "dummy", "health"};
   int bad = 0;
   db_now = 10;
   start(getenv("TB_XTAL") ? atof(getenv("TB_XTAL")) : -1700);
@@ -248,7 +275,7 @@ static int messages(int n, double db) {
   if (getenv("TB_DEBUG")) for (int w = 0; w < 2; w++) fprintf(stderr, "board %d xtal %d has %d bshift %d tuned %d\n", w, B[w].p.peer[0].xtal_hz, B[w].p.peer[0].has_xtal, B[w].a.ch.rx.bshift, B[w].a.tuned);
   int id = 0;
   printf("{\"db\": %.1f, \"per_kind\": %d, \"kinds\": {", db, n);
-  for (int k = 0; k < 11; k++) {
+  for (int k = 0; k < 12; k++) {
     int answered = 0, first = 0, none = 0, wrongans = 0;
     for (int i = 0; i < n; i++) {
       uint8_t m[20]; int len = 1;
@@ -263,6 +290,7 @@ static int messages(int n, double db) {
       case 7: m[0] = B_SIGNAL; break;
       case 8: m[0] = B_STATUS; break;
       case 9: m[0] = B_TIME; break;
+      case 11: m[0] = B_HEALTH; B[1].p.health[0] = 96; B[1].p.health[4] = (uint8_t)(3 + i); break;
       default: m[0] = B_DUMMY; break;
       }
       while (B[0].p.busy) run_for(0.05);
@@ -496,6 +524,100 @@ static int powercut(void) {
   return fails;
 }
 
+// The chip's timer jumps while everything else carries on, as a real RX's log showed on 26 December 2026: first back to zero, twice in
+// a row, then forwards 35 minutes. On each board in turn.
+static int clockjump(void) {
+  int fails = 0;
+  db_now = 10;
+  start(-1700);
+  if (!sessions_up()) { printf("sessions never started\n"); return 1; }
+  run_for(200);                          // so there's something to lose
+  for (int i = 0; i < 2; i++) {          // the lock time the app shows: from power-up, so never more than the time so far
+    const peer_t *q = &B[i].p.peer[0];
+    printf("%s locked after %.1f s\n", i ? "RX" : "TX", q->lock_took_ms / 1000.0);
+    fails += q->lock_state != 2 || q->lock_took_ms < 1000 || q->lock_took_ms > raw_ms(now);
+  }
+  for (int turn = 0; turn < 4; turn++) {
+    int who = !(turn & 1), ahead = turn >> 1;
+    uint32_t jumps0 = B[who].keep.jumps;
+    if (ahead) B[who].timer_shift += (uint64_t)(2109.7 * FS);
+    else { B[who].timer_shift = 0 - now; run_for(0.16); B[who].timer_shift = 0 - now; }
+    int answered = 0, tries = 0;
+    for (int i = 0; i < 4; i++) {
+      uint8_t m[1] = {B_PING};
+      for (int k = 0; B[0].p.busy && k < 2000; k++) run_for(0.05);
+      proto_send(&B[0].p, 0, m, 1, raw_ms(board_time(&B[0])));
+      if (wait_done(0, slow_mode ? 100 : 20) == R_ANSWERED) { answered++; tries += B[0].p.done.tries; }
+      run_for(slow_mode ? 2 : .5);
+    }
+    printf("%s's timer jumped %s: %d of 4 pings answered, in %d tries, %u jumps noticed\n", who ? "RX" : "TX", ahead ? "forwards" : "back", answered, tries,
+           B[who].keep.jumps - jumps0);
+    fflush(stdout);
+    fails += answered != 4 || (!keep_off && B[who].keep.jumps - jumps0 != (ahead ? 1u : 2u)) || !sessions_up();
+    if (keep_off) { start(-1700); run_for(200); }   // each jump from a fresh start, or the first would hide the rest
+  }
+  return fails != 0;
+}
+
+static int locked(int i) { return B[i].p.peer[0].has_sess && B[i].p.peer[0].reached; }
+static int ping_from(int who) {
+  const uint8_t m[1] = {B_PING};
+  for (int k = 0; B[who].p.busy && k < 2000; k++) run_for(.05);
+  proto_send(&B[who].p, 0, m, 1, raw_ms(now));
+  return wait_done(who, slow_mode ? 100 : 20) == R_ANSWERED;
+}
+static int drift(double hz, double db) {
+  db_now = 10; start(-1700); run_for(slow_mode ? 100 : 30);
+  if (!locked(0) || !locked(1)) { printf("never locked\n"); return 1; }
+  db_now = db; B[1].xtal += hz; warm = getenv("TB_WARM") ? atof(getenv("TB_WARM")) : 0;
+  int ok = 0, tries = 0;
+  for (int i = 0; i < 6; i++) if (ping_from(1)) { ok++; tries += B[1].p.done.tries; }   // as in the app's link test: the RX pings
+  printf("moved %.0f Hz: %d of 6 pings answered, in %d tries, %s\n", hz, ok, tries, locked(0) && locked(1) ? "still locked" : "lock lost");
+  return ok != 6;
+}
+#ifndef NO_CHECKINS
+static int relock(double hz, double db) {
+  db_now = 10; start(-1700); run_for(slow_mode ? 100 : 30);
+  if (!locked(0) || !locked(1)) { printf("never locked\n"); return 1; }
+  B[0].p.check_on = B[1].p.check_on = 1;
+  run_for(uni() * 30);
+  const uint32_t drops = B[0].p.peer[0].drops + B[1].p.peer[0].drops;
+  db_now = db; B[1].xtal += hz;
+  const uint64_t t0 = now; double seen = 0, back = 0;
+  while ((now - t0) / FS < 600 && !back) {
+    run_for(.1);
+    if (!seen && !(locked(0) && locked(1))) seen = (now - t0) / FS;
+    if (seen && locked(0) && locked(1)) back = (now - t0) / FS;
+    if (!seen && (now - t0) / FS > 200) break;
+  }
+  if (!seen) { printf("moved %.0f Hz: the lock held\n", hz); return !ping_from(1); }
+  printf("moved %.0f Hz: noticed after %.0f s, locked again %.0f s later, ", hz, seen, back - seen);
+  const int ok = back && ping_from(1);
+  printf("%u drop(s) counted, then a ping was %s\n", B[0].p.peer[0].drops + B[1].p.peer[0].drops - drops, ok ? "answered" : "NOT answered");
+  return !ok;
+}
+static int checkins(void) {
+  db_now = 6; start(-1700); run_for(slow_mode ? 100 : 30);
+  if (!locked(0) || !locked(1)) { printf("never locked\n"); return 1; }
+  B[0].p.check_on = B[1].p.check_on = 1;
+  const uint32_t d0 = B[0].p.peer[0].drops + B[1].p.peer[0].drops, s0 = B[0].a.sent_msgs + B[1].a.sent_msgs;
+  int sent = 0, ok = 0, inside = 0, queued = 0;
+  const uint64_t end = now + (uint64_t)((slow_mode ? 900 : 300) * FS);
+  while (now < end) {
+    // as soon as a check-in starts, so the ping lands on top of it
+    const int who = sent & 1;
+    for (int k = 0; !B[who].p.checking && k < 1200; k++) run_for(.05);
+    if (B[who].p.checking) { inside++; run_for(uni() * (slow_mode ? 2 : .5)); }
+    const uint8_t m[1] = {B_SIGNAL};
+    sent++; queued += proto_send(&B[who].p, 0, m, 1, raw_ms(now));
+    ok += wait_done(who, slow_mode ? 100 : 20) == R_ANSWERED && B[who].p.done.msg[0] == B_SIGNAL;
+  }
+  const uint32_t d1 = B[0].p.peer[0].drops + B[1].p.peer[0].drops - d0;
+  printf("%d messages, %d of them during a check-in: %d taken, %d answered, %u sent in all, %u drop(s)\n", sent, inside, queued, ok, B[0].a.sent_msgs + B[1].a.sent_msgs - s0, d1);
+  return ok != sent || queued != sent || !inside || d1;
+}
+#endif
+
 int main(int argc, char **argv) {
   if (argc < 2) { fprintf(stderr, "usage: twoboards messages <n> <dB> | attacks | powercut\n"); return 2; }
   slow_mode = getenv("TB_SLOW") != 0;
@@ -504,6 +626,12 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "clocks")) return clocks();
   if (!strcmp(argv[1], "attacks")) return attacks();
   if (!strcmp(argv[1], "powercut")) return powercut();
+  if (!strcmp(argv[1], "drift")) return drift(argc > 2 ? atof(argv[2]) : 1400, argc > 3 ? atof(argv[3]) : 10);
+#ifndef NO_CHECKINS
+  if (!strcmp(argv[1], "relock")) return relock(argc > 2 ? atof(argv[2]) : 2500, argc > 3 ? atof(argv[3]) : 10);
+  if (!strcmp(argv[1], "checkins")) return checkins();
+#endif
+  if (!strcmp(argv[1], "clockjump")) { keep_off = argc > 2 && !strcmp(argv[2], "nofix"); return clockjump(); }
   if (!strcmp(argv[1], "find")) return find(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10);
   if (!strcmp(argv[1], "tone")) return tone();
   if (!strcmp(argv[1], "handover")) return handover(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10);
