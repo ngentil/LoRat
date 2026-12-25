@@ -557,6 +557,7 @@ Commits: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070), then [`8d
 
 | Problem | Fix | Commit |
 |---|---|---|
+| A board's power and gain could only be changed over USB, so one that was swamped or too quiet needed someone to go to it | A peer can read and set them over LoRat. If no ping is answered in 300 seconds, the old setting comes back. Tested on a simulated board's console, not over the air | This commit |
 | A board stuck in the chip's installer after getting power looked the same as one out of range ([23](#23-boards-wait-in-the-chips-installer-at-power-up)) | If a peer has been silent for 5 minutes, the app suggests pressing its RST button. Tested on a PC | [`44478c8`](https://github.com/ngentil/LoRat/commit/44478c8) |
 | Board stats said "No peers" on a locked board, and showed rows LoRat boards don't send | It reads LoRat's own numbers: peers, messages, radio and chip | [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070) |
 | The board's page said "Locked, heard 7 min ago", which looked like a fault. Locked boards only send when there's something to say | It says "last message 7 min ago", with how long the lock took and the RSSI both ways | [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070) |

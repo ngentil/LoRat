@@ -132,7 +132,8 @@ final class LoRat extends LivePage {
             JSONObject c = cmd("cmd", "lorat", "do", what);
             String n = node();
             if (!n.isEmpty()) c.put("node", n);
-            for (int i = 0; i + 1 < extra.length; i += 2) c.put(extra[i], extra[i + 1]);
+            for (int i = 0; i + 1 < extra.length; i += 2)
+                c.put(extra[i], what.equals("levels") ? (Object) Integer.valueOf(extra[i + 1]) : extra[i + 1]);
             JSONObject r = ask(c, 5000);
             if (!err(r).isEmpty()) return new JSONObject().put("error", err(r));
             boolean slow = link != null && link.optBoolean("slow");
@@ -183,6 +184,8 @@ final class LoRat extends LivePage {
         about(tools, LoRatText.STATUS);
         a.button(tools, "Health", v -> runTool("Health", "health"));
         about(tools, LoRatText.HEALTH);
+        a.button(tools, "Its power and gain", v -> runTool("Power and gain", "levels"));
+        about(tools, LoRatText.LEVELS);
         a.button(tools, "Time", v -> runTool("Time", "time"));
         about(tools, LoRatText.TIME);
         a.button(tools, "Roll call", v -> rollCall());
@@ -208,6 +211,7 @@ final class LoRat extends LivePage {
         a.row(set, "TX power", "How hard this board sends, in dBm. More reaches further, and runs hotter. Starts low and goes up 2 dB at a time", v -> powerPage());
         a.row(set, "Mode", "Normal or slow. Slow holds every tone four times as long, so weaker signals get through, but messages take longer. Both boards must match", v -> speedPage());
         a.row(set, "RX gain", "How much this board turns up what it hears. 40 for boards in the same room, 60 or more further apart. Too high up close and it's swamped", v -> gainPage());
+        a.row(set, "The other board's power and gain", "Changes the peer's TX power or RX gain over LoRat. If no ping gets through in 300 seconds, it goes back by itself", v -> theirLevels());
         a.row(set, "Channel", "The frequency both boards use, 2402 to 2449 MHz. They must match. Try another if Wi-Fi is busy on this one", v -> channelPage());
         a.row(set, "Dummy messages", "Sends now and then when there's nothing to say, so quiet times don't stand out", v -> dummyPage());
         a.row(set, "Let LoRat switch outputs", "Whether a message is allowed to turn this RX's outputs on. Off until you turn it on here", v -> {
@@ -226,6 +230,7 @@ final class LoRat extends LivePage {
             if (l == null) return;
             String s = (l.optBoolean("radio") ? "Radio on" : l.optBoolean("psram") ? "The radio didn't start" : "No PSRAM: LoRat needs an ESP32-S3 N16R8")
                     + ". " + l.optLong("khz") / 1000.0 + " MHz, " + l.optInt("dbm") + " dBm" + (l.optInt("boost") > 0 ? " + boost " + l.optInt("boost") : "") + (l.optBoolean("slow") ? ", slow" : "") + ". Chip " + l.optInt("temp_x10") / 10.0 + " °C"
+                    + (l.has("trial_s") ? ". A peer changed the power or gain: on trial, " + l.optInt("trial_s") + " s left" : "")
                     + (l.optBoolean("too_hot") ? ", too hot to send" : "") + ".\nSwitch outputs: " + (l.optBoolean("switch") ? "on" : "off")
                     + (l.optInt("would_have_switched") > 0 ? " (it would have switched " + l.optInt("would_have_switched") + " times)" : "")
                     + ". Dummy messages: " + (l.optInt("dummy_s") > 0 ? "every " + l.optInt("dummy_s") + " s or so" : "off") + ".";
@@ -377,6 +382,35 @@ final class LoRat extends LivePage {
         for (int i = 0; i < g.length; i++) if (g[i] == now) items[i] += " (now)";
         new android.app.AlertDialog.Builder(a).setTitle("RX gain (now " + now + ")").setItems(items, (d, w) -> setLoRat("gain", g[w], null)).show();
     }
+
+    /** Asks the peer what it has now, then offers the changes it would take. */
+    private void theirLevels() {
+        if (LinkCheck.inUse(a)) return;
+        if (toolBusy) { a.toastPage("Wait for the last one to finish"); return; }
+        toolBusy = true;
+        said = "Power and gain: asking the other board…";
+        a.toastPage("Asking the other board first");
+        bg(() -> {
+            JSONObject r = tool("levels");
+            said = "Power and gain: " + (!err(r).isEmpty() ? err(r) : LoRatText.result(r));
+            toolBusy = false;
+            if (r != null && r.has("their_gain")) a.runOnUiThread(() -> { if (on()) theirChoice(r.optInt("their_power_dbm"), r.optInt("their_boost"), r.optInt("their_gain")); });
+        });
+    }
+
+    private void theirChoice(int dbm, int boost, int gain) {
+        List<String> items = new ArrayList<>();
+        List<Runnable> go = new ArrayList<>();
+        int up = Math.min(LoRatText.MAX_DBM, dbm + LoRatText.STEP_DBM);
+        if (up > dbm) { items.add("TX power up to " + up + " dBm"); go.add(() -> a.confirm("Turn the other board's power up?", LoRatText.powerUp(dbm, up), () -> setTheirs("dbm", up))); }
+        for (int d : new int[]{dbm - LoRatText.STEP_DBM, 10, 0})
+            if (d >= 0 && d < dbm && !items.contains("TX power down to " + d + " dBm")) { items.add("TX power down to " + d + " dBm"); go.add(() -> setTheirs("dbm", d)); }
+        for (int g : new int[]{40, 50, 60, 70, 76}) if (g != gain) { items.add("RX gain " + g); go.add(() -> setTheirs("gain", g)); }
+        new android.app.AlertDialog.Builder(a).setTitle("The other board: " + LoRatText.power(dbm, boost) + ", RX gain " + gain)
+                .setItems(items.toArray(new String[0]), (d, w) -> go.get(w).run()).show();
+    }
+
+    private void setTheirs(String key, int value) { runTool("Power and gain", "levels", key, String.valueOf(value)); }
 
     private void channelPage() {
         EditText e = new EditText(a);

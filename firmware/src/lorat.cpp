@@ -364,9 +364,49 @@ static void configTo(jw_t *w, const Cfg &c, bool withKey) {
   jw_end_obj(w);
 }
 
+// ---- TX power and RX gain, set by a peer over LoRat ----
+// A bad setting could cut the link with nobody near the board. So a new one is on trial: this board pings the peer that set it, and an answer
+// shows that both directions still work. No answer in TRIAL_MS, and the old setting comes back. It's only saved once it's proven, so a
+// restart brings the old one back too.
+#define TRIAL_MS 300000u
+#define TRIAL_PING_MS 10000u
+enum { LV_KEPT = 0, LV_TRIAL = 1, LV_WENT_BACK = 2 };
+static struct { int on;                    // 0 no, 1 waiting until the answer has gone, 2 on trial
+  int peer, dbm, gain, oldDbm, oldBoost, oldGain, state; bool pinged; uint32_t at, pingAt; } trial;
+static void levelsBack() {
+  if (trial.on == 2) {
+    cfg.dbm = trial.oldDbm; cfg.boost = trial.oldBoost; cfg.gain = trial.oldGain;
+    if (radioUp) hw_set_gain(cfg.gain ? cfg.gain : 60);
+  }
+  if (trial.on) trial.state = LV_WENT_BACK;
+  trial.on = 0;
+}
+static int levelsAnswer(int first, uint8_t *ans) {
+  const bool next = trial.on == 1;
+  ans[0] = (uint8_t)first; ans[1] = (uint8_t)(next ? trial.dbm : cfg.dbm); ans[2] = (uint8_t)(next && trial.dbm != cfg.dbm ? 0 : cfg.boost);
+  ans[3] = (uint8_t)(next ? trial.gain : cfg.gain ? cfg.gain : 60); ans[4] = (uint8_t)(trial.on ? LV_TRIAL : trial.state);
+  return 5;
+}
+// From a peer: nothing changes yet, as the answer has to go out first.
+static int levelsAct(int peer, const uint8_t *msg, int len, uint8_t *ans) {
+  if (len == 1) return levelsAnswer(ANS_DONE, ans);
+  if (len != 3) return levelsAnswer(ANS_REFUSED, ans);
+  if (trial.on) return levelsAnswer(ANS_BUSY, ans);
+  const int gainNow = cfg.gain ? cfg.gain : 60, dbm = msg[1] == 255 ? cfg.dbm : msg[1], gain = msg[2] ? msg[2] : gainNow;
+  if (dbm > 20 || gain < 35 || gain > 76 || (dbm > cfg.dbm + 2 && dbm > triedDbm)) return levelsAnswer(ANS_REFUSED, ans);   // up one step at a time here too
+  if (dbm == cfg.dbm && gain == gainNow) { trial.state = LV_KEPT; return levelsAnswer(ANS_DONE, ans); }
+  trial.on = 1; trial.peer = peer; trial.dbm = dbm; trial.gain = gain; trial.pinged = false;
+  trial.at = hw_ms() + (cfg.slow ? 8000 : 2000);
+  return levelsAnswer(ANS_DONE, ans);
+}
+
 static bool saveConfig() {
+  // one on trial isn't saved
+  const int dbm = cfg.dbm, boost = cfg.boost, gain = cfg.gain;
+  if (trial.on == 2) { cfg.dbm = trial.oldDbm; cfg.boost = trial.oldBoost; cfg.gain = trial.oldGain; }
   jw_t w; jw_init(&w, scratch, sizeof scratch);
   jw_obj(&w); configTo(&w, cfg, true); jw_end_obj(&w);
+  cfg.dbm = dbm; cfg.boost = boost; cfg.gain = gain;
   bool ok = !w.err && hw_settings_save(scratch, w.n);
   memset(scratch, 0, sizeof scratch);   // it had the key in it
   return ok;
@@ -465,6 +505,7 @@ static int act(proto_t *p, int peer, const uint8_t *msg, int len, uint8_t *ans) 
     ans[0] = ANS_REFUSED; return 1;                                 // only inputs and rules switch outputs on a LoRat board
   case B_TEXT: case B_RAW: case B_TEMP: case B_HUMID: case B_VIB:
     ans[0] = ANS_DONE; return 1;                                    // shown on the board's log for the app
+  case B_LEVELS: return levelsAct(peer, msg, len, ans);
   default:
     return 0;                                                       // unknown: "unknown", and nothing is done
   }
@@ -538,6 +579,10 @@ static void doneJson(jw_t *w, const proto_done_t &d) {
     case B_HEALTH: if (d.ans_len >= 6) {
       jw_int(w, "their_temp_c", (int)a[1] - 40); jw_int(w, "their_up_min", a[2] << 8 | a[3]);
       jw_int(w, "their_drops", a[4]); jw_int(w, "their_clock_jumps", a[5]);
+    } break;
+    case B_LEVELS: if (d.ans_len >= 5) {
+      jw_int(w, "their_power_dbm", a[1]); jw_int(w, "their_boost", a[2]); jw_int(w, "their_gain", a[3]);
+      jw_str(w, "their_levels", a[4] == LV_TRIAL ? "trial" : a[4] == LV_WENT_BACK ? "went back" : "kept");
     } break;
     case B_TIME: if (d.ans_len >= 3) jw_int(w, "ms_into_slot", a[1] << 8 | a[2]); break;
     default: break;
@@ -741,6 +786,7 @@ static void linkJson(jw_t *w, uint32_t now) {
   char h[9];
   jw_key_obj(w, "lorat");
   jw_bool(w, "radio", radioUp); jw_bool(w, "psram", hw_psram_ok()); jw_bool(w, "set_up", linkUp);
+  if (trial.on == 2) jw_int(w, "trial_s", (int32_t)(trial.at - now) > 0 ? (int)((trial.at - now) / 1000) : 0);   // a peer's setting, and how long it has left to prove itself
   jw_uint(w, "khz", fcHz / 1000); jw_int(w, "dbm", cfg.dbm); jw_int(w, "boost", cfg.boost); jw_int(w, "gain", cfg.gain ? cfg.gain : 60); jw_bool(w, "slow", cfg.slow); jw_bool(w, "switch", cfg.sw);
   jw_uint(w, "dummy_s", cfg.dummyS); jw_bool(w, "clock", P.has_clock); jw_uint(w, "slot", proto_slot(&P, now));
   jw_bool(w, "too_hot", tooHot); jw_int(w, "temp_x10", lastTemp);
@@ -823,6 +869,7 @@ static void handleLine(const char *line, int n) {
     linkJson(&w, now);
     jw_end_obj(&w); return send(&w);
   }
+  if (!strcmp(cmd, "config") || !strcmp(cmd, "map") || !strcmp(cmd, "set")) levelsBack();   // someone's at the board: that ends a trial
   if (!strcmp(cmd, "config")) {
     uint8_t oldGroup[4]; memcpy(oldGroup, cfg.group, 4); bool hadGroup = cfg.hasGroup;
     const char *err = configFrom(&d, json_get(&d, 0, "config"), cfg, true);
@@ -962,6 +1009,19 @@ static void handleLine(const char *line, int n) {
     if (!strcmp(what, "ping") || !strcmp(what, "signal") || !strcmp(what, "status") || !strcmp(what, "time") || !strcmp(what, "health")) {
       m[0] = what[0] == 'p' ? B_PING : what[0] == 'h' ? B_HEALTH : what[1] == 'i' ? B_SIGNAL : what[1] == 't' && what[2] == 'a' ? B_STATUS : B_TIME;
       const char *err = startTool(what[0] == 'p' ? "ping" : m[0] == B_HEALTH ? "health" : m[0] == B_SIGNAL ? "signal" : m[0] == B_STATUS ? "status" : "time", peer, m, 1);
+      if (err) return replyError(err);
+      return replyOk();
+    }
+    if (!strcmp(what, "levels")) {        // the peer's TX power and RX gain. With dbm or gain (or both) in it, it sets them
+      const int db = json_get(&d, 0, "dbm"), g = json_get(&d, 0, "gain");
+      m[0] = B_LEVELS;
+      if (db >= 0 || g >= 0) {
+        const long dv = db >= 0 ? json_int(&d, db, -1) : 255, gv = g >= 0 ? json_int(&d, g, -1) : 0;
+        if (db >= 0 && (dv < 0 || dv > 20)) return replyError("power is 0 to 20 dBm by the maker's scale");
+        if (g >= 0 && (gv < 35 || gv > 76)) return replyError("RX gain is 35 to 76");
+        m[1] = (uint8_t)dv; m[2] = (uint8_t)gv; len = 3;
+      }
+      const char *err = startTool("levels", peer, m, len);
       if (err) return replyError(err);
       return replyOk();
     }
@@ -1124,6 +1184,28 @@ static void savePeerCrystals() {
   if (changed) saveConfig();
 }
 
+static void levelsPoll(uint32_t now) {
+  if (!trial.on || (int32_t)(now - trial.at) < 0) return;
+  if (trial.on == 1) {
+    if (A.ch.rx.reading || A.expecting || A.tx_due) {      // not in the middle of a message. If it never gets a gap, it's off
+      if (now - trial.at > 60000) levelsBack();
+      return;
+    }
+    trial.oldDbm = cfg.dbm; trial.oldBoost = cfg.boost; trial.oldGain = cfg.gain;
+    if (trial.dbm != cfg.dbm) { cfg.dbm = trial.dbm; cfg.boost = 0; }     // boost only goes with the power it was set at
+    cfg.gain = trial.gain;
+    if (radioUp) hw_set_gain(cfg.gain);
+    trial.on = 2; trial.at = now + TRIAL_MS; trial.pingAt = now;
+    return;
+  }
+  levelsBack();                                      // TRIAL_MS is up
+}
+static void levelsPing(uint32_t now) {
+  if (trial.on != 2 || (int32_t)(now - trial.pingAt) < 0 || !proto_free(&P) || tool.waiting) return;
+  const uint8_t b = B_PING;
+  if (proto_send(&P, trial.peer, &b, 1, now)) { trial.pinged = true; trial.pingAt = now + TRIAL_PING_MS; }
+}
+
 // Called between the radio's runs: inputs, outputs, tools, the clock. The radio itself is air_poll (main.c).
 void lorat_loop(void) {
   uint32_t now = hw_ms();
@@ -1152,11 +1234,17 @@ void lorat_loop(void) {
     }
   }
   P.check_on = !tooHot;
+  levelsPoll(now);
+  if (!tooHot) levelsPing(now);
   if (P.check_ok) { missingWatch.heard(idOf(P.peer[P.check_ok - 1].name), now); P.check_ok = 0; }
   // a message finished
   if (P.have_done) {
     P.have_done = 0;
     const proto_done_t &dn = P.done;
+    if (trial.on == 2 && trial.pinged && dn.peer == trial.peer && dn.result == R_ANSWERED) {   // both directions work: keep it
+      trial.on = 0; trial.state = LV_KEPT;
+      saveConfig();
+    }
     if (tool.waiting && dn.peer == tool.peer) {
       tool.waiting = false; tool.got = dn; tool.have = true;
       if (range.on) runDone(range, dn);

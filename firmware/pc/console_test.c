@@ -7,7 +7,7 @@
 
 extern uint32_t fake_ms; extern int fake_restarts; extern char fake_out[]; extern int fake_out_n;
 extern int fake_pin_mode[], fake_pin_level[], fake_pin_in[];
-extern int fake_radio; extern char fake_settings[]; extern int fake_settings_n;
+extern int fake_radio, fake_gain; extern char fake_settings[]; extern int fake_settings_n;
 static uint32_t json_work[LORAT_WORK / 4];
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n   last answer: %s\n", __LINE__, #c, fake_out); fails++; } } while (0)
@@ -61,6 +61,53 @@ static void settle_test(void) {
   CHECK(sends_within(20000) > 0);
   lorat_serial_byte('\n');
   fake_radio = 0;
+}
+
+// TX power and RX gain set by a peer: on trial until a ping is answered, and back again if none is within 300 seconds. Follows settle_test,
+// so there's a radio and one peer.
+static int saved(const char *s) { fake_settings[fake_settings_n] = 0; return strstr(fake_settings, s) != 0; }
+static void loops(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 100) { fake_ms += 100; lorat_loop(); } }
+static void levels_test(void) {
+  proto_t *p = lorat_air()->p;
+  lorat_air()->tx_due = 0; p->busy = 0;                                       // settle_test left it about to call
+  uint8_t ask[1] = {B_LEVELS}, up[3] = {B_LEVELS, 6, 0}, both[3] = {B_LEVELS, 2, 40}, far[3] = {B_LEVELS, 20, 0}, wild[3] = {B_LEVELS, 255, 90}, a[MAXLEN];
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"dbm\":2}}"); cmd("{\"cmd\":\"set\",\"lorat\":{\"dbm\":4,\"gain\":70}}");
+  CHECK(has("\"dbm\":4") && has("\"gain\":70") && fake_gain == 70);
+  CHECK(p->act(p, 0, ask, 1, a) == 5 && a[0] == ANS_DONE && a[1] == 4 && a[3] == 70 && a[4] == 0);
+  CHECK(p->act(p, 0, far, 3, a) == 5 && a[0] == ANS_REFUSED && a[1] == 4);     // one step at a time
+  CHECK(p->act(p, 0, wild, 3, a) == 5 && a[0] == ANS_REFUSED && a[3] == 70);
+  // never proven: it's in use, not saved, and the old one comes back
+  CHECK(p->act(p, 0, both, 3, a) == 5 && a[0] == ANS_DONE && a[1] == 2 && a[3] == 40 && a[4] == 1);
+  CHECK(fake_gain == 70);                                                     // the answer goes out first
+  CHECK(p->act(p, 0, up, 3, a) == 5 && a[0] == ANS_BUSY);
+  loops(9000);
+  CHECK(fake_gain == 40 && lorat_tx_dbm() == 2 && saved("\"gain\":70") && saved("\"dbm\":4"));
+  cmd("{\"cmd\":\"partners\"}"); CHECK(has("\"trial_s\":"));
+  loops(280000);
+  CHECK(fake_gain == 40);
+  loops(20000);
+  CHECK(fake_gain == 70 && lorat_tx_dbm() == 4 && saved("\"gain\":70"));
+  CHECK(p->act(p, 0, ask, 1, a) == 5 && a[4] == 2);
+  // proven: kept and saved
+  p->busy = 0;                                                                // the last trial's ping never went anywhere: there's no radio
+  p->act(p, 0, both, 3, a); loops(9000);
+  CHECK(fake_gain == 40);
+  p->done.result = R_NO_ANSWER; p->done.peer = 0; p->have_done = 1; loops(100);
+  CHECK(fake_gain == 40 && saved("\"gain\":70"));                             // one with no answer proves nothing, and doesn't end it
+  p->done.result = R_ANSWERED; p->have_done = 1; loops(100);
+  CHECK(saved("\"gain\":40") && saved("\"dbm\":2"));
+  loops(310000);
+  CHECK(fake_gain == 40 && lorat_tx_dbm() == 2);
+  // someone at the board ends a trial
+  p->act(p, 0, up, 3, a);
+  CHECK(a[0] == ANS_REFUSED);                                                 // 2 to 6 is two steps
+  up[1] = 4; p->act(p, 0, up, 3, a); loops(9000);
+  CHECK(lorat_tx_dbm() == 4 && fake_gain == 40);
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"gain\":60}}");
+  CHECK(lorat_tx_dbm() == 2 && fake_gain == 60 && saved("\"dbm\":2"));
+  // asking for it from the console
+  cmd("{\"cmd\":\"lorat\",\"do\":\"levels\",\"gain\":90}"); CHECK(has("RX gain is 35 to 76"));
+  cmd("{\"cmd\":\"lorat\",\"do\":\"levels\",\"dbm\":21}"); CHECK(has("0 to 20"));
 }
 
 int main(void) {
@@ -231,6 +278,7 @@ int main(void) {
   fake_ms += 4000; lorat_loop();
   CHECK(fake_pin_mode[7] == 2);
   settle_test();
+  levels_test();
   if (!fails) printf("console tests passed\n");
   return fails != 0;
 }

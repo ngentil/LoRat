@@ -98,6 +98,13 @@ final class LoRatText {
                 if (r.has("their_temp_c")) s += ". Chip " + r.optInt("their_temp_c") + " °C, up " + took(r.optLong("their_up_min") * 60) + ", " + r.optInt("their_drops")
                         + (r.optInt("their_drops") == 1 ? " lock drop, " : " lock drops, ") + r.optInt("their_clock_jumps") + (r.optInt("their_clock_jumps") == 1 ? " clock jump" : " clock jumps");
                 break;
+            case "levels":
+                if (r.has("their_gain")) {
+                    s += ". It has TX power " + power(r.optInt("their_power_dbm"), r.optInt("their_boost")) + ", RX gain " + r.optInt("their_gain");
+                    if (r.optString("their_levels").equals("trial")) s += ". On trial: it goes back in 300 seconds unless a ping gets through";
+                    else if (r.optString("their_levels").equals("went back")) s += ". The last change didn't get through, so it went back";
+                } else if (ans.equals("unknown")) s += ". It needs newer firmware";
+                break;
             case "time":
                 if (r.has("ms_into_slot")) s += ". Its clock is " + r.optInt("ms_into_slot") + " ms into the slot";
                 break;
@@ -294,6 +301,7 @@ final class LoRatText {
     static final String SIGNAL = "How well each board hears the other. A ping that also brings back the peer's RSSI and SNR.";
     static final String STATUS = "Asks how the other board is: its health, its battery, and whether an output is on.";
     static final String HEALTH = "Asks the other board for its chip temperature, how long it's been up, and how many lock drops and clock jumps it's had. It changes nothing.";
+    static final String LEVELS = "Asks the other board for its TX power and RX gain. It changes nothing. To change them, see Settings below.";
     static final String TIME = "Asks for the other board's clock. Both must agree on the time, because the pattern of every message changes each 10 seconds.";
     static final String ROLL = "Pings every peer in turn, and lists who answered.";
     static final String MESSAGE = "Sends a few words. The other board has no screen, so this only shows that text gets through.";

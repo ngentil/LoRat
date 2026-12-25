@@ -42,3 +42,10 @@ def test_bad_names(name):
 
 def test_slots_start_at_one():
     assert P.slot_of(0) == 1 and P.slot_of(9999) == 1 and P.slot_of(10000) == 2
+
+
+def test_levels():
+    assert P.levels_message() == b"\xf6"
+    assert P.levels_message(gain=40) == bytes([246, 255, 40])
+    assert P.levels_message(dbm=10) == bytes([246, 10, 0])
+    assert P.levels_reply(10, 0, 40, 1) == bytes([0, 10, 0, 40, 1])
