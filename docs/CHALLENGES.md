@@ -386,7 +386,13 @@ Nothing does that for a board on a charger or a power bank. If it happens there,
 
 The old search only covered 3.4 kHz either side, so it would have missed this TX ([17](#17-the-scan-for-a-peer-was-far-too-narrow)).
 
-**Not shown yet.** That the TX has heard the RX, a ping with an answer, how strong the signal was, or how far apart the boards were. The RX was restarted for an update before any of that was read.
+**The owner also reports** that the app's link test showed a lock and had started its 20 pings, then stopped and lost it. The app only starts the pings when the board says it's locked both ways. The report from that test hasn't been read yet, so this isn't confirmed.
+
+**Losing the lock.** A restart drops it, as the session is only kept while the board has power. So does one message that gets no answer in five tries: the board then starts a new session, and in slow mode that can take minutes. Which one it was isn't known.
+
+**In the app.** The link test used to stop when its page was left. It now carries on, and its report includes the earlier tests with their raw logs ([`37ca530`](https://github.com/ngentil/LoRat/commit/37ca530)). It compiles, but hasn't been tried on a phone.
+
+**Not shown yet.** A ping with an answer, how strong the signal was, or how far apart the boards were. The RX was restarted for an update before any of that was read.
 
 ### 12. App and build faults
 
