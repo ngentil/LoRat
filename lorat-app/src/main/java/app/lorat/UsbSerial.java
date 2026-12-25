@@ -99,13 +99,17 @@ abstract class UsbSerial implements Link {
     void setRts(boolean v) throws IOException { rts = v; applyLines(); }
     void setLines(boolean d, boolean r) throws IOException { dtr = d; rts = r; applyLines(); }
 
+    /** How long the chip may take to accept a piece, in ms. Unplugged fails at once, whatever this is. */
+    static final int WRITE_MS = 2000;
+    volatile int writeMs = WRITE_MS;
+
     public void write(byte[] b, int len) throws IOException {
         int off = 0;
         while (off < len) {
             int n = Math.min(len - off, 16384);
             byte[] chunk = b;
             if (off != 0) { chunk = new byte[n]; System.arraycopy(b, off, chunk, 0, n); }
-            int w = conn.bulkTransfer(out, chunk, n, 2000);
+            int w = conn.bulkTransfer(out, chunk, n, writeMs);
             if (w < 0) throw new IOException("USB write failed (unplugged?)");
             off += w;
         }

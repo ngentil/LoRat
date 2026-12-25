@@ -355,6 +355,8 @@ int air_poll(air_t *a, uint64_t now_raw, int budget) {
     air_rekey(a, (a->listen + 1) % p->npeer);
     a->dwell = 0;
   }
+  if (a->settle_until) { if ((int32_t)(now - a->settle_until) < 0) return 0; a->settle_until = 0; }
+  if (a->line_until) { if ((int32_t)(now - a->line_until) < 0) return 0; a->line_until = 0; }
   proto_poll(p, now, &a->out);
   if (!a->out.send) return 0;
   if (a->pilot_end && !a->out.slot) {       // a "lost": the tone goes in front, on the channel's own spot

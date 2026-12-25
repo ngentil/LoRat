@@ -3,10 +3,11 @@
 #include <stdio.h>
 #include <string.h>
 #include "lorat_board.h"
+#include "hw.h"
 
 extern uint32_t fake_ms; extern int fake_restarts; extern char fake_out[]; extern int fake_out_n;
 extern int fake_pin_mode[], fake_pin_level[], fake_pin_in[];
-extern char fake_settings[]; extern int fake_settings_n;
+extern int fake_radio; extern char fake_settings[]; extern int fake_settings_n;
 static uint32_t json_work[LORAT_WORK / 4];
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n   last answer: %s\n", __LINE__, #c, fake_out); fails++; } } while (0)
@@ -18,6 +19,49 @@ static const char *cmd(const char *s) {
   return fake_out;
 }
 static int has(const char *s) { return strstr(fake_out, s) != 0; }
+
+// Saving a setup with a peer in it: the board must not start sending while the app still has things to ask, or be held up for ever.
+static uint8_t t_tab[SLOTS][PIPS * FIRST], t_next[PIPS * NEXT], t_lost[PIPS * LOSTN], t_tone[0x1000];
+static uint16_t t_sum[FIRST], t_looks[LOOKSIZE];
+static int sends_within(uint32_t ms) {          // ms until it wants to send, or -1
+  air_t *a = lorat_air();
+  for (uint32_t t = 0; t < ms; t += 10) { fake_ms += 10; if (air_poll(a, hw_raw(), 0)) return (int)t + 10; }
+  return -1;
+}
+static void settle_test(void) {
+  rx_mem_t m = {{0}, 0, 0, 0, 0, 0};
+  for (int t = 0; t < SLOTS; t++) m.tab[t] = t_tab[t];
+  m.next = t_next; m.lost = t_lost; m.sum = t_sum; m.looks = t_looks; m.tone = t_tone;
+  fake_radio = 1;
+  lorat_init(&m, json_work);
+  const char *rx = "{\"cmd\":\"config\",\"config\":{\"name\":\"rx\",\"role\":\"RX\",\"group\":\"0a0b0c0d\","
+    "\"key\":\"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\",\"lorat\":{\"peers\":[\"11111111\"],\"slow\":true}}}";
+  cmd(rx);
+  CHECK(has("\"ok\":true") && lorat_air());
+  if (!lorat_air()) return;
+  // the app's next line, in pieces, then two more questions: quiet all the way through
+  const char *k = "{\"cmd\":\"keys\"}\n";
+  CHECK(sends_within(70) < 0);
+  for (const char *p = k; *p; p++) { lorat_serial_byte(*p); CHECK(sends_within(10) < 0); }
+  CHECK(has("\"separate\":true"));
+  CHECK(sends_within(1500) < 0);
+  cmd("{\"cmd\":\"selftest\"}");
+  CHECK(sends_within(1500) < 0);
+  cmd("{\"cmd\":\"info\"}");
+  int at = sends_within(20000);
+  CHECK(at > 1900 && at < 17000);               // then it goes looking for its peer, after up to 14 s of its own (it has a clock, and it's in slow mode)
+  // an app that never stops asking can't keep it quiet for ever
+  cmd(rx);
+  int sent = -1;
+  for (int i = 0; i < 40 && sent < 0; i++) { cmd("{\"cmd\":\"info\"}"); sent = sends_within(1000); if (sent > 0) sent += i * 1000; }
+  CHECK(sent > 14000 && sent < 32000);
+  // nor can half a line
+  cmd(rx);
+  fake_ms += 1; lorat_serial_byte('{');
+  CHECK(sends_within(20000) > 0);
+  lorat_serial_byte('\n');
+  fake_radio = 0;
+}
 
 int main(void) {
   lorat_init(0, json_work);
@@ -182,6 +226,7 @@ int main(void) {
   CHECK(has("\"ok\":true"));
   fake_ms += 4000; lorat_loop();
   CHECK(fake_pin_mode[7] == 2);
+  settle_test();
   if (!fails) printf("console tests passed\n");
   return fails != 0;
 }

@@ -3,6 +3,11 @@
 # The firmware has been run on a real board, but two boards haven't heard each other yet. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
+Fixed: saving an RX in slow mode stopped with "USB write failed (unplugged?)". The board had started looking for its TX, and can't read the cable while it sends. The app now waits for it, and the new firmware lets the app finish first
+Fixed: the board's page asked for a firmware update for the pairing lock and Ghost Switch. LoRat has neither, so there was nothing to update to
+Fixed: the board's page said this board has no light of its own. It has
+
+None of this block has been tried on a board yet
 Fixed: a board's setup could never be saved. The app compared LoRat's version number with one of Ratcomms' and said the firmware was too old. No board needs updating for this
 Fixed: Activate input and Press anything on the setup pages said "unknown command". The firmware now has the live input test. This one needs the new firmware
 Saving an RX no longer waits 12 seconds for a TX that can't have been told about it yet

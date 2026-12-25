@@ -88,6 +88,9 @@ typedef struct {
   uint32_t hints;                       // tones followed, for the stats
   int hint_db10; uint32_t hint_ms;      // the last one: how far above the noise, and when
   uint32_t pilots_sent, pilot_ms;       // our own: how many, and when the last one ended
+  // The app is talking: nothing new goes out until then, in ms (0 = go ahead). Sending keeps core 0 busy, so a line from the app would wait
+  uint32_t settle_until;                // it has just changed the settings, and has more to ask
+  uint32_t line_until;                  // it's part way through a line
   // the loudness test
   uint32_t meter_end;                   // when it stops listening for a tone (0 = it isn't)
   tone_t tone;                          // the clearest tone since it was last asked

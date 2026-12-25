@@ -6,7 +6,7 @@ One step at a time. Each has a pass mark. If a step fails, stop and rethink befo
 
 ## Next up
 
-As of 24 December 2026. These come out of [the challenges thus far](CHALLENGES.md), and fit around the steps below.
+As of 25 December 2026. These come out of [the challenges thus far](CHALLENGES.md), and fit around the steps below.
 
 Each two-board test is done with the app's **Link test**: one tap, then it asks for the other board. Its report has the settings, both ways of locking, the pings and the raw log, and compares with the last 10.
 

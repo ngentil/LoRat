@@ -429,6 +429,14 @@ static void applyConfig() {
   missingWatch.configure((cfg.missingMin < 0 ? 15 : cfg.missingMin) * 60000u, nodes, cfg.missingMin == 0 ? 0 : cfg.nPeers, hw_ms());
 }
 
+// New settings from the app start the search for the peer, and that sends at once: five symbols, 2.8 s in slow mode, with core 0 busy all
+// the while. The app has more to ask first (keys, self test, info), so the radio only listens until the app has been quiet for a moment.
+#define SETTLE_MS 2000u
+#define SETTLE_MOST_MS 15000u           // but never longer than this
+#define LINE_MS 250u                    // a line that stops half way holds nothing up for longer than this
+static uint32_t settleFrom;
+static void settle() { settleFrom = hw_ms(); A.settle_until = (settleFrom + SETTLE_MS) | 1; }
+
 // ---- what comes in over the air ------------------------------------------------------------------------------------
 static int peerOfNode(uint32_t id) { for (int i = 0; i < P.npeer; i++) if (idOf(P.peer[i].name) == id) return i; return -1; }
 
@@ -810,7 +818,7 @@ static void handleLine(const char *line, int n) {
     if (err) { loadSaved(); return replyError(err); }
     if (memcmp(oldGroup, cfg.group, 4) || hadGroup != cfg.hasGroup) cfg.sw = false;   // a new group starts not switching
     if (!saveConfig()) return replyError("couldn't save the settings");
-    applyConfig();
+    applyConfig(); settle();
     startOk(&w); jw_str(&w, "node", me); jw_end_obj(&w); return send(&w);
   }
   if (!strcmp(cmd, "rules")) {
@@ -820,7 +828,7 @@ static void handleLine(const char *line, int n) {
     const char *err = configFrom(&d, o, cfg, false);
     if (err) { loadSaved(); return replyError(err); }
     if (!saveConfig()) return replyError("couldn't save the settings");
-    applyConfig();
+    applyConfig(); settle();
     startOk(&w); jw_int(&w, "rules", cfg.nMap); jw_end_obj(&w); return send(&w);
   }
   if (!strcmp(cmd, "set")) {
@@ -839,7 +847,7 @@ static void handleLine(const char *line, int n) {
     if (err) { loadSaved(); return replyError(err); }
     bool channel = oldKhz != cfg.khz || oldSlow != cfg.slow;
     if (!saveConfig()) return replyError("couldn't save the settings");
-    if (channel) applyConfig();
+    if (channel) { applyConfig(); settle(); }
     else if (oldGain != cfg.gain && radioUp) hw_set_gain(cfg.gain ? cfg.gain : 60);
     P.dummy_on = cfg.dummyS > 0; P.dummy_avg_ms = cfg.dummyS * 1000;
     if (!cfg.sw) allOutputsOff();
@@ -1070,11 +1078,14 @@ static void handleLine(const char *line, int n) {
 static char line[4096] __attribute__((section(".dram1_bss"))); static int lineN; static bool lineLong;
 void lorat_serial_byte(int c) {
   if (c == '\n' || c == '\r') {
+    A.line_until = 0;
+    if (A.settle_until && hw_ms() - settleFrom < SETTLE_MOST_MS) A.settle_until = (hw_ms() + SETTLE_MS) | 1;
     if (lineN && !lineLong) { line[lineN] = 0; handleLine(line, lineN); }
     else if (lineLong) replyError("line too long");
     lineN = 0; lineLong = false;
     return;
   }
+  A.line_until = (hw_ms() + LINE_MS) | 1;
   if (lineN < (int)sizeof line - 1) line[lineN++] = (char)c; else lineLong = true;
 }
 int lorat_line_waiting(void) { return lineN > 0; }

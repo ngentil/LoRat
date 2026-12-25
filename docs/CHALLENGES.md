@@ -2,7 +2,7 @@
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
 
-What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 24 December 2026, and each entry links to them.
+What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 25 December 2026, and each entry links to them.
 
 No two boards have been shown to hear each other yet. Each entry says how far its fix has been checked:
 
@@ -33,7 +33,8 @@ No two boards have been shown to hear each other yet. Each entry says how far it
 | 18 | [Signal acquisition is slow](#18-signal-acquisition-is-slow) | Simulated |
 | 19 | [The chip's fast memory ran out](#19-the-chips-fast-memory-ran-out) | Simulated |
 | 20 | [The TX was never told about its RX](#20-the-tx-was-never-told-about-its-rx) | Simulated |
-| 21 | [No board's setup could be saved](#21-no-boards-setup-could-be-saved) | Tested on a PC |
+| 21 | [No board's setup could be saved](#21-no-boards-setup-could-be-saved) | TX: board. RX: see 22 |
+| 22 | [Saving an RX in slow mode failed](#22-saving-an-rx-in-slow-mode-failed) | Tested on a PC |
 
 ## The radio
 
@@ -342,15 +343,33 @@ The same log showed 27 "unknown command" answers in 2.5 seconds. The setup page'
 
 **Still open.** Some other pages (rules, readings, outputs) still compare against Ratcomms' numbers, and ask for an update that doesn't exist. They don't stop a setup or the link test. The phone doesn't set a LoRat board's clock for the same reason.
 
-**Checked** with the app's tests on a PC and the console tests on a simulated board. Not tried on a real one.
+**Checked** with the app's tests on a PC and the console tests on a simulated board. On 25 December 2026 a real board's log, on firmware 0.1.34, shows a TX's setup and keys saved and its self test passed. The live input test answered about 200 times. No press shows in that log, so whether it sees one isn't known.
 
 Commit: [`718d1ad`](https://github.com/ngentil/LoRat/commit/718d1ad)
+
+### 22. Saving an RX in slow mode failed
+
+**Problem.** Found on a real board on 25 December 2026, on firmware 0.1.33. The RX took its settings, then the next line, its keys, failed after 2.4 seconds with "USB write failed (unplugged?)". It wasn't unplugged: it answered again 1.7 seconds later.
+
+The settings named a peer, so the board started looking for it within 2 seconds. That first message is five symbols, which is 2.8 seconds in slow mode. Core 0 times every tone itself, so it can't read the cable while it sends. The app gives up after 2 seconds. A TX is saved before it has a peer, and normal mode takes 0.7 seconds, so neither showed it. The log doesn't say when the board was sending: this comes from the code, and the times fit.
+
+**Fix.**
+
+- **Firmware:** after new settings, the radio only listens until the app has been quiet for 2 seconds, or for 15 seconds at most. It also won't start a message of its own while a line from the app is part way in. Answers to a peer still go out on time.
+- **App:** it gives a LoRat board 16 seconds to take a line and at least 4.5 to answer one. That covers boards on older firmware too.
+
+**Still open.** The board still can't read the cable while it sends. In slow mode its longest message is 14 seconds, so the app can seem to hang.
+
+The same log showed 31 tries at testing an output during setup, all refused. The firmware has no output test for setup yet, and no output may switch until "Let LoRat switch outputs" is on. The app still shows the button.
+
+**Checked** on a simulated board: with the hold taken out, the new test fails. Not tried on a real one.
 
 ### 12. App and build faults
 
 | Problem | Fix | Commit |
 |---|---|---|
 | Installing went from 94% straight to finished. The counter kept room for the restart, but a board on built-in USB drops off then, so the end never came. It also trailed behind the log | The install itself now fills the whole 100%, and only the newest reading waits to be shown | [`0f00630`](https://github.com/ngentil/LoRat/commit/0f00630) |
+| The board's page asked for an update for the pairing lock, which LoRat doesn't have, and said the board had no light. Both were left over from Ratcomms | Neither shows for a LoRat board | With 22 |
 | The app said a board wasn't answering when it was. It waited for an `@` that LoRat boards don't send | Bare JSON is accepted over USB, even with start-up text run into it | [`dea05d2`](https://github.com/ngentil/LoRat/commit/dea05d2) |
 | The app closed itself as an install began, if the log was empty | An empty log gives empty text | [`255075d`](https://github.com/ngentil/LoRat/commit/255075d) |
 | The replay test could pick a try that was never answered, so it wasn't always testing a replay | It checks the real message was acted on, then replays that one | [`a04d4e1`](https://github.com/ngentil/LoRat/commit/a04d4e1) |

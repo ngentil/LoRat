@@ -111,7 +111,7 @@ class BoardHome extends LivePage {
             a.text(c, "Connect the wire to the TX and test it, or accept running on radio only.", 14, false);
             a.mainButton(c, "Finish setup", v -> new Setup(a).finishWire());
         }
-        if (set && !info.has("pair_lock")) warn("Update this board's firmware for the pairing lock and " + ghost + ".");
+        if (!Product.LORAT && set && !info.has("pair_lock")) warn("Update this board's firmware for the pairing lock and " + ghost + ".");
         if (set && brakeWaiting(cfg, info)) warn("Save this board's setup again to switch on brake priority.");
         // A dead board being replaced: this board is one to visit, the new board, or the old one back.
         if (g != null && SwapPage.underWay(g) != null) {
@@ -344,6 +344,7 @@ class BoardHome extends LivePage {
 
     /** The board has no status light of its own (KinCony and others): set up with no light pin, or one marked none. */
     static boolean noLight(JSONObject cfg) {
+        if (Product.LORAT) return false;   // its one board, the N16R8, has a light on pin 48. The firmware doesn't say what type, so don't ask
         JSONObject led = cfg == null ? null : cfg.optJSONObject("led");
         return led == null || led.optInt("pin", -1) < 0 || "none".equals(led.optString("type", "none"));
     }
