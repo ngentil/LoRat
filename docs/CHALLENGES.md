@@ -494,6 +494,8 @@ After the first jump the RX still heard its TX asking for a new session, but it 
 
 **Still open.** Why the timer jumps. Nothing in the firmware sets it. Both jumps came while the app wasn't talking to the RX, so the phone's USB power or sleep may have something to do with it. That's a guess. It doesn't explain the ping that failed at 00:49 either, as the clock was right after that.
 
+Commit: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070)
+
 ### 28. A dropped lock took 14 minutes to come back
 
 **Problem.** On 26 December 2026, on firmware 0.1.38 in slow mode, the app's link test on the RX got 2 of 20 pings answered. The lock dropped at about 01:18 and came back at about 01:32. Nobody was told when it dropped, as a board only finds out when it next has something to send. The logs of both boards show:
@@ -530,12 +532,14 @@ The times count from when a board noticed, which took 9 to 38 seconds. The next 
 
 **Still open.** Whether drift is what drops the lock on real boards. A 1 kHz drift didn't drop it in the old code on simulated boards, so it takes a big one. A sudden 5 kHz jump is still slow to recover from. Not tried on a real board yet.
 
+Commit: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070)
+
 ### 12. App and build faults
 
 | Problem | Fix | Commit |
 |---|---|---|
-| Board stats said "No peers" on a locked board, and showed rows LoRat boards don't send | It reads LoRat's own numbers: peers, messages, radio and chip | This commit |
-| The board's page said "Locked, heard 7 min ago", which looked like a fault. Locked boards only send when there's something to say | It says "last message 7 min ago", with how long the lock took and the RSSI both ways | This commit |
+| Board stats said "No peers" on a locked board, and showed rows LoRat boards don't send | It reads LoRat's own numbers: peers, messages, radio and chip | [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070) |
+| The board's page said "Locked, heard 7 min ago", which looked like a fault. Locked boards only send when there's something to say | It says "last message 7 min ago", with how long the lock took and the RSSI both ways | [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070) |
 | Installing went from 94% straight to finished. The counter kept room for the restart, but a board on built-in USB drops off then, so the end never came. It also trailed behind the log | The install itself now fills the whole 100%, and only the newest reading waits to be shown | [`0f00630`](https://github.com/ngentil/LoRat/commit/0f00630) |
 | The board's page asked for an update for the pairing lock, which LoRat doesn't have, and said the board had no light. Both were left over from Ratcomms | Neither shows for a LoRat board | [`0c2e8e1`](https://github.com/ngentil/LoRat/commit/0c2e8e1) |
 | The board's page always said "Not heard yet" about its peer. It looked for the list where Ratcomms puts it, and LoRat boards put it somewhere else | It reads LoRat's list, and says locked, last heard or scanning | [`99b2a69`](https://github.com/ngentil/LoRat/commit/99b2a69) |
