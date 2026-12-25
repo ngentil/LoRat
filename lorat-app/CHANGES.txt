@@ -3,6 +3,9 @@
 # By its log, a real RX has read a message from its TX, but two boards haven't locked both ways yet. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
+Fixed: the board's page always said "Not heard yet" about the other board, even once it had been. It now says if it's locked, when it was last heard, and where the scan is up to
+
+None of this block has been tried on a board yet
 Fixed: saving an RX in slow mode stopped with "USB write failed (unplugged?)". The board had started looking for its TX, and can't read the cable while it sends. The app now waits for it, and the new firmware lets the app finish first
 Fixed: the board's page asked for a firmware update for the pairing lock and Ghost Switch. LoRat has neither, so there was nothing to update to
 Fixed: the board's page said this board has no light of its own. It has

@@ -109,6 +109,19 @@ final class LoRatText {
                 + ", " + (r.optBoolean("output_on") ? "an output is on" : "outputs off") + (r.optBoolean("restarted") ? ", restarted lately" : "");
     }
 
+    /** Locked both ways: there's a session, and it has shown that it can hear this board. */
+    static boolean locked(JSONObject p) { return p.optBoolean("session") && p.optBoolean("reached"); }
+
+    /** One partner in a few words, for the board's own page. A locked pair can be quiet for hours, so that isn't called lost. */
+    static String brief(JSONObject p) {
+        int ago = p.optInt("heard_s_ago", -1);
+        String t = ago < 60 ? ago + " s ago" : ago < 3600 ? ago / 60 + " min ago" : ago / 3600 + " h ago";
+        if (locked(p)) return "Locked" + (ago < 0 ? "" : ", heard " + t);
+        String scan = p.optInt("search_of") > 0 ? ". Scanning, " + p.optInt("search_at") + " of " + p.optInt("search_of") : "";
+        if (ago >= 0) return "Heard " + t + ", not locked yet" + scan;
+        return "Not heard since power-up" + (p.has("xtal_hz") ? ". It has been before" : "") + scan;
+    }
+
     /** One partner, from the board's "partners" list. */
     static String partner(JSONObject p) {
         int ago = p.optInt("heard_s_ago", -1);

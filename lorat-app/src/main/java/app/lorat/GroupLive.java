@@ -34,6 +34,7 @@ final class GroupLive {
         int ble = -1;                              // -1 = its firmware doesn't say
         int rssi;
         String drop = "";                          // "Back after 18.2 s · ..." for a while after a dropout
+        String lorat = "";                         // a LoRat board's own words about this peer, or ""
         boolean lr;                                // it sends in ESP-NOW long range mode (firmware 0.31.0)
         long dropAt;
         long offAt;                                // asked to turn its Bluetooth off then (0 = not)
@@ -113,6 +114,14 @@ final class GroupLive {
             b.btlink = bt != null && bt.optBoolean("can");
             b.onBtlink = bt != null && bt.optBoolean("on");
             meNow = m;
+        }
+        JSONObject lo = Product.LORAT ? r.optJSONObject("lorat") : null;   // a LoRat board says it in its own way, inside "lorat"
+        JSONArray lp = lo == null ? null : lo.optJSONArray("partners");
+        for (int i = 0; lp != null && i < lp.length(); i++) {
+            JSONObject x = lp.optJSONObject(i);
+            Board b = board(x.optString("node"));
+            b.heard = LoRatText.locked(x);
+            b.lorat = LoRatText.brief(x);
         }
         JSONArray ps = r.optJSONArray("partners");
         for (int i = 0; ps != null && i < ps.length(); i++) {
@@ -205,6 +214,7 @@ final class GroupLive {
             return recent ? b.drop : b.role + (group == null ? "" : " in " + group.optString("name"));
         }
         if (!asked) return "Looking…";
+        if (!b.lorat.isEmpty()) return b.lorat;
         if (!b.heard) return "Not heard yet";
         if (b.gone) return "Offline for " + clock(now - b.lastAt);
         if (recent) return b.drop;
