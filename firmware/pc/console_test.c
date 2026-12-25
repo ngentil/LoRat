@@ -193,6 +193,10 @@ int main(void) {
   CHECK(has("\"ok\":false"));
   cmd("{\"cmd\":\"info\"}");
   CHECK(has("\"peers\":[\"11111111\",\"22222222\"]"));
+  // saving the setup again keeps what's known about a peer's crystal; a new peer has none
+  cmd("{\"cmd\":\"rules\",\"lorat\":{\"peers\":[\"11111111\",\"22222222\"],\"xtal\":[null,-16479]}}");
+  cmd("{\"cmd\":\"config\",\"config\":{\"name\":\"Pump TX\",\"role\":\"TX\",\"lorat\":{\"peers\":[\"22222222\",\"33333333\"]}}}");
+  CHECK(has("\"ok\":true") && strstr(fake_settings, "\"xtal\":[-16479,null]"));
   // the live input test: a pin that isn't set up yet
   #define PEEK4 "{\"cmd\":\"peek\",\"pin\":7,\"pull\":\"up\",\"deb\":30,\"nc\":false,\"show\":{\"type\":\"pul\",\"ms\":1000,\"rate\":0,\"col\":0}}"
   fake_pin_in[7] = 1; fake_ms += 1000;

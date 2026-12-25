@@ -12,7 +12,7 @@ Each two-board test is done with the app's **Link test**: one tap, then it asks 
 
 - [ ] **Slow mode keeps up on a board.** Pass: `stats` shows core 0 under 100% and no samples lost over 10 minutes of listening. So far: 6 minutes at 92%, with 0.01% lost, on firmware 0.1.25. Lighter firmware since then: expect about 48%.
 - [ ] **Find the strongest tone setting,** then run step 2a with it as well as the maker's own setting.
-- [ ] **Two boards lock on to each other.** The receiver now searches the whole 48 kHz the crystals can be out by. On simulated boards it usually takes a minute or two, or about 4 minutes in slow mode. Pass: both boards show the other's CFO, and a ping gets an answer. So far: the RX has the TX's, -16.5 kHz, in slow mode.
+- [ ] **Two boards lock on to each other.** The receiver now searches the whole 48 kHz the crystals can be out by. On simulated boards it usually takes a minute or two, or about 4 minutes in slow mode. Pass: both boards show the other's CFO, and a ping gets an answer. So far: both have the other's, about 16 kHz, in slow mode. No ping in a log yet.
 - [ ] **The pilot carrier.** The same, but with a plain tone sent first, started from the app on both boards. On simulated boards it usually takes about 13 seconds, or 36 in slow mode. Pass: it locks faster than the scan did, and a ping gets an answer.
 - [ ] **Steps 3 and 4 in slow mode.** Pass: as written below.
 - [ ] **Normal mode keeps up.** The timing model in `firmware/pc/test_feed.c` now loses nothing. Pass: a board loses nothing either, over 10 minutes, and reads messages in normal mode. So far: nothing lost in 4 minutes on firmware 0.1.34, core 0 at 51%, with no messages to read.

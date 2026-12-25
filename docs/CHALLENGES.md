@@ -4,7 +4,7 @@
 
 What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 25 December 2026, and each entry links to them.
 
-By its log, a real RX has read a message from its TX, but two boards haven't locked both ways yet ([24](#24-the-first-message-between-two-real-boards)). Each entry says how far its fix has been checked:
+By their logs, two real boards have each read a message from the other, but no ping has been seen in a log yet ([24](#24-the-first-message-between-two-real-boards)). Each entry says how far its fix has been checked:
 
 - **Simulated:** tests on a computer, simulated boards or an emulator only.
 - **Board:** a real board's log shows it working.
@@ -36,7 +36,7 @@ By its log, a real RX has read a message from its TX, but two boards haven't loc
 | 21 | [No board's setup could be saved](#21-no-boards-setup-could-be-saved) | TX: board. RX: see 22 |
 | 22 | [Saving an RX in slow mode failed](#22-saving-an-rx-in-slow-mode-failed) | Tested on a PC |
 | 23 | [Boards wait in the chip's installer at power-up](#23-boards-wait-in-the-chips-installer-at-power-up) | Open |
-| 24 | [The first message between two real boards](#24-the-first-message-between-two-real-boards) | One way, board |
+| 24 | [The first message between two real boards](#24-the-first-message-between-two-real-boards) | Both ways, board |
 
 ## The radio
 
@@ -386,9 +386,15 @@ Nothing does that for a board on a charger or a power bank. If it happens there,
 
 The old search only covered 3.4 kHz either side, so it would have missed this TX ([17](#17-the-scan-for-a-peer-was-far-too-narrow)).
 
-**Heard again, live.** At 21:36 the app showed the RX had heard the TX a minute before, on firmware 0.1.35 and after the RX's restart. It wasn't locked. The RX had no session, so what it heard was the TX asking for a new one ("lost"). That means the TX had no session either. To lock, the TX has to hear the RX, and that's the way round not yet seen.
+**Heard again, live.** At 21:36 the app showed the RX had heard the TX a minute before, on firmware 0.1.35 and after the RX's restart. It wasn't locked. The RX had no session, so what it heard was the TX asking for a new one ("lost"). That means the TX had no session either.
 
 By 21:40 the RX had saved a new offset for the TX, -16.9 kHz against -16.5 kHz before. That's 0.2 parts per million apart, so the two readings agree. The RX was then restarted twice, once by being plugged in again and once by an update to the firmware it already had, so that search never got to finish.
+
+**Both ways.** At 21:55 the TX's own log had an offset for the RX: +15.8 kHz. So the TX has read a message from the RX too. The two should be equal and opposite, and they nearly are: the RX's figure for the TX was between -16.5 and -17.6 kHz that evening. Both boards were in slow mode at 20 dBm and gain 76.
+
+**Saving a setup threw the offset away.** About 20 seconds later, the TX's setup was saved again with the same RX in it. The offset was gone, so it had to scan all 17 places from the start. A peer that was already there now keeps its offset. Tested on a simulated board, not on a real one.
+
+**Connecting could fail too.** Twice at 21:54 the app said "USB write failed" when a board was plugged in. It's most likely the same cause as [22](#22-saving-an-rx-in-slow-mode-failed): the board was sending and couldn't read the cable. The app now waits 6 seconds for a board it doesn't know yet. Not tried on a phone.
 
 **The owner also reports** that the app's link test showed a lock and had started its 20 pings, then stopped and lost it. The app only starts the pings when the board says it's locked both ways. The report from that test hasn't been read yet, so this isn't confirmed.
 

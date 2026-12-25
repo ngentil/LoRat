@@ -241,6 +241,9 @@ static const char *configFrom(const jdoc_t *d, int o, Cfg &c, bool wipeLists) {
   int lo = json_get(d, o, "lorat");
   if (lo >= 0) {
     if ((t = json_get(d, lo, "peers")) >= 0) {
+      // A peer that was there before keeps its crystal: it's the same board, so there's no need to scan for it all over again
+      char was[PROTO_PEERS][9]; int32_t wasX[PROTO_PEERS]; int nWas = 0;
+      for (int i = 0; i < c.nPeers; i++) if (c.hasXtal[i]) { memcpy(was[nWas], c.peers[i], 9); wasX[nWas++] = c.xtal[i]; }
       c.nPeers = 0;
       for (int i = 0; i < d->t[t].size; i++) {
         if (c.nPeers >= PROTO_PEERS) return "a TX can have up to 4 RXs, and an RX listens to one TX";
@@ -248,7 +251,8 @@ static const char *configFrom(const jdoc_t *d, int o, Cfg &c, bool wipeLists) {
         json_str(d, json_at(d, t, i), s, sizeof s);
         if (!idOf(s)) return "peers must be 8 hex characters";
         memcpy(c.peers[c.nPeers], s, 9);
-        c.hasXtal[c.nPeers] = false;
+        c.hasXtal[c.nPeers] = false; c.xtal[c.nPeers] = 0;
+        for (int k = 0; k < nWas; k++) if (!memcmp(was[k], s, 8)) { c.xtal[c.nPeers] = wasX[k]; c.hasXtal[c.nPeers] = true; }
         c.nPeers++;
       }
     }

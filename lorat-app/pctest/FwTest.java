@@ -20,7 +20,8 @@ public class FwTest {
         // a LoRat board can't read the cable while it sends: 2.8 s looking for its peer in slow mode, 14 s for its longest message
         assert Fw.writeMs("lorat 0.1.33", 2000) > 14000 && Fw.answerMs("lorat 0.1.33", 700) > 2800;
         assert Fw.answerMs("lorat 0.1.33", 8000) == 8000 : "never shorter than asked";
-        assert Fw.writeMs("ratcomms 0.38.0", 2000) == 2000 && Fw.answerMs("", 700) == 700 : "others, and boards not known yet, as before";
+        assert Fw.writeMs("ratcomms 0.38.0", 2000) == 2000 && Fw.answerMs("", 700) == 700 : "others as before";
+        assert Fw.writeMs("", 2000) > 2800 : "the first question can land while it's looking for its peer";
         System.out.println("FwTest ok");
     }
 }

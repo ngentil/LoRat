@@ -1,6 +1,10 @@
 # What changed in the LoRat app, in plain English, newest first.
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
-# By its log, a real RX has read a message from its TX, but two boards haven't locked both ways yet. Only the owner marks something as tested.
+# By their logs, two real boards have each read a message from the other, but no ping has been seen in a log yet. Only the owner marks something as tested.
+
+None of this block has been tried on a board yet
+Fixed: plugging in a board that was looking for its peer could say "USB write failed". The app now waits for it
+Fixed: saving a setup again made the board forget where its peer was, so it had to scan from the start. It now remembers. This one needs the new firmware
 
 None of this block has been tried on a board yet
 New: the link test carries on while you use other menus. Every page has a line saying how it's going: tap it to go back. There's a Stop button on the test's page. Updating, saving a setup or changing the radio's settings has to wait until it's finished or stopped

@@ -66,7 +66,7 @@ final class Fw {
      * A LoRat board can't read the cable while it's sending. Looking for its peer takes 2.8 s a time in slow mode, and its longest
      * message 14 s. So it gets longer to take a line, and longer to answer one, than other boards.
      */
-    static int writeMs(String fw, int usual) { return lorat(fw) ? Math.max(usual, 16000) : usual; }
+    static int writeMs(String fw, int usual) { return lorat(fw) ? Math.max(usual, 16000) : fw == null || fw.isEmpty() ? Math.max(usual, 6000) : usual; }   // not known yet: it may be one that's looking for its peer
     static int answerMs(String fw, int usual) { return lorat(fw) ? Math.max(usual, 4500) : usual; }
     private static boolean lorat(String fw) { return fw != null && fw.startsWith("lorat "); }
 

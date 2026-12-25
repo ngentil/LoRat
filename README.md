@@ -8,7 +8,7 @@ There's no packet. The command, a shared key and the time go through HMAC-SHA256
 
 It trades speed for range and security, at about 7 bytes a second. The target is two to three times the range of ESP-NOW.
 
-> **Status: early board testing.** By its log, a real RX has read a message from its TX, but two boards haven't locked both ways yet. The results below are from simulation unless they say otherwise. Don't use it to control anything real.
+> **Status: early board testing.** By their logs, two real boards have each read a message from the other, but no ping has been seen in a log yet. The results below are from simulation unless they say otherwise. Don't use it to control anything real.
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. **LoRat isn't LoRa.** It isn't made, approved or supported by Semtech or the LoRa Alliance, and it has no connection with either. It doesn't use LoRa's modulation or chips, and it can't talk to LoRa devices.
 >
@@ -72,7 +72,7 @@ LoRat is still being worked out. These are the main things that have gone wrong 
 - **Reading a message.** The sums took longer than the radio could wait, so it would have stopped part way. Fixed on simulated boards.
 - **Agreeing on the time.** In slow mode, most pairs started with their clocks seconds apart. Fixed on simulated boards.
 
-The words used here are in the [glossary](docs/GLOSSARY.md). By its log, a real RX has read a message from its TX, but two boards haven't locked both ways yet. **[Read the full log](docs/CHALLENGES.md)** for the causes, the fixes and the commits.
+The words used here are in the [glossary](docs/GLOSSARY.md). By their logs, two real boards have each read a message from the other, but no ping has been seen in a log yet. **[Read the full log](docs/CHALLENGES.md)** for the causes, the fixes and the commits.
 
 ## Roadmap
 
@@ -92,7 +92,7 @@ The pass marks are in [the plan](docs/PLAN.md). Results will go up [here](docs/e
 1. **A plain ESP32-S3** at each end, 2.4 GHz, no extra radio chip.
 2. **The Semtech LR2021** at 915 MHz, being looked into alongside it.
 
-There's now firmware for the **ESP32-S3 N16R8** and an Android app, **LoRat**: a copy of Ratcomms that uses LoRat as its only link. **By its log, a real RX has read a message from its TX, but two boards haven't locked both ways yet.** Most checks so far are on a PC, on simulated boards and in an emulator. See [firmware/README.md](firmware/README.md) for what's in it, what isn't, and what can only be checked on a board.
+There's now firmware for the **ESP32-S3 N16R8** and an Android app, **LoRat**: a copy of Ratcomms that uses LoRat as its only link. **By their logs, two real boards have each read a message from the other, but no ping has been seen in a log yet.** Most checks so far are on a PC, on simulated boards and in an emulator. See [firmware/README.md](firmware/README.md) for what's in it, what isn't, and what can only be checked on a board.
 
 - Installing LoRat wipes the board. Going back is done with the Ratcomms app.
 - Transmitting is off at power-up, starts at low power, and stays between 2402 and 2449 MHz.
