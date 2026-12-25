@@ -22,7 +22,7 @@ public class LinkReportTest {
     }
     static JSONObject stats(long lost) throws Exception {
         return new JSONObject().put("chip", new JSONObject().put("core0_busy_pct", 55).put("core1_busy_pct", 30).put("rx_duty_pct", 91).put("lost_samples", lost).put("runs", 900).put("run_fails", 1)
-                .put("stack0_left", 3000).put("stack1_left", 900)).put("air", new JSONObject().put("too_weak", 2));
+                .put("stack0_left", 3000).put("stack1_left", 900)).put("air", new JSONObject().put("too_weak", 43).put("answers_missed", 40));
     }
     static JSONObject run(boolean second, int lockMs, int snr2, int... tries) throws Exception {
         String to = second ? TX : RX;
@@ -66,6 +66,18 @@ public class LinkReportTest {
         assert LinkReport.cant(null).startsWith("the board didn't") && LinkReport.cant(link(RX, true, 0, 0)).isEmpty() && LinkReport.cant(link(RX, true, 0, 0).put("set_up", false)).contains("peer");
         assert !LinkReport.locked(LinkReport.peer(link(RX, false, 0, 0), RX)) && LinkReport.locked(LinkReport.peer(link(RX, true, 1, 0), RX)) && LinkReport.peer(link(RX, true, 1, 0), "x") == null;
 
+        // the board's own messages come first: that's a wait, not a fault
+        assert LinkReport.busy("A message is still going out. Try again in a moment") && !LinkReport.busy("The chip is too hot to send. Let it cool down") && !LinkReport.busy("");
+        assert LinkReport.busyS(true) > LinkReport.busyS(false) && LinkReport.relockS(true) > LinkReport.relockS(false);
+        // half a lock: it has heard its peer, and that's all
+        JSONObject half = link(RX, false, 0, 0);
+        half.getJSONArray("partners").getJSONObject(0).put("session", true).put("heard_s_ago", 264);
+        JSONObject hp = LinkReport.peer(half, RX), none = LinkReport.peer(link(RX, false, 0, 0), RX);
+        assert LinkReport.oneWay(hp) && !LinkReport.oneWay(none) && !LinkReport.oneWay(null) && !LinkReport.oneWay(LinkReport.peer(link(RX, true, 1, 0), RX));
+        assert LinkReport.noLock(hp, 15).startsWith("one way only in 15 minutes") && LinkReport.noLock(none, 15).equals("no lock in 15 minutes") && LinkReport.noLock(null, 15).equals("no lock in 15 minutes");
+        assert LinkReport.lockWords(new JSONObject().put("peer", RX).put("link0", link(RX, false, 0, 0)).put("link1", half)).startsWith("one way only");
+        assert LinkReport.lockWords(new JSONObject().put("peer", RX)).equals("no");
+
         // the numbers, from both boards
         double[] v = LinkReport.values(r);
         assert v[0] == 76 && Math.abs(v[1] - 13.2) < .01 && v[2] == 87.5 && v[3] == 75 && v[5] == 9.5 && v[6] == -63 && v[7] == -21.3 && v[8] == 60 && v[9] == 91 && v[10] == 48.2 : Arrays.toString(v);
@@ -83,7 +95,7 @@ public class LinkReportTest {
         String t = LinkReport.text(r, Collections.singletonList(old), "18:00  > {}\n", "0.53");
         if (args.length > 0) System.out.println(t);
         for (String want : new String[]{"Where: same room", "All 7 steps passed. Pings: 3 of 4 answered, 2 first try", "✓ Lock by scan", "by scan, 76 s into the test", "by pilot carrier in 13 s", "CFO               -21.3 kHz", "1 2 - 1",
-                "RSSI -61 dBm, SNR 11.5 dB", "RSSI -63 dBm, SNR 10.5 dB", "130, 30 of them in this test", "AGAINST THE ONE BEFORE", "THE LAST 2", "18:00  > {}"}) assert t.contains(want) : want + "\n" + t;
+                "RSSI -61 dBm, SNR 11.5 dB", "RSSI -63 dBm, SNR 10.5 dB", "130, 30 of them in this test", "Answers not read  40 ", "Others too weak   3\n", "AGAINST THE ONE BEFORE", "THE LAST 2", "18:00  > {}"}) assert t.contains(want) : want + "\n" + t;
         assert t.indexOf("IN SHORT") < t.indexOf("BOARD 1") && t.indexOf("BOARD 2") < t.indexOf("AGAINST") && t.indexOf("THE LAST") < t.indexOf("RAW LOG");
         for (String l : LinkReport.table(new ArrayList<>(Arrays.asList(r, old))).split("\n")) assert l.length() == 17 + 28 : l;
         // a run that was cut off still makes a report

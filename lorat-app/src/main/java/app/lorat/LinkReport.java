@@ -24,6 +24,12 @@ final class LinkReport {
     /** How long to wait for a lock. The longest seen on simulated boards: a scan 4 minutes, 11 in slow mode. A pilot carrier 86 s, 138 in slow mode. */
     static int scanS(boolean slow) { return slow ? 900 : 600; }
     static int pilotS(boolean slow) { return slow ? 300 : 180; }
+    /** How long the board may be busy with messages of its own before a test gives up: its time check, or five tries at finding its peer again. */
+    static int busyS(boolean slow) { return slow ? 180 : 60; }
+    /** How long to wait for a lock that was lost. Both boards know where the other is by then, so it's quicker than the first time. */
+    static int relockS(boolean slow) { return slow ? 600 : 180; }
+    /** The board is sending something else, so it turned this down (startTool in lorat.cpp). */
+    static boolean busy(String err) { return err.startsWith("A message is still going out"); }
     /** A pilot carrier runs for 10 minutes. After this long there isn't enough of the first board's left to try it. */
     static final long ARMED_MS = 8 * 60000L;
 
@@ -94,6 +100,13 @@ final class LinkReport {
 
     static boolean locked(JSONObject peer) { return peer != null && peer.optBoolean("session") && peer.optBoolean("reached"); }
 
+    /** It has read a message from the peer, but nothing has shown that the peer can read this board's. Half a lock. */
+    static boolean oneWay(JSONObject peer) { return peer != null && !locked(peer) && peer.optInt("heard_s_ago", -1) >= 0; }
+
+    static String noLock(JSONObject peer, int minutes) {
+        return oneWay(peer) ? "one way only in " + minutes + " minutes. This board has heard its peer, but nothing shows that the peer hears it" : "no lock in " + minutes + " minutes";
+    }
+
     /** Why a run can't start, or "" if it can. */
     static String cant(JSONObject link) {
         if (link == null) return "the board didn't answer";
@@ -125,7 +138,7 @@ final class LinkReport {
 
     static String lockWords(JSONObject run) {
         if (run.optInt("pilot_ms") > 0) return "by pilot carrier in " + secs(run.optInt("pilot_ms"));
-        if (!run.optBoolean("locked")) return "no";
+        if (!run.optBoolean("locked")) return oneWay(peer(run.optJSONObject(run.has("link1") ? "link1" : "link0"), run.optString("peer"))) ? "one way only: it has heard its peer, with no proof that the peer hears it" : "no";
         return run.optBoolean("already") ? "already locked at the start" : "by scan, " + secs(run.optInt("locked_ms")) + " into the test";
     }
 
@@ -193,6 +206,7 @@ final class LinkReport {
             for (int i = 0; i < g.length(); i++) each.append(i == 0 ? "" : " ").append(g.optJSONObject(i).optBoolean("answered") ? String.valueOf(g.optJSONObject(i).optInt("tries", 1)) : "-");
             line(b, "Pings", pingWords(run));
             line(b, "Tries for each", each + "   (- is no answer)");
+            if (run.optInt("lock_drops") > 0) line(b, "Lock lost", run.optInt("lock_drops") + (run.optInt("lock_drops") == 1 ? " time" : " times"));
             if (n[0] > 0) line(b, "Round trip", n[3] / n[0] + " ms on average");
         } else line(b, "Pings", "none sent");
         if (p != null && p.optInt("heard_s_ago", -1) >= 0) line(b, "Heard here", "RSSI " + p.optInt("dbm") + " dBm, SNR " + LoRatText.snr(p.optInt("snr_x2")));
@@ -208,7 +222,10 @@ final class LinkReport {
             line(b, "Samples lost", c.optLong("lost_samples") + (lost(run) >= 0 ? ", " + lost(run) + " of them in this test" : ""));
             line(b, "Runs that failed", c.optLong("run_fails") + " of " + c.optLong("runs"));
             if (c.has("stack0_left")) line(b, "Stack never used", c.optInt("stack0_left") + " and " + c.optInt("stack1_left") + " bytes");
-            line(b, "Too weak to read", String.valueOf(air.optInt("too_weak")));
+            // The board counts an answer it didn't read as too weak as well, even if none was sent. So those are taken off
+            int missed = air.optInt("answers_missed");
+            line(b, "Answers not read", missed + "   (none came, or it was too weak)");
+            line(b, "Others too weak", String.valueOf(Math.max(0, air.optInt("too_weak") - missed)));
         }
         for (String k : new String[]{"start", "listening"}) if (!info.optString(k).isEmpty()) line(b, k.equals("start") ? "Last start" : "Listening check", info.optString(k).replace("\n", " "));
         if (!run.optString("ended").equals("done")) line(b, "Ended early", run.optString("ended").isEmpty() ? "the page was closed, or the board was unplugged" : run.optString("ended"));

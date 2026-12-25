@@ -363,19 +363,17 @@ final class LinkCheck extends LivePage implements MainActivity.Guide {
                 int none = 0;
                 for (int i = 0; i < LinkReport.PINGS && on(); i++) {
                     now(run, LinkReport.PING, i + " of " + LinkReport.PINGS + (none > 0 ? ", " + none + " not answered" : ""));
-                    JSONObject r = l.tool("ping");
-                    alive();
+                    JSONObject r = send(slow, "ping");
                     if (!LoRat.err(r).isEmpty()) throw new Stop("a ping couldn't be sent: " + LoRat.err(r));
                     run.getJSONArray("pings").put(r);
-                    if (!r.optBoolean("answered")) none++;
+                    if (!r.optBoolean("answered")) { none++; relock(run, to, slow); }
                 }
                 alive();
                 LinkReport.set(run, LinkReport.PING, none <= LinkReport.PINGS / 10 ? LinkReport.OK : LinkReport.BAD, LinkReport.pingWords(run));
 
                 // 4. the signal, each way
                 now(run, LinkReport.SIGNAL, "");
-                JSONObject s = l.tool("signal");
-                alive();
+                JSONObject s = send(slow, "signal");
                 run.put("signal", s);
                 l.readLink();
                 JSONObject p = LinkReport.peer(l.link, to);
@@ -384,8 +382,8 @@ final class LinkCheck extends LivePage implements MainActivity.Guide {
 
                 // 5. some words
                 now(run, LinkReport.TEXT, "");
-                JSONObject t = l.tool("send", "text", "link test");
-                alive();
+                if (!s.optBoolean("answered")) relock(run, to, slow);
+                JSONObject t = send(slow, "send", "text", "link test");
                 LinkReport.set(run, LinkReport.TEXT, t.optBoolean("answered") ? LinkReport.OK : LinkReport.BAD, t.optBoolean("answered") ? "\"link test\" got there" : LoRat.err(t).isEmpty() ? "no answer" : LoRat.err(t));
             } else for (String k : new String[]{LinkReport.PING, LinkReport.SIGNAL, LinkReport.TEXT}) LinkReport.set(run, k, LinkReport.SKIP, "no lock");
 
@@ -432,6 +430,33 @@ final class LinkCheck extends LivePage implements MainActivity.Guide {
 
     private void alive() throws Stop { if (!on()) throw new Stop(STOPPED); }
 
+    /**
+     * A message, once the board is free to send it. It sends some of its own: a time check straight after a lock, for one. Until that's done it
+     * turns ours down, which says nothing about the link.
+     */
+    private JSONObject send(boolean slow, String what, String... extra) throws Exception {
+        long t0 = System.currentTimeMillis();
+        while (true) {
+            JSONObject r = l.tool(what, extra);
+            alive();
+            if (!LinkReport.busy(LoRat.err(r)) || System.currentTimeMillis() - t0 > LinkReport.busyS(slow) * 1000L) return r;
+            sleep(1500);
+        }
+    }
+
+    /** A message with no answer in five tries ends the session, so the boards lock again before the next one. */
+    private void relock(JSONObject run, String to, boolean slow) throws Exception {
+        long t0 = System.currentTimeMillis();
+        for (boolean first = true; ; first = false) {
+            l.readLink();
+            alive();
+            if (LinkReport.locked(LinkReport.peer(l.link, to))) return;
+            if (first) run.put("lock_drops", run.optInt("lock_drops") + 1);
+            if (System.currentTimeMillis() - t0 > LinkReport.relockS(slow) * 1000L) throw new Stop("the lock was lost, and didn't come back in " + LinkReport.relockS(slow) / 60 + " minutes");
+            sleep(1500);
+        }
+    }
+
     private boolean scan(JSONObject run, String to, boolean slow) throws Exception {
         long t0 = System.currentTimeMillis();
         for (boolean first = true; ; first = false) {
@@ -444,7 +469,7 @@ final class LinkCheck extends LivePage implements MainActivity.Guide {
                 LinkReport.set(run, LinkReport.SCAN, LinkReport.OK, (first ? "already locked" : Math.max(1, ms / 1000) + " s") + ", CFO " + LoRatText.khz(p.optInt("xtal_hz")));
                 return true;
             }
-            if (ms > LinkReport.scanS(slow) * 1000L) { LinkReport.set(run, LinkReport.SCAN, LinkReport.BAD, "no lock in " + LinkReport.scanS(slow) / 60 + " minutes"); return false; }
+            if (ms > LinkReport.scanS(slow) * 1000L) { LinkReport.set(run, LinkReport.SCAN, LinkReport.BAD, LinkReport.noLock(p, LinkReport.scanS(slow) / 60)); return false; }
             now(run, LinkReport.SCAN, ms / 1000 + " s" + (p != null && p.has("search_of") ? ", place " + p.optInt("search_at") + " of " + p.optInt("search_of") : ""));
             sleep(1500);
         }
