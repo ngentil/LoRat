@@ -542,7 +542,7 @@ Commit: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070)
 
 | Problem | Fix | Commit |
 |---|---|---|
-| A board stuck in the chip's installer after getting power looked the same as one out of range ([23](#23-boards-wait-in-the-chips-installer-at-power-up)) | If a peer has been silent for 5 minutes, the app suggests pressing its RST button. Tested on a PC | This commit |
+| A board stuck in the chip's installer after getting power looked the same as one out of range ([23](#23-boards-wait-in-the-chips-installer-at-power-up)) | If a peer has been silent for 5 minutes, the app suggests pressing its RST button. Tested on a PC | [`44478c8`](https://github.com/ngentil/LoRat/commit/44478c8) |
 | Board stats said "No peers" on a locked board, and showed rows LoRat boards don't send | It reads LoRat's own numbers: peers, messages, radio and chip | [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070) |
 | The board's page said "Locked, heard 7 min ago", which looked like a fault. Locked boards only send when there's something to say | It says "last message 7 min ago", with how long the lock took and the RSSI both ways | [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070) |
 | Installing went from 94% straight to finished. The counter kept room for the restart, but a board on built-in USB drops off then, so the end never came. It also trailed behind the log | The install itself now fills the whole 100%, and only the newest reading waits to be shown | [`0f00630`](https://github.com/ngentil/LoRat/commit/0f00630) |
