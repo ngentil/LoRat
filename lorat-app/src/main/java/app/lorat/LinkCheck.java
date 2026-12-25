@@ -37,7 +37,70 @@ final class LinkCheck extends LivePage implements MainActivity.Guide {
     private boolean comparing;
     private final Set<Long> left = new HashSet<>();   // reports unticked on the comparing page
 
-    LinkCheck(MainActivity a) { super(a); l = new LoRat(a); l.owner = this; }
+    private LinkCheck(MainActivity a) { super(a); l = new LoRat(a); l.owner = this; }
+
+    // ================= the test carries on while other pages are open =================
+
+    private static LinkCheck current;          // the one running, or finished and not looked at yet
+    private volatile boolean go;               // cleared to stop the test
+    private volatile boolean unseen;           // it finished while another page was open
+    private volatile boolean more;             // and the other board is next
+    private volatile Node with;                // the connection it began on: another one means the board was unplugged
+
+    static final String WAIT = "The link test is using this board. Stop it first, or wait for it to finish.";
+
+    /** Opens the page: the test that's running (or just finished), or a new one. UI thread. */
+    static void open(MainActivity a) {
+        LinkCheck c = current;
+        if (c == null || c.a != a || !(c.testing || c.unseen)) c = current = new LinkCheck(a);
+        if (c.unseen && c.more && c.plugged().equals(c.lastNode())) { a.guide = c; c.say = c.waitingFor(); }
+        c.unseen = false;
+        c.comparing = false;
+        c.show();
+    }
+
+    static boolean busy() { LinkCheck c = current; return c != null && c.testing; }
+
+    /** True, and says so, while a test is running: for anything that would upset it. */
+    static boolean inUse(MainActivity a) { if (!busy()) return false; a.toastPage(WAIT); return true; }
+
+    /** A line under the title of every other page while a test runs, or once it has finished. Tap it to go back to the test. */
+    static void banner(MainActivity a) {
+        final LinkCheck c = current;
+        if (c == null || c.a != a || a.live == c || !(c.testing || c.unseen)) return;
+        final TextView t = a.text(a.page, "", 14, true);
+        t.setTextColor(MainActivity.AMBER_TEXT);
+        t.setPadding(0, 0, 0, 14 * a.dp);
+        t.setOnClickListener(v -> open(a));
+        final Runnable tick = new Runnable() {
+            @Override public void run() {
+                t.setKeepScreenOn(c.testing);
+                t.setText(c.line());
+                if (c.testing && !a.isDestroyed()) t.postDelayed(() -> { if (t.isAttachedToWindow()) this.run(); }, 1000);
+            }
+        };
+        tick.run();
+    }
+
+    private String line() {
+        if (!testing) return (say.startsWith("Stopped") ? "Link test stopped" : "Link test finished") + ". Tap to see it";
+        try {
+            JSONObject[] rs = LinkReport.runs(report);
+            JSONArray st = rs[rs.length - 1].getJSONArray("steps");
+            for (int i = 0; i < st.length(); i++) {
+                JSONObject s = st.getJSONObject(i);
+                if (s.optString("state").equals(LinkReport.NOW)) return "Link test running: " + s.optString("title") + (s.optString("detail").isEmpty() ? "" : ", " + s.optString("detail"));
+            }
+        } catch (Exception ignored) {}
+        return "Link test running";
+    }
+
+    private String lastNode() {
+        JSONObject[] rs = report == null ? new JSONObject[0] : LinkReport.runs(report);
+        return rs.length == 0 ? "" : rs[rs.length - 1].optString("node");
+    }
+
+    @Override boolean on() { return go && a.node == with && with != null && !a.isDestroyed(); }
 
     // ================= a TX is told about its RXs =================
 
@@ -135,6 +198,9 @@ final class LinkCheck extends LivePage implements MainActivity.Guide {
         String start = second ? "Carry on with this board" : "Start the test";
         android.widget.Button go = a.button(c, start, v -> { if (!testing) begin(where.getText().toString().trim()); });
         if (node.isEmpty() || needTx) go.setVisibility(android.view.View.GONE);
+        android.widget.Button halt = a.button(c, "Stop the test", v -> { this.go = false; say = "Stopping…"; });
+        TextView leave = a.text(c, "You can use the other menus while it runs. It carries on.", 13, false);
+        leave.setTextColor(Cine.DIM);
 
         if (needTx) {
             a.guide = this; wantTx = true;                    // the TX carries on from here by itself
@@ -148,7 +214,7 @@ final class LinkCheck extends LivePage implements MainActivity.Guide {
         steps.setLineSpacing(7 * a.dp, 1f);
 
         LinearLayout m = a.list();
-        a.row(m, "Share the report", "This report, how it compares, and the raw log, all in one file", v -> share());
+        a.row(m, "Share the report", "This report, how it compares, and the earlier ones with their raw logs, all in one file", v -> share());
         a.row(m, "Compare", "The last " + LinkReport.KEEP + " side by side, or just the ones you tick", v -> { if (testing) { a.toastPage("Wait for the test to finish"); return; } comparing = true; show(); });
         a.sub("What the words mean");
         LinearLayout w = a.card();
@@ -159,6 +225,8 @@ final class LinkCheck extends LivePage implements MainActivity.Guide {
             JSONObject r = report;
             JSONObject[] runs = r == null ? new JSONObject[0] : LinkReport.runs(r);
             go.setVisibility(testing || plugged().isEmpty() || needTx ? android.view.View.GONE : android.view.View.VISIBLE);
+            halt.setVisibility(testing ? android.view.View.VISIBLE : android.view.View.GONE);
+            leave.setVisibility(testing ? android.view.View.VISIBLE : android.view.View.GONE);
             top.setText(testing ? "Testing " + (runs.length == 0 ? "" : runs[runs.length - 1].optString("name")) : node.isEmpty() || needTx || a.guide == this ? "Next board" : r != null && LinkReport.finished(r) ? "Done" : "Ready");
             detail.setText(say);
             android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder();
@@ -232,10 +300,15 @@ final class LinkCheck extends LivePage implements MainActivity.Guide {
             if (!second) report = LinkReport.fresh(System.currentTimeMillis(), clock("d MMM yyyy, HH:mm"));
             if (!note.isEmpty() || !second) report.put("note", note);
         } catch (Exception ignored) {}
+        with = a.node;
+        go = true;
         testing = true;
+        more = unseen = false;
         say = "";
-        work(() -> run(second));
+        new Thread(() -> run(second)).start();     // not work(): that stops when the page is left
     }
+
+    private static final String STOPPED = "it was stopped, or the board was unplugged";
 
     /** Leaves the rest of the test to the finally in run(). */
     private static final class Stop extends Exception { Stop(String why) { super(why); } }
@@ -244,12 +317,12 @@ final class LinkCheck extends LivePage implements MainActivity.Guide {
 
     private JSONObject cmd(String... kv) throws Exception { return l.cmd(kv); }
 
-    /** One board, start to finish. On the worker. Leaving the page stops it, and what it had is kept. */
+    /** One board, start to finish. On the worker. It carries on when the page is left. Stopping it, or unplugging the board, keeps what it had. */
     private void run(boolean second) {
         StringBuilder tape = new StringBuilder();
         l.tape = tape;
         JSONObject run = new JSONObject();
-        String ended = "the page was closed, or the board was unplugged";
+        String ended = STOPPED;
         try {
             run.put("when", clock("d MMM yyyy, HH:mm")).put("node", plugged()).put("name", l.name(plugged())).put("second", second).put("steps", LinkReport.steps(second)).put("pings", new JSONArray());
             report.getJSONArray("runs").put(run);
@@ -288,7 +361,7 @@ final class LinkCheck extends LivePage implements MainActivity.Guide {
             if (locked) {
                 // 3. pings
                 int none = 0;
-                for (int i = 0; i < LinkReport.PINGS && running; i++) {
+                for (int i = 0; i < LinkReport.PINGS && on(); i++) {
                     now(run, LinkReport.PING, i + " of " + LinkReport.PINGS + (none > 0 ? ", " + none + " not answered" : ""));
                     JSONObject r = l.tool("ping");
                     alive();
@@ -341,21 +414,23 @@ final class LinkCheck extends LivePage implements MainActivity.Guide {
             }
             ended = "done";
         } catch (Stop e) { ended = e.getMessage(); }
-        catch (Exception e) { if (running) ended = String.valueOf(e.getMessage()); }
+        catch (Exception e) { if (on()) ended = String.valueOf(e.getMessage()); }
         finally {
             l.tape = null;
             LinkReport.close(run, ended);
             try { run.put("ended", ended).put("done_at", System.currentTimeMillis()); } catch (Exception ignored) {}
             synchronized (tape) { write(file(report, ".log"), read(file(report, ".log")) + "\n--- " + run.optString("name") + ", " + run.optString("when") + "\n" + tape); }
             keep();
-            final boolean done = ended.equals("done"), more = done && !second;
+            final boolean done = ended.equals("done");
+            more = done && !second;
             say = !done ? "Stopped: " + ended + "." : more ? "" : "Both boards are done. Share the report, or compare it with the ones before.";
+            unseen = true;                             // before testing, so the line on the other pages never drops out
             testing = false;
-            if (more) ui.post(() -> { if (a.live == this) { a.guide = this; say = waitingFor(); } });
+            ui.post(() -> { if (a.live == this) { unseen = false; if (more) { a.guide = this; say = waitingFor(); } } });
         }
     }
 
-    private void alive() throws Stop { if (!running) throw new Stop("the page was closed, or the board was unplugged"); }
+    private void alive() throws Stop { if (!on()) throw new Stop(STOPPED); }
 
     private boolean scan(JSONObject run, String to, boolean slow) throws Exception {
         long t0 = System.currentTimeMillis();
@@ -411,7 +486,9 @@ final class LinkCheck extends LivePage implements MainActivity.Guide {
         for (JSONObject r : kept()) if (r.optLong("at") < report.optLong("at")) older.add(r);
         String v;
         try { v = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName; } catch (Exception e) { v = "?"; }
-        String words = LinkReport.text(report, older, read(file(report, ".log")), v);
+        StringBuilder logs = new StringBuilder(read(file(report, ".log")));
+        for (JSONObject r : older) logs.append("\n\n===== an earlier test, ").append(r.optString("when")).append(" =====\n").append(LinkReport.text(r, new ArrayList<>(), read(file(r, ".log")), v));
+        String words = LinkReport.text(report, older, logs.toString(), v);
         a.shareFiles(Collections.singletonMap("LoRat link test report.txt", words.getBytes(StandardCharsets.UTF_8)), "LoRat link test report", "The report first, then the raw log. No keys are in it.");
     }
 

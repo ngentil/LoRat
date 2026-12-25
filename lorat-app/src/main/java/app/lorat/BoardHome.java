@@ -192,7 +192,7 @@ class BoardHome extends LivePage {
                 case Screens.STATS: a.row(l, r, "What's on now, peers, uptime, restarts, dropouts", v -> new StatsPage(a).show()); break;
                 case Screens.RADIO: a.row(l, r, "Bluetooth, channel, long range" + (useLora(cfg) ? ", LoRa" : "") + " and signal, for every board", v -> new RadioPage(a, null).show()); break;
                 case Screens.GROUPS: a.groupsSection(); break;
-                case Screens.LINK_TEST: a.row(l, r, LinkCheck.LINE, v -> new LinkCheck(a).show()); break;
+                case Screens.LINK_TEST: a.row(l, r, LinkCheck.LINE, v -> LinkCheck.open(a)); break;
                 case Screens.LORAT: a.row(l, r, LoRat.line(info), v -> new LoRat(a).show()); break;
                 default:
                     if (m == null) m = a.list();

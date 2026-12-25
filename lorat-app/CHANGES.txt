@@ -3,6 +3,8 @@
 # By its log, a real RX has read a message from its TX, but two boards haven't locked both ways yet. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
+New: the link test carries on while you use other menus. Every page has a line saying how it's going: tap it to go back. There's a Stop button on the test's page. Updating, saving a setup or changing the radio's settings has to wait until it's finished or stopped
+Sharing the link test report now includes the earlier tests on the phone, each with its raw log
 Fixed: the board's page always said "Not heard yet" about the other board, even once it had been. It now says if it's locked, when it was last heard, and where the scan is up to
 
 None of this block has been tried on a board yet

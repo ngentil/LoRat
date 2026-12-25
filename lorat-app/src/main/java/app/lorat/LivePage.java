@@ -18,6 +18,9 @@ abstract class LivePage {
 
     LivePage(MainActivity a) { this.a = a; }
 
+    /** Its job should carry on. The link test's carries on after the page is left. */
+    boolean on() { return running; }
+
     /** Called (on the UI thread) when the page is left; override to tidy up the board. */
     void onStop() {}
 

@@ -1329,6 +1329,7 @@ public class MainActivity extends Activity {
 
     void send(JSONObject c, Runnable onOk) {
         if (node == null) { home(); return; }
+        if (LinkCheck.inUse(this)) return;
         final boolean reboots = c.optString("cmd").equals("reset");
         busy = true;
         progressPage("Working", "Sending to the board…");
@@ -1377,6 +1378,7 @@ public class MainActivity extends Activity {
     }
 
     void flash(Boards.Board bd, boolean full) {
+        if (LinkCheck.inUse(this)) return;
         stopLive();
         final byte[] img;
         try { img = asset(bd.image + ".bin"); }
@@ -1638,7 +1640,7 @@ public class MainActivity extends Activity {
 
     /** As restartThis(), with what to say instead once a Bluetooth connection drops (the Bluetooth link, item 30). */
     void restartThis(String afterBle) {
-        if (node == null || busy) return;
+        if (node == null || busy || LinkCheck.inUse(this)) return;
         final boolean overBle = viaBle();
         final UsbSerial p = port;
         final BleLink l = ble;
@@ -1742,6 +1744,7 @@ public class MainActivity extends Activity {
         top.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         page.addView(top);
         term.in(top);
+        LinkCheck.banner(this);
         Cine.typewrite(t, s);
         t.setOnLongClickListener(v -> { reveal(); return true; });
     }

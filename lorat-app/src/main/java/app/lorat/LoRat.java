@@ -53,13 +53,13 @@ final class LoRat extends LivePage {
 
     LivePage owner;                             // the link test uses these tools from a page of its own
 
-    private boolean on() { return owner == null ? running : owner.running; }
+    @Override boolean on() { return owner == null ? running : owner.on(); }
 
-    void rangeTest() { a.withGps(() -> { mode = RANGE; show(); }); }
+    void rangeTest() { if (LinkCheck.inUse(a)) return; a.withGps(() -> { mode = RANGE; show(); }); }
 
-    void longTest() { mode = LONG; show(); }
+    void longTest() { if (LinkCheck.inUse(a)) return; mode = LONG; show(); }
 
-    void loudness() { mode = LOUD; show(); }
+    void loudness() { if (LinkCheck.inUse(a)) return; mode = LOUD; show(); }
 
     /** The red page before installing: hold for three seconds, then {@code go} runs. */
     void wipeWarning(Runnable go) { afterWipe = go; mode = WIPE; show(); }
@@ -151,6 +151,7 @@ final class LoRat extends LivePage {
     }
 
     private void runTool(String label, String what, String... extra) {
+        if (LinkCheck.inUse(a)) return;
         if (toolBusy) { a.toastPage("Wait for the last one to finish"); return; }
         toolBusy = true;
         said = label + ": sending…";
@@ -194,11 +195,11 @@ final class LoRat extends LivePage {
 
         a.sub("Testing");
         LinearLayout testing = a.list();
-        a.row(testing, Screens.LINK_TEST, LinkCheck.LINE, v -> new LinkCheck(a).show());
+        a.row(testing, Screens.LINK_TEST, LinkCheck.LINE, v -> LinkCheck.open(a));
 
         a.sub("Signal acquisition");
         LinearLayout find = a.list();
-        a.row(find, "Pilot carrier", "A faster way for two boards to lock on to each other, shown live. The usual scan runs by itself: this is an extra to try", v -> { mode = PILOT; show(); });
+        a.row(find, "Pilot carrier", "A faster way for two boards to lock on to each other, shown live. The usual scan runs by itself: this is an extra to try", v -> { if (LinkCheck.inUse(a)) return; mode = PILOT; show(); });
 
         a.sub("Settings");
         LinearLayout set = a.list();
@@ -286,6 +287,7 @@ final class LoRat extends LivePage {
     private void main() { mode = MAIN; show(); }
 
     private void pilot(boolean stop) {
+        if (LinkCheck.inUse(a)) return;
         if (toolBusy) { a.toastPage("Wait for the last one to finish"); return; }
         bg(() -> {
             JSONObject r = null;
@@ -311,6 +313,7 @@ final class LoRat extends LivePage {
     }
 
     private void rollCall() {
+        if (LinkCheck.inUse(a)) return;
         if (toolBusy) { a.toastPage("Wait for the last one to finish"); return; }
         toolBusy = true;
         said = "Roll call…";
@@ -331,6 +334,7 @@ final class LoRat extends LivePage {
     }
 
     private void setLoRat(String key, Object value, Runnable then) {
+        if (LinkCheck.inUse(a)) return;
         bg(() -> {
             try {
                 JSONObject l = new JSONObject().put(key, value);

@@ -73,12 +73,12 @@ public class LoRatTextTest {
         assert found.startsWith("Strongest worth using: 20 dBm + boost 1\nThe sensor reads 4.0 times") && found.contains("20 dBm + boost 10: 400") : found;
         assert LoRatText.strongest(new org.json.JSONObject().put("sensor", new org.json.JSONArray().put(-1))).startsWith("The power sensor didn't") : "no reading";
         // the board's own page
-        JSONObject q = new JSONObject().put("heard_s_ago", -1).put("search_at", 1).put("search_of", 17).put("xtal_hz", -16479);
-        assert LoRatText.brief(q).equals("Not heard since power-up. It has been before. Scanning, 1 of 17") && !LoRatText.locked(q) : LoRatText.brief(q);
-        q.put("heard_s_ago", 12).put("session", true);
-        assert LoRatText.brief(q).equals("Heard 12 s ago, not locked yet. Scanning, 1 of 17") && !LoRatText.locked(q) : LoRatText.brief(q);
-        q.put("reached", true).put("heard_s_ago", 7300);
-        assert LoRatText.brief(q).equals("Locked, heard 2 h ago") && LoRatText.locked(q) : LoRatText.brief(q);
+        JSONObject own = new JSONObject().put("heard_s_ago", -1).put("search_at", 1).put("search_of", 17).put("xtal_hz", -16479);
+        assert LoRatText.brief(own).equals("Not heard since power-up. It has been before. Scanning, 1 of 17") && !LoRatText.locked(own) : LoRatText.brief(own);
+        own.put("heard_s_ago", 12).put("session", true);
+        assert LoRatText.brief(own).equals("Heard 12 s ago, not locked yet. Scanning, 1 of 17") && !LoRatText.locked(own) : LoRatText.brief(own);
+        own.put("reached", true).put("heard_s_ago", 7300);
+        assert LoRatText.brief(own).equals("Locked, heard 2 h ago") && LoRatText.locked(own) : LoRatText.brief(own);
         System.out.println("LoRatText ok");
     }
 }

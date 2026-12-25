@@ -1549,6 +1549,7 @@ class Setup extends LivePage {
     }
 
     private void save() {
+        if (LinkCheck.inUse(a)) return;
         String mv = moveOk ? null : moveWarning();
         if (mv != null) {
             new android.app.AlertDialog.Builder(a).setTitle("Move to another group?").setMessage(mv)
@@ -1846,7 +1847,7 @@ class Setup extends LivePage {
         if (!g.queue.isEmpty()) primary(a.page, "Next: the " + g.nameOf(g.queue.get(0)), v -> g.open(ToRx.UNPLUG_RX));
         else {
             // LoRat: the TX was set up before this RX was, so it hasn't heard of it. The link test asks for the TX, tells it, and carries on.
-            primary(a.page, "Done. Test the link", v -> { a.guide = null; new LinkCheck(a).show(); });
+            primary(a.page, "Done. Test the link", v -> { a.guide = null; LinkCheck.open(a); });
             dim(a.page, "It'll ask you to plug the TX back in, so it can be told about this RX. Leave this RX on its own power.");
             a.button(a.page, "Add another RX", v -> g.open(ToRx.UNPLUG_RX));
         }
