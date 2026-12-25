@@ -53,7 +53,7 @@ What each improvement does on simulated boards, and what a real one has shown so
 |---|---|---|
 | Work for the busiest core, slow mode | About 48%, down from 92% | 92% before it. Not measured since |
 | Samples lost, slow mode | None | About 0.01% over 6 minutes, before the lighter firmware |
-| Samples lost, normal mode | None, down from 52% | Not yet |
+| Samples lost, normal mode | None, down from 52% | None in 4 minutes, looking for a peer. No messages read yet |
 | Messages through first try, weak signal, slow mode | 62 of 66, up from 30 or fewer | Not yet |
 | Signal acquisition by scan, normal mode | Up to 48 kHz off, usually in 76 s. It couldn't get past 4 kHz before | Not yet |
 | Signal acquisition with a pilot carrier, normal mode | Usually 13 s | Not yet |
@@ -63,10 +63,10 @@ What each improvement does on simulated boards, and what a real one has shown so
 LoRat is still being worked out. These are the main things that have gone wrong up to now:
 
 - **Tone strength.** The chip's test tone may be too weak to beat ESP-NOW. There are more power settings to try, but none has been measured yet.
-- **Keeping up.** Listening first needed 144% of the chip, and in normal mode it lost more than half of what it heard. The work has been cut to about 55%, so by our sums it keeps up. Not confirmed on a board.
+- **Keeping up.** Listening first needed 144% of the chip, and in normal mode it lost more than half of what it heard. The work has been cut to about 55%, so by our sums it keeps up. A real board in normal mode lost nothing in 4 minutes, but it hasn't had a message to read yet.
 - **Hearing each other.** Boards forgot what they'd heard at every short break, so they could never have heard a whole message. Fixed on simulated boards.
 - **Pairing.** The app never told the TX about its RX, so two boards could never have locked. It now does it by itself. The app also refused to save any setup. A real TX now saves. An RX in slow mode didn't, as it started sending while the app was still talking to it. That's fixed on a simulated board.
-- **Starting up.** Real boards crashed or froze where the emulator didn't, and then every try at listening stopped early. Both are fixed, and a board now says where it stopped.
+- **Starting up.** Real boards crashed or froze where the emulator didn't, and then every try at listening stopped early. Both are fixed, and a board now says where it stopped. Real boards also often wait in the chip's own installer when they get power. Pressing RST should start them.
 - **Finding each other.** Two boards' crystals can put them 48 kHz apart, and the receiver only looked 3.4 kHz either side. It now scans the whole width. That's slow, so there's also a pilot carrier to try, a plain tone sent first: about 13 seconds on simulated boards, instead of 76.
 - **Slow mode.** It missed a tenth of what it heard. A real board now misses about 0.01%.
 - **Reading a message.** The sums took longer than the radio could wait, so it would have stopped part way. Fixed on simulated boards.

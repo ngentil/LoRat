@@ -35,6 +35,7 @@ No two boards have been shown to hear each other yet. Each entry says how far it
 | 20 | [The TX was never told about its RX](#20-the-tx-was-never-told-about-its-rx) | Simulated |
 | 21 | [No board's setup could be saved](#21-no-boards-setup-could-be-saved) | TX: board. RX: see 22 |
 | 22 | [Saving an RX in slow mode failed](#22-saving-an-rx-in-slow-mode-failed) | Tested on a PC |
+| 23 | [Boards wait in the chip's installer at power-up](#23-boards-wait-in-the-chips-installer-at-power-up) | Open |
 
 ## The radio
 
@@ -365,6 +366,18 @@ The same log showed 31 tries at testing an output during setup, all refused. The
 **Checked** on a simulated board: with the hold taken out, the new test fails. Not tried on a real one.
 
 Commit: [`0c2e8e1`](https://github.com/ngentil/LoRat/commit/0c2e8e1)
+
+### 23. Boards wait in the chip's installer at power-up
+
+**Problem.** From a real log on 25 December 2026. Three of the four times a board was plugged into the phone, it wasn't running LoRat. The chip was waiting in its own installer, with its boot pins read as 0x0. Both boards did it. The app spots this and restarts the board, so it's easy to miss.
+
+Nothing does that for a board on a charger or a power bank. If it happens there, that board never starts, and the other one looks for a peer that isn't on. That may be why the two haven't locked, but it isn't shown yet.
+
+**Likely cause.** The BOOT pin (GPIO0) still being low when the chip starts, as the power comes up. The chip reads it before any firmware runs, so firmware can't fix it.
+
+**For now.** Once the board has power, press its RST button, not BOOT. A set-up board that's running gives a short green blink every 2 seconds. A pull-up resistor of 10k from GPIO0 to 3.3 V is the usual cure. Neither has been tried here.
+
+**The same log** also shows the boards in different modes when each was last read, the TX in normal and the RX in slow. They can't hear each other like that. The TX sent 90 messages in 4 minutes and heard nothing.
 
 ### 12. App and build faults
 

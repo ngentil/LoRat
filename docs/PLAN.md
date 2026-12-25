@@ -15,7 +15,7 @@ Each two-board test is done with the app's **Link test**: one tap, then it asks 
 - [ ] **Two boards lock on to each other.** The receiver now searches the whole 48 kHz the crystals can be out by. On simulated boards it usually takes a minute or two, or about 4 minutes in slow mode. Pass: both boards show the other's CFO, and a ping gets an answer.
 - [ ] **The pilot carrier.** The same, but with a plain tone sent first, started from the app on both boards. On simulated boards it usually takes about 13 seconds, or 36 in slow mode. Pass: it locks faster than the scan did, and a ping gets an answer.
 - [ ] **Steps 3 and 4 in slow mode.** Pass: as written below.
-- [ ] **Normal mode keeps up.** The timing model in `firmware/pc/test_feed.c` now loses nothing. Pass: a board loses nothing either, over 10 minutes, and reads messages in normal mode.
+- [ ] **Normal mode keeps up.** The timing model in `firmware/pc/test_feed.c` now loses nothing. Pass: a board loses nothing either, over 10 minutes, and reads messages in normal mode. So far: nothing lost in 4 minutes on firmware 0.1.34, core 0 at 51%, with no messages to read.
 
 Then steps 5 and 6.
 
