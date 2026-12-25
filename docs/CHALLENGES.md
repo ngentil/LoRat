@@ -4,7 +4,7 @@
 
 What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 25 December 2026, and each entry links to them.
 
-No two boards have been shown to hear each other yet. Each entry says how far its fix has been checked:
+By its log, a real RX has read a message from its TX, but two boards haven't locked both ways yet ([24](#24-the-first-message-between-two-real-boards)). Each entry says how far its fix has been checked:
 
 - **Simulated:** tests on a computer, simulated boards or an emulator only.
 - **Board:** a real board's log shows it working.
@@ -36,6 +36,7 @@ No two boards have been shown to hear each other yet. Each entry says how far it
 | 21 | [No board's setup could be saved](#21-no-boards-setup-could-be-saved) | TX: board. RX: see 22 |
 | 22 | [Saving an RX in slow mode failed](#22-saving-an-rx-in-slow-mode-failed) | Tested on a PC |
 | 23 | [Boards wait in the chip's installer at power-up](#23-boards-wait-in-the-chips-installer-at-power-up) | Open |
+| 24 | [The first message between two real boards](#24-the-first-message-between-two-real-boards) | One way, board |
 
 ## The radio
 
@@ -378,6 +379,14 @@ Nothing does that for a board on a charger or a power bank. If it happens there,
 **For now.** Once the board has power, press its RST button, not BOOT. A set-up board that's running gives a short green blink every 2 seconds. A pull-up resistor of 10k from GPIO0 to 3.3 V is the usual cure. Neither has been tried here.
 
 **The same log** also shows the boards in different modes when each was last read, the TX in normal and the RX in slow. They can't hear each other like that. The TX sent 90 messages in 4 minutes and heard nothing.
+
+### 24. The first message between two real boards
+
+**What the log shows.** On 25 December 2026, some time between 21:10 and 21:24, an RX saved its TX's frequency offset: -16.5 kHz, about 7 parts per million. It had none at 21:10. The firmware only saves that after reading a listen-up and a whole message, all with that pair's key. So the RX read at least one message from the TX. The RX was in slow mode at 20 dBm and gain 76, which is as high as the gain goes. The TX's settings aren't in the log. It had to be in slow mode too.
+
+The old search only covered 3.4 kHz either side, so it would have missed this TX ([17](#17-the-scan-for-a-peer-was-far-too-narrow)).
+
+**Not shown yet.** That the TX has heard the RX, a ping with an answer, how strong the signal was, or how far apart the boards were. The RX was restarted for an update before any of that was read.
 
 ### 12. App and build faults
 

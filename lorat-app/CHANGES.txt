@@ -1,6 +1,6 @@
 # What changed in the LoRat app, in plain English, newest first.
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
-# The firmware has been run on a real board, but two boards haven't heard each other yet. Only the owner marks something as tested.
+# By its log, a real RX has read a message from its TX, but two boards haven't locked both ways yet. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
 Fixed: saving an RX in slow mode stopped with "USB write failed (unplugged?)". The board had started looking for its TX, and can't read the cable while it sends. The app now waits for it, and the new firmware lets the app finish first
