@@ -1,6 +1,13 @@
 # What changed in the LoRat app, in plain English, newest first.
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
-# By their logs, two real boards have each read a message from the other, but no ping has been seen in a log yet. Only the owner marks something as tested.
+# By their logs, two real boards have locked and answered pings, 4 of 5, but the lock doesn't last yet. Only the owner marks something as tested.
+
+None of this block has been tried on a board yet
+Fixed: once two boards had locked, the radio on each kept stopping for a moment, about 40 times a second. This one needs the new firmware on both boards
+Fixed: the link test stopped with "A message is still going out" when the board was busy with a message of its own, such as straight after a lock. It now waits and tries again
+The link test carries on if the lock is lost: it waits for it to come back, and the report says how many times that happened
+The link test report says "one way only" when a board has heard its peer but has no proof that the peer hears it. It used to say no lock
+The link test report counts answers that weren't read on their own line. They used to be under "Too weak to read", even if no answer was sent
 
 None of this block has been tried on a board yet
 Fixed: plugging in a board that was looking for its peer could say "USB write failed". The app now waits for it

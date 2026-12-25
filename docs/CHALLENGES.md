@@ -4,7 +4,7 @@
 
 What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 25 December 2026, and each entry links to them.
 
-By their logs, two real boards have each read a message from the other, but no ping has been seen in a log yet ([24](#24-the-first-message-between-two-real-boards)). Each entry says how far its fix has been checked:
+By their logs, two real boards have locked and answered pings, 4 of 5, but the lock doesn't last yet ([24](#24-the-first-message-between-two-real-boards), [25](#25-the-radio-kept-stopping-after-a-lock)). Each entry says how far its fix has been checked:
 
 - **Simulated:** tests on a computer, simulated boards or an emulator only.
 - **Board:** a real board's log shows it working.
@@ -37,6 +37,8 @@ By their logs, two real boards have each read a message from the other, but no p
 | 22 | [Saving an RX in slow mode failed](#22-saving-an-rx-in-slow-mode-failed) | Tested on a PC |
 | 23 | [Boards wait in the chip's installer at power-up](#23-boards-wait-in-the-chips-installer-at-power-up) | Open |
 | 24 | [The first message between two real boards](#24-the-first-message-between-two-real-boards) | Both ways, board |
+| 25 | [The radio kept stopping after a lock](#25-the-radio-kept-stopping-after-a-lock) | Seen on two boards. Fix simulated |
+| 26 | [The link test gave up on a busy board](#26-the-link-test-gave-up-on-a-busy-board) | Tested on a PC |
 
 ## The radio
 
@@ -200,6 +202,35 @@ Commits: [`6441976`](https://github.com/ngentil/LoRat/commit/6441976), [`03af1e4
 
 Commit: [`667ab24`](https://github.com/ngentil/LoRat/commit/667ab24)
 
+### 25. The radio kept stopping after a lock
+
+**What the log shows.** The link test reports of 25 December 2026, both boards on firmware 0.1.35, in slow mode at 20 dBm and gain 76. Every `stats` answer from a board with no session yet has no failed runs. Every one from a board that has had a session has a lot of them:
+
+| | Failed runs | For each 10-second time slot |
+|---|---|---|
+| RX, 21:27 to 21:37 | 24,520 | About 417 |
+| TX, 22:05 to 22:12 | 16,686 | About 415 |
+
+Nearly all have the same reason: 2, a bank of samples that wasn't swapped in time (`ESP_FAIL_LATE_POLL`). The last one was 1.16 ms old each time it was asked. The limit is 1.02 ms.
+
+**Cause.** With a session, a board works out 10,240 first-byte patterns for every new time slot. It did 8 in core 0's spare time and 16 in the break after it, so 24 for each failed run. That predicts 427 failed runs for each slot, and the logs show about 416. So every single go at that table overran.
+
+A pattern puts one byte in each of the table's 64 rows, and those rows are 10,240 bytes apart. In a data cache of 32 KB with 8 ways, that's only two places for 64 rows, so every byte went out to PSRAM and back: 512 trips for 8 patterns. The table for "lost" is a quarter as wide, and its rows just fit. That's why a board with no session never failed. This part is worked out from the cache's layout and a model of it, not measured on a board.
+
+The feed does learn how long each kind of work takes, but it never allows more than 0.46 ms, or one slow step could stop the receiver for good. So work that always takes longer was always started.
+
+**Why the tests missed it.** The simulated boards took 0.07 ms for a pattern wherever it went. On the board it was nearer 0.15 ms.
+
+**Fix.** Patterns are worked out into a batch of 32, side by side, which the cache can hold. Then each row gets its 32 bytes at once (`rx_table_go()`). One go is either 8 patterns or one batch copied, and the worst one now makes 64 trips, not 512. By our estimate a go drops from 1.16 ms to under 0.2 ms, and a whole table from about 1.5 s to 0.25 s. The batch takes 2 KB of PSRAM and no fast memory.
+
+**Checked** on a PC: the tables are the same, byte for byte, as when they're worked out in one piece, also when the key changes part way through. A new test counts the trips each go makes with a model of the cache, and fails if one makes too many (`firmware/pc/test_tables.c`). Not tried on a real board.
+
+**Still open: is this what loses the lock?** The timing fits. With no session, the RX heard its TX 14 times in two and a half minutes. After a lock, the TX heard its RX twice in nearly seven minutes. But the share of time spent listening only fell from about 65% to about 60%, so there may be something else too. On the next test, `run_fails` should stay near nothing after a lock.
+
+**Also in the log:** core 0's stack had only 464 bytes left that were never used, out of 6 KB, once a board had had a session. It was 4,592 before. Nothing went wrong, but it's close.
+
+Commit: [`7f67b4e`](https://github.com/ngentil/LoRat/commit/7f67b4e)
+
 ### 19. The chip's fast memory ran out
 
 **Problem.** The receiver has to keep up with every sample, so its code and data live in the small memory on the chip itself. The 8 MB of PSRAM is too slow for that. With the pilot carrier in, the main block was 99% full: 344 bytes left of 100 KB.
@@ -321,6 +352,8 @@ Commit: [`8763030`](https://github.com/ngentil/LoRat/commit/8763030)
 
 **Still open.** A 17-byte message takes about 10 seconds to send in slow mode, so its later tries are outside the time slots the RX listens for. Some of them fail.
 
+On 25 December 2026, about 1 simulated pairing in 72 settled with the RX a whole time slot behind: seed 58 before the change in [25](#25-the-radio-kept-stopping-after-a-lock), seed 10 after it. The RX should move forward at the next first try it hears from the TX, but that wasn't tested here. Others looked wrong only because the test checked after 30 seconds, before the time check had got through: 3 of 72 before, 4 after. The test now waits for the time check.
+
 Commit: [`667ab24`](https://github.com/ngentil/LoRat/commit/667ab24)
 
 ## App and builds
@@ -396,13 +429,39 @@ By 21:40 the RX had saved a new offset for the TX, -16.9 kHz against -16.5 kHz b
 
 **Connecting could fail too.** Twice at 21:54 the app said "USB write failed" when a board was plugged in. It's most likely the same cause as [22](#22-saving-an-rx-in-slow-mode-failed): the board was sending and couldn't read the cable. The app now waits 6 seconds for a board it doesn't know yet. Not tried on a phone.
 
-**The owner also reports** that the app's link test showed a lock and had started its 20 pings, then stopped and lost it. The app only starts the pings when the board says it's locked both ways. The report from that test hasn't been read yet, so this isn't confirmed.
+**The owner also reports** that the app's link test showed a lock and had started its 20 pings, then stopped and lost it. The app only starts the pings when the board says it's locked both ways. Its report has now been read, and that's what happened: see below.
 
 **Losing the lock.** A restart drops it, as the session is only kept while the board has power. So does one message that gets no answer in five tries: the board then starts a new session, and in slow mode that can take minutes. Which one it was isn't known.
 
 **In the app.** The link test used to stop when its page was left. It now carries on, and its report includes the earlier tests with their raw logs ([`37ca530`](https://github.com/ngentil/LoRat/commit/37ca530)). It compiles, but hasn't been tried on a phone.
 
-**Not shown yet.** A ping with an answer, how strong the signal was, or how far apart the boards were. The RX was restarted for an update before any of that was read.
+**The first pings.** At 21:26 the RX was locked and sent five pings, in slow mode at 20 dBm. Four were answered, after 2, 3, 1 and 1 tries. The two that got through first try took 1.8 s there and back. The slowest took 6.0 s. The fifth had no answer in five tries, which ended the session. That's 4 answers from 12 tries, so most tries still fail, with an SNR of 22.5 dB and an RSSI of -68 dBm shown on the RX. Neither figure is calibrated.
+
+**Half a lock.** At 22:05 the TX, scanning from the start, heard its RX and started a session: RSSI -86 dBm, SNR about 25 dB. It never had proof that the RX could hear it, and the 40 answers it then waited for weren't read. The report called that "no lock".
+
+**Which one loses the lock?** The unanswered ping did, that time. Why so many tries fail isn't settled. [25](#25-the-radio-kept-stopping-after-a-lock) is one reason.
+
+**Not shown yet.** All 20 pings, the signal each way, or how far apart the boards were.
+
+### 26. The link test gave up on a busy board
+
+**Problem.** From the same reports. Two tests got a lock, then stopped at the pings with "A message is still going out. Try again in a moment".
+
+- **Straight after a lock,** the board sends a time check of its own, 4 seconds later. The app's first ping came 50 ms after the lock, so it was turned down. It would be nearly every time a scan finds a peer that way.
+- **After a ping with no answer,** the board starts looking for its peer again, and the next ping was turned down too.
+
+**Fix.** The app waits and tries again, for up to 3 minutes in slow mode or 1 in normal mode. After a ping with no answer it waits for the lock to come back before the next one, for up to 10 minutes or 3. The report says how many times the lock was lost.
+
+**Two lines in the report misled.**
+
+- "No lock" also covered half a lock. It now says "one way only" when the board has heard its peer, with no proof that the peer hears it.
+- "Too weak to read: 43" was mostly answers that weren't read. The board counts those as too weak even if none was sent, and 40 of the 43 were that. They now have a line of their own.
+
+**Still open.** "RX duty cycle" always says 0%. The app looks for a number the firmware sends under another name.
+
+**Checked** with the app's tests on a PC, except the waiting itself, which only compiles in CI. Not tried on a phone.
+
+Commit: [`3ab14c8`](https://github.com/ngentil/LoRat/commit/3ab14c8)
 
 ### 12. App and build faults
 
@@ -421,6 +480,7 @@ By 21:40 the RX had saved a new offset for the TX, -16.9 kHz against -16.5 kHz b
 
 - **Simulated boards must be as awkward as real ones.** Ours didn't take breaks, and did hard sums in no time, so they hid two of the worst faults here.
 - **Borrowed code brings its own assumptions.** The gain, the cache and the output tuning were all fine where they came from.
-- **Make the board say what went wrong** before guessing at a fix.
+- **Make the board say what went wrong** before guessing at a fix. The failed-run counts found [25](#25-the-radio-kept-stopping-after-a-lock).
+- **Where memory is written matters as much as how much.** The same bytes, in another order, take an eighth of the trips.
 - **Two cores at 90% isn't one core at 90%.**
 - **Make the work smaller before moving it.** Halving the filter did more than moving work to the other core would have.

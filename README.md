@@ -8,7 +8,7 @@ There's no packet. The command, a shared key and the time go through HMAC-SHA256
 
 It trades speed for range and security, at about 7 bytes a second. The target is two to three times the range of ESP-NOW.
 
-> **Status: early board testing.** By their logs, two real boards have each read a message from the other, but no ping has been seen in a log yet. The results below are from simulation unless they say otherwise. Don't use it to control anything real.
+> **Status: early board testing.** By their logs, two real boards have locked and answered pings, 4 of 5, but the lock doesn't last yet. The results below are from simulation unless they say otherwise. Don't use it to control anything real.
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. **LoRat isn't LoRa.** It isn't made, approved or supported by Semtech or the LoRa Alliance, and it has no connection with either. It doesn't use LoRa's modulation or chips, and it can't talk to LoRa devices.
 >
@@ -51,11 +51,13 @@ What each improvement does on simulated boards, and what a real one has shown so
 
 | Improvement | Simulated | Real world |
 |---|---|---|
-| Work for the busiest core, slow mode | About 48%, down from 92% | 92% before it. Not measured since |
-| Samples lost, slow mode | None | About 0.01% over 6 minutes, before the lighter firmware |
+| Work for the busiest core, slow mode | About 48%, down from 92% | 38%, looking for a peer |
+| Samples lost, slow mode | None | None in 15 minutes, but the radio kept stopping after the lock |
+| Radio stops after a lock, in 10 seconds | The cause is gone, in a model of the chip's cache | About 417, before the fix |
+| Pings answered, slow mode | | 4 of 5, 2 of them first try |
 | Samples lost, normal mode | None, down from 52% | None in 4 minutes, looking for a peer. No messages read yet |
 | Messages through first try, weak signal, slow mode | 62 of 66, up from 30 or fewer | Not yet |
-| Signal acquisition by scan, normal mode | Up to 48 kHz off, usually in 76 s. It couldn't get past 4 kHz before | Not yet |
+| Signal acquisition by scan, normal mode | Up to 48 kHz off, usually in 76 s. It couldn't get past 4 kHz before | Slow mode only: about 17 kHz off, in 7 minutes |
 | Signal acquisition with a pilot carrier, normal mode | Usually 13 s | Not yet |
 
 ## Challenges thus far
@@ -69,18 +71,19 @@ LoRat is still being worked out. These are the main things that have gone wrong 
 - **Starting up.** Real boards crashed or froze where the emulator didn't, and then every try at listening stopped early. Both are fixed, and a board now says where it stopped. Real boards also often wait in the chip's own installer when they get power. Pressing RST should start them.
 - **Finding each other.** Two boards' crystals can put them 48 kHz apart, and the receiver only looked 3.4 kHz either side. It now scans the whole width. That's slow, so there's also a pilot carrier to try, a plain tone sent first: about 13 seconds on simulated boards, instead of 76.
 - **Slow mode.** It missed a tenth of what it heard. A real board now misses about 0.01%.
+- **Keeping a lock.** Real boards have locked and answered pings, but not for long. Once locked, each board worked out the next patterns too slowly, which kept stopping its radio: about 417 times every 10 seconds. That's fixed on a PC. A real board will show if it was the whole reason.
 - **Reading a message.** The sums took longer than the radio could wait, so it would have stopped part way. Fixed on simulated boards.
 - **Agreeing on the time.** In slow mode, most pairs started with their clocks seconds apart. Fixed on simulated boards.
 
-The words used here are in the [glossary](docs/GLOSSARY.md). By their logs, two real boards have each read a message from the other, but no ping has been seen in a log yet. **[Read the full log](docs/CHALLENGES.md)** for the causes, the fixes and the commits.
+The words used here are in the [glossary](docs/GLOSSARY.md). By their logs, two real boards have locked and answered pings, 4 of 5, but the lock doesn't last yet. **[Read the full log](docs/CHALLENGES.md)** for the causes, the fixes and the commits.
 
 ## Roadmap
 
 What we're testing next, in order. A failed step means stopping to rethink, so this can change.
 
-1. **Slow mode on a board.** Nearly there: 6 minutes of listening with about 0.01% lost. Next is 10 minutes on the new, lighter firmware.
+1. **Slow mode on a board, with a lock.** 15 minutes with no samples lost, but the radio kept stopping once it had locked. Next is the same on the new firmware, which should hardly stop at all.
 2. **Tone strength.** [Measure how strong a tone a plain ESP32-S3 can send](docs/experiments/01-tone-power.md) next to its own Wi-Fi. If it's too weak, the plan changes.
-3. **Two boards hearing each other.** Each searches for the other by itself, up to 48 kHz off. Then a ping gets an answer. After that, the same with a pilot carrier.
+3. **Two boards hearing each other.** Each searches for the other by itself, up to 48 kHz off. Pings have been answered, 4 of 5. Next is a lock that lasts for all 20. After that, the same with a pilot carrier.
 4. **Normal mode.** By our sums it now keeps up. See if a board agrees.
 5. **Security on air.** The right key works. Wrong keys, old recordings and flooding never do.
 6. **Range.** Side by side with ESP-NOW, same spot and same day. The target is three times as far outside and twice as far indoors.
@@ -92,7 +95,7 @@ The pass marks are in [the plan](docs/PLAN.md). Results will go up [here](docs/e
 1. **A plain ESP32-S3** at each end, 2.4 GHz, no extra radio chip.
 2. **The Semtech LR2021** at 915 MHz, being looked into alongside it.
 
-There's now firmware for the **ESP32-S3 N16R8** and an Android app, **LoRat**: a copy of Ratcomms that uses LoRat as its only link. **By their logs, two real boards have each read a message from the other, but no ping has been seen in a log yet.** Most checks so far are on a PC, on simulated boards and in an emulator. See [firmware/README.md](firmware/README.md) for what's in it, what isn't, and what can only be checked on a board.
+There's now firmware for the **ESP32-S3 N16R8** and an Android app, **LoRat**: a copy of Ratcomms that uses LoRat as its only link. **By their logs, two real boards have locked and answered pings, 4 of 5, but the lock doesn't last yet.** Most checks so far are on a PC, on simulated boards and in an emulator. See [firmware/README.md](firmware/README.md) for what's in it, what isn't, and what can only be checked on a board.
 
 - Installing LoRat wipes the board. Going back is done with the Ratcomms app.
 - Transmitting is off at power-up, starts at low power, and stays between 2402 and 2449 MHz.

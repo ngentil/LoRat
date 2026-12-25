@@ -219,6 +219,10 @@ static int clocks(void) {
   start(-1700);
   if (!(B[0].p.peer[0].has_sess && B[1].p.has_clock)) { printf("sessions never started\n"); return 1; }
   run_for(30);
+  // Until its time check gets through, the RX only has the time to within half a slot. That can take a few tries, and a new session
+  int more = 0;
+  for (; B[1].p.clock_rough && more < 120; more += 5) run_for(5);
+  if (B[1].p.clock_rough) { printf("the time check never got through\n"); return 1; }
   int32_t d = (int32_t)(B[0].p.clock_at - B[1].p.clock_at) % (int32_t)(PROTO_SLOT_MS * 100000u);
   printf("clocks %d ms apart\n", d);
   return d > 1000 || d < -1000;
