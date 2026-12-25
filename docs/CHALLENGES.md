@@ -516,7 +516,7 @@ It dropped again about 3 minutes later. The TX heard the RX at -86 dBm then, aga
 - The receiver reads an answer's first byte at seven shifts, up to 1.4 kHz either way, and each later byte at three. The extra shifts have a higher pass mark.
 - The waits between tries are four times as long in slow mode.
 - A locked pair that's been quiet sends a [check-in](PROTOCOL.md#check-ins-and-getting-a-lock-back), so a drop is noticed. The board's light and the app then say so.
-- For 2 minutes after a drop, a board calls more often, and listens where the other one was.
+- For 2 minutes after a drop, a board calls more often, and listens where the other one was. The second fix, below, changed this.
 
 **Checked, simulated only.**
 
@@ -532,11 +532,26 @@ The times count from when a board noticed, which took 9 to 38 seconds. The next 
 
 **Tried, and taken out.** Waiting only 45 seconds before looking either side, not 2 minutes, to get back sooner after a 5 kHz jump. On simulated boards it was worse: in 3 of 4 runs they never locked again within 10 minutes, and the fourth took 357 seconds against 152.
 
+**Second fix, for big jumps.** After a 5 kHz jump, one board soon heard the other and answered it. But the asking board only listened for answers where its partner used to be, so it missed them until its own scan came round. That's also why the 45 second wait didn't help. Now:
+
+- While relocking, a board listens for answers in five places in turn: where its partner was, and 2.7 and 5.5 kHz either side.
+- Once it hears its partner, it goes straight there.
+- After a drop it listens where its partner was for 10 seconds, not 2 minutes, then goes back and forth between there and one step either side.
+
+Checked on simulated boards at 10 dB. These replace the relock times in the table above:
+
+| Test | Normal mode | Slow mode |
+|---|---|---|
+| Offset jumps 2.8 kHz | Back in 6 and 8 seconds, 2 runs | The lock held in two runs. In four it was back in 11, 19, 74 and 94 seconds |
+| Offset jumps 5 kHz | Back in 60 to 76 seconds, 4 runs | Back in 54, 69, 73 and 141 seconds, 4 runs |
+
+The next ping was answered every time. Two mistakes were found on the way. The first version tuned to the new place but still looked for the answer at the old one. The second always listened in the right place on the same try, one that got no answer, and took 201 seconds.
+
 **On a real board.** One board, the TX, runs 0.1.39 with its settings kept and no failed runs in its first minutes. It hasn't locked on this version yet, as its RX was silent.
 
-**Still open.** Whether drift is what drops the lock on real boards. A 1 kHz drift didn't drop it in the old code on simulated boards, so it takes a big one. A sudden 5 kHz jump is still slow to recover from. The fix hasn't been tried between two real boards yet.
+**Still open.** Whether drift is what drops the lock on real boards. A 1 kHz drift didn't drop it in the old code on simulated boards, so it takes a big one. A sudden 5 kHz jump can still take over 2 minutes in slow mode. Neither fix has been tried between two real boards yet.
 
-Commit: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070)
+Commits: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070), then BIGJUMP for big jumps
 
 ### 12. App and build faults
 

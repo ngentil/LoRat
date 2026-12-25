@@ -50,6 +50,8 @@ test: all ratcomms_tests
 	./twoboards relock 2800 10 1
 	TB_SLOW=1 ./twoboards relock 2800 10 2
 	TB_SLOW=1 ./twoboards relock 2800 10 4
+	./twoboards relock 5000 10 1
+	TB_SLOW=1 ./twoboards relock 5000 10 8
 	./twoboards tone
 	./twoboards find 0 6 1
 	./twoboards find 48000 6 2

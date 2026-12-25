@@ -120,6 +120,7 @@ static int looking(const air_t *a, int k) { const peer_t *q = &a->p->peer[k]; re
 // to where that was every other time, in case it was only switched off.
 static int place(const air_t *a, int k) {
   uint32_t n = a->slice[k];
+  if (a->p->peer[k].has_xtal && a->p->peer[k].drop_ms && (int32_t)(raw_ms(a->ch.raw) - a->p->peer[k].drop_ms) < (int32_t)PROTO_RELOCK_MS && n > 3) n = n % 4;
   int from = 0;
   if (a->p->peer[k].has_xtal) {
     from = a->home[k];
@@ -130,9 +131,20 @@ static int place(const air_t *a, int k) {
   int at = from + (int)((n + 1) / 2) * (n & 1 ? SLICE : -SLICE);
   return at > EDGE ? at - (2 * SLICES + 1) * SLICE : at < -EDGE ? at + (2 * SLICES + 1) * SLICE : at;
 }
+// Where to listen for the answer to a "lost". It's where the partner was last heard, every other time. The rest take turns at AIM and twice
+// AIM either side: an answer's first byte is read up to 1.4 kHz off, so together they cover 7 kHz each way with no gaps. Without this, a
+// board that has been found by its partner can't hear it answer until its own scan comes round to the right place.
+#define AIM 6
+static int aimed(const air_t *a, int k) {
+  static const int8_t OUT[5] = {0, AIM, -AIM, 2 * AIM, -2 * AIM};
+  // heard in the last minute, and since the lock was lost: it's there, so don't look anywhere else
+  const uint32_t f = a->found_ms[k];
+  if (!looking(a, k) || (f && raw_ms(a->ch.raw) - f < 60000 && (int32_t)(f - a->p->peer[k].drop_ms) > 0)) return a->home[k];
+  return a->home[k] + OUT[a->aim % 5];
+}
 int air_tune(const air_t *a) {
   if (a->ch.rx.reading || a->expecting) return a->tuned;
-  if (a->tx_due) return a->out.expect && a->p->peer[a->out.peer].has_xtal ? a->home[a->out.peer] : a->tuned;   // ready for its answer
+  if (a->tx_due) return a->out.expect && a->p->peer[a->out.peer].has_xtal ? a->out.slot ? a->home[a->out.peer] : aimed(a, a->out.peer) : a->tuned;   // ready for its answer
   if (a->meter_end || a->listen < 0) return 0;
   // a TX that's in touch with some of its RXs doesn't go looking all over for one that has gone quiet: it'd miss the others
   if (a->pilot_end && looking(a, a->listen)) {
@@ -152,12 +164,13 @@ int air_searching(const air_t *a, int k, int *at, int *of) {
   *of = 2 * SLICES + 1; *at = (int)(a->slice[k] / (a->p->peer[k].has_xtal ? 2 : 1)) % *of + 1;
   return 1;
 }
+#define RELOCK_STAY_MS 10000u           // the first stay where it was, after a lock is lost. Not counting time spent sending
 static uint32_t dwell_raw(const air_t *a) {
   const int k = a->listen;
   // where it was last heard gets three times as long to start with: that's where it nearly always still is
   // and one whose lock has only just been lost hasn't gone anywhere: stay with it
   const peer_t *q = &a->p->peer[k];
-  if (q->has_xtal && q->drop_ms && (int32_t)(raw_ms(a->ch.raw) - q->drop_ms) < (int32_t)PROTO_RELOCK_MS && !a->slice[k]) return PROTO_RELOCK_MS * (RAW_HZ / 1000);
+  if (q->has_xtal && q->drop_ms && (int32_t)(raw_ms(a->ch.raw) - q->drop_ms) < (int32_t)PROTO_RELOCK_MS && !a->slice[k]) return RELOCK_STAY_MS * (RAW_HZ / 1000);
   return DWELL_MS * (RAW_HZ / 1000) * (a->slow ? SLOW : 1) * (q->has_xtal && !a->slice[k] ? 3 : 1);
 }
 // Something came from this partner while the receiver was tuned to a->tuned, and it was this many half spots off that.
@@ -168,6 +181,7 @@ static void found(air_t *a, int k, int shift) {
   int off = h - 2 * a->home[k];
   if (first || off > 6 || off < -6) a->home[k] = h >= 0 ? (h + 1) / 2 : -((1 - h) / 2);
   a->slice[k] = 0; a->dwell = 0; a->hint_until = 0; a->hint_misses = 0;
+  a->found_ms[k] = raw_ms(a->ch.raw) | 1;
 }
 void air_pilot(air_t *a, uint32_t now_ms, int on) {
   a->hint_until = 0; a->hint_misses = 0; a->meter_end = 0;
@@ -367,6 +381,7 @@ int air_poll(air_t *a, uint64_t now_raw, int budget) {
     a->out.nsym += n;
   }
   if (a->out.peer != a->listen) air_rekey(a, a->out.peer);   // its answer comes with that pair's key
+  if (!a->out.slot) a->aim = (a->aim + (a->out.attempt ? 1 : 2)) % 5;   // one further on for each new call, so a place isn't always on the same try
   a->tx_due = 1; a->tx_at = now_raw;
   return 1;
 }
@@ -382,6 +397,7 @@ void air_sent(air_t *a, uint64_t start_raw, uint64_t end_raw) {
   // An answer has no listen-up to find it by, so it can only be read once we know how far off the partner's crystal is. Until then
   // don't try: go on listening for a message of its own.
   int shift = half_spots(q) - 2 * a->tuned;
+  if (q->has_xtal && !a->out.slot) shift += 2 * (aimed(a, a->out.peer) - a->home[a->out.peer]);   // the answer is looked for there, not where it was
   if (!q->has_xtal || shift < -LANES || shift > LANES - 1) { proto_no_answer(a->p, raw_ms(end_raw)); return; }
   // The answer starts gap_ms after our last pip. Start the receiver's quarters a few before it, so one lands exactly on it, and
   // read it there, at the shift the pair was last heard at.

@@ -54,7 +54,7 @@ What each improvement does on simulated boards, and what a real one has shown so
 | Work for the busiest core, slow mode | About 48%, down from 92% | 38%, looking for a peer and when locked |
 | Samples lost, slow mode | None | None in 40 minutes, with several locks |
 | Radio stops after a lock, in 10 seconds | The cause is gone, in a model of the chip's cache | Hardly ever: twice in 40 minutes. About 417 before the fix |
-| Lock back after it drops, slow mode | 33 to 131 seconds, after a 2.8 kHz jump | About 14 minutes, before the fix |
+| Lock back after it drops, slow mode | 11 to 94 seconds after a 2.8 kHz jump, 54 to 141 after 5 kHz | About 14 minutes, before the fix |
 | Pings answered, slow mode | | 126 of 129, 85 of them first try |
 | Pings answered after the chip's clock jumps | All 16, up from none after an RX's clock went back | A real RX's clock jumped twice, before the fix. The fix isn't on a board yet |
 | Samples lost, normal mode | None, down from 52% | None in 4 minutes, looking for a peer. No messages read yet |
@@ -73,7 +73,7 @@ LoRat is still being worked out. These are the main things that have gone wrong 
 - **Starting up.** Real boards crashed or froze where the emulator didn't, and then every try at listening stopped early. Both are fixed, and a board now says where it stopped. Real boards also often wait in the chip's own installer when they get power. Pressing RST should start them.
 - **Finding each other.** Two boards' crystals can put them 48 kHz apart, and the receiver only looked 3.4 kHz either side. It now scans the whole width. That's slow, so there's also a pilot carrier to try, a plain tone sent first: about 13 seconds on simulated boards, instead of 76.
 - **Keeping a lock.** Real boards have locked and answered pings, but not for long. Once locked, each board worked out the next patterns too slowly, which kept stopping its radio: about 417 times every 10 seconds. That's fixed, and real boards show it. They then answered 51 pings in a row, but a ping still fails now and then and drops the lock.
-- **Getting a lock back.** Two real boards took 14 minutes to lock again, though they could still hear each other. Answers were missed when the boards' frequencies drifted, and in slow mode both kept sending at once. The new firmware looks wider, waits longer, checks in when it's quiet, and says when a lock drops. On simulated boards in slow mode it's back in half a minute to about 2 minutes.
+- **Getting a lock back.** Two real boards took 14 minutes to lock again, though they could still hear each other. Answers were missed when the boards' frequencies drifted, and in slow mode both kept sending at once. The new firmware looks wider, waits longer, checks in when it's quiet, and says when a lock drops. On simulated boards in slow mode it's back in 11 seconds to about 2½ minutes, even after a big jump.
 - **A clock that jumps.** A real RX's clock jumped back 14 minutes, and later forwards 35. After the first it went silent, though it could still hear. The firmware now notices and puts it right, on simulated boards. Why it jumps isn't known.
 
 The words used here are in the [glossary](docs/GLOSSARY.md). By their logs, two real boards have locked and answered 126 of 129 pings in slow mode, but the lock still drops. **[Read the full log](docs/CHALLENGES.md)** for the causes, the fixes and the commits.
