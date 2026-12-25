@@ -388,6 +388,8 @@ The old search only covered 3.4 kHz either side, so it would have missed this TX
 
 **Heard again, live.** At 21:36 the app showed the RX had heard the TX a minute before, on firmware 0.1.35 and after the RX's restart. It wasn't locked. The RX had no session, so what it heard was the TX asking for a new one ("lost"). That means the TX had no session either. To lock, the TX has to hear the RX, and that's the way round not yet seen.
 
+By 21:40 the RX had saved a new offset for the TX, -16.9 kHz against -16.5 kHz before. That's 0.2 parts per million apart, so the two readings agree. The RX was then restarted twice, once by being plugged in again and once by an update to the firmware it already had, so that search never got to finish.
+
 **The owner also reports** that the app's link test showed a lock and had started its 20 pings, then stopped and lost it. The app only starts the pings when the board says it's locked both ways. The report from that test hasn't been read yet, so this isn't confirmed.
 
 **Losing the lock.** A restart drops it, as the session is only kept while the board has power. So does one message that gets no answer in five tries: the board then starts a new session, and in slow mode that can take minutes. Which one it was isn't known.
