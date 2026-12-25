@@ -71,6 +71,12 @@ final class LoRatText {
         return b.toString();
     }
 
+    /** Automatic power and gain, for the board's own line. Nothing when it's off. */
+    static String auto(JSONObject l) {
+        int m = l.optInt("auto");
+        return m == 1 ? ". Automatic power and gain: watching" : m == 2 ? ". Automatic: using " + l.optInt("now_dbm") + " dBm and RX gain " + l.optInt("now_gain") + " now" : "";
+    }
+
     static String snr(int x2) { return String.format(Locale.ROOT, "%.1f dB", x2 / 2.0); }
 
     /** One line for a finished message: {"result","answered","tries","rtt_ms","answer",...} from {"cmd":"lorat","do":"result"}. */
@@ -102,6 +108,7 @@ final class LoRatText {
                 if (r.has("their_gain")) {
                     s += ". It has TX power " + power(r.optInt("their_power_dbm"), r.optInt("their_boost")) + ", RX gain " + r.optInt("their_gain");
                     if (r.optString("their_levels").equals("trial")) s += ". On trial: it goes back in 300 seconds unless a ping gets through";
+                    else if (r.optString("their_levels").equals("automatic")) s += ". It's on automatic, so it sets its own";
                     else if (r.optString("their_levels").equals("went back")) s += ". The last change didn't get through, so it went back";
                 } else if (ans.equals("unknown")) s += ". It needs newer firmware";
                 break;

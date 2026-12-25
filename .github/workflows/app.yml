@@ -13,6 +13,7 @@ on:
       - 'gradle.properties'
       - 'gradle/**'
       - '.github/workflows/app.yml'
+      - 'tools/downloads/**'
   workflow_dispatch:
 
 permissions:
@@ -97,4 +98,9 @@ jobs:
         run: |
           FW=$(cat lorat-app/src/main/assets/fw/VERSION)
           { echo "LoRat app $VERSION, carrying firmware $FW. Not tested on a board."; echo; sed '/^#/d' lorat-app/CHANGES.txt; } > notes.md
-          gh release create "lorat-app-v$VERSION" "out/LoRat-$VERSION.apk" --target "$GITHUB_SHA" --title "LoRat $VERSION" --notes-file notes.md --latest
+          # The README's download links point at the newest release, so these names must stay the same
+          cp "out/LoRat-$VERSION.apk" out/LoRat.apk
+          mkdir -p fwpkg && gh release download "lorat-fw-$FW" -p 'lorat*.bin' -p SHA256SUMS -D fwpkg --clobber
+          (cd fwpkg && sha256sum -c SHA256SUMS && echo "0.1.${FW#b}" > VERSION)
+          python3 tools/downloads/make.py out fwpkg
+          gh release create "lorat-app-v$VERSION" "out/LoRat-$VERSION.apk" out/LoRat.apk out/lorat-flasher.zip out/lorat-simulation.zip --target "$GITHUB_SHA" --title "LoRat $VERSION" --notes-file notes.md --latest

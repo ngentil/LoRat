@@ -13,14 +13,14 @@ import android.widget.TextView;
 
 /**
  * "What the light means": every status light pattern, animated exactly as the board shows it
- * (firmware main.cpp updateLed and lightName), with what it means and what to do. One colour, one meaning:
- * green = healthy, blue = phone or Bluetooth, amber = warning, red = fault, white = traffic.
+ * (firmware/src/lorat.cpp, lightNow and lightShow), with what it means and what to do. Steady green is locked. Anything that moves isn't:
+ * blue = looking, orange = lock dropped, purple = not set up, red = fault, white = traffic.
  * Self-contained (plain Android), so the rider app carries a copy of this file.
  */
 final class Lights {
     private Lights() {}
 
-    static final int GREEN = 0xFF22C55E, BLUE = 0xFF3B82F6, AMBER = 0xFFF59E0B, RED = 0xFFEF4444, WHITE = 0xFFF1F5F9;
+    static final int GREEN = 0xFF22C55E, BLUE = 0xFF3B82F6, ORANGE = 0xFFF97316, PURPLE = 0xFFA855F7, RED = 0xFFEF4444, WHITE = 0xFFF1F5F9;
 
     /** What colour the light is at time t (ms), or 0 for off. */
     interface Pattern { int at(long t); }
@@ -41,35 +41,29 @@ final class Lights {
     }
 
     static final Row[] ROWS = {
-        new Row("All good", "ok", "Green, double flash", "Working normally.",
-                t -> doubleFlash(t, 2000, 120) ? GREEN : 0),
-        new Row(null, "ble", "Blue, double flash", "Working, and Bluetooth is on: open for a phone, or a phone is connected by Bluetooth. "
-                + "A phone on the USB cable leaves it green. Goes back to green once Bluetooth closes.",
-                t -> doubleFlash(t, 2000, 120) ? BLUE : 0),
-        new Row(null, "msg", "White, quick flash", "A message just came through. It shows over any other colour.",
-                t -> { long x = t % 2000; return x >= 1300 && x < 1380 ? WHITE : doubleFlash(t, 2000, 120) ? GREEN : 0; }),
-        new Row("Setting up", "unset", "Blue, 1 second on, 1 second off", "Not set up yet. Tap Set up this board in the app.",
-                t -> (t / 1000) % 2 == 1 ? BLUE : 0),
-        new Row(null, "pair", "Red, blue, green in turn", "Pairing is open for 3 minutes. Finish pairing in the app.",
-                t -> new int[]{RED, BLUE, GREEN}[(int) ((t / 400) % 3)]),
-        new Row(null, "find", "Its own colour, quick double strobe", "Someone tapped Blink in the app to find this board. An RX strobes in its colour "
-                + "in the app; a TX, or a board on older firmware, in white. It stops by itself.",
-                t -> { long x = t % 400; return x < 40 || (x >= 100 && x < 140) ? 0xFFF97316 : 0; }),
-        new Row(null, "claim", "One colour, flashing", "A phone wants to set this board up. Check it's the same colour as on the phone, then press BOOT: it goes solid. "
-                + "Different colour? Stop, it's the wrong board.",
-                t -> (t / 400) % 2 == 1 || (t % 6000) > 3600 ? 0xFFD946EF : 0),
-        new Row("Needs a look", "partner", "Red, fast flashing", "Lost contact with its peer. Check the other board has power and is in range.",
-                t -> (t / 150) % 2 == 1 ? RED : 0),
-        new Row(null, "missing", "Amber, three quick flashes", "A peer hasn't answered for 15 minutes, or the time set for the group, "
-                + "usually after a power cut. The app names it. Switch that board off and on, or plug it in by USB. It stops by itself once the peer answers. "
-                + "An RX that lost its TX shows fast red instead.",
-                t -> { long x = t % 2000; return x < 120 || (x >= 240 && x < 360) || (x >= 480 && x < 600) ? AMBER : 0; }),
-        new Row(null, "radio", "Red, solid", "Something on this board has failed, like its radio. Turn it off and on. Still red? Reinstall the firmware.",
-                t -> RED),
-        new Row(null, "plain", "Amber, double flash", "Working, but encryption is off. Turn it on unless you're just testing.",
-                t -> doubleFlash(t, 2000, 120) ? AMBER : 0),
-        new Row(null, "off", "No light", "No power, no firmware, or this board has no light. Check the power, then reinstall the firmware. "
-                + "While an RX is being set up or its outputs tested, the light is off on purpose and comes back by itself.",
+        new Row("Locked", "locked", "Green, steady", "Locked. The two boards hear each other, both ways.",
+                t -> GREEN),
+        new Row(null, "msg", "White, quick flash", "A message just came in from the other board. It shows over the green, blue and orange ones.",
+                t -> { long x = t % 2000; return x >= 1300 && x < 1450 ? WHITE : GREEN; }),
+        new Row("Getting a lock", "looking", "Blue, 1 second on, 1 second off", "Looking for the other board. In slow mode this can take several minutes. "
+                + "Check the other board has power, and is on the same channel and mode.",
+                t -> t % 2000 < 1000 ? BLUE : 0),
+        new Row(null, "half", "Blue and green in turn", "It has heard the other board, and is waiting for proof that the other board hears it. Nearly there.",
+                t -> t % 1000 < 500 ? GREEN : BLUE),
+        new Row(null, "dropped", "Orange, fast flashing", "The lock dropped, and it's trying to get it back. Check the other board has power and is in range.",
+                t -> t % 300 < 150 ? ORANGE : 0),
+        new Row("Setting up", "unset", "Purple, 1 second on, 1 second off", "Not set up yet. Tap Set up this board in the app.",
+                t -> t % 2000 < 1000 ? PURPLE : 0),
+        new Row(null, "input", "Lights up with an input", "The app is watching this board's inputs while you set them up. It shows the colour of the one that's on.",
+                t -> t % 3000 < 900 ? GREEN : 0),
+        new Row(null, "find", "White, fast flashing", "Someone tapped Blink in the app to find this board. It stops by itself.",
+                t -> t % 200 < 100 ? WHITE : 0),
+        new Row("Needs a look", "radio", "Red, 1 second on, 1 second off", "The radio didn't start. Press RST. Still red? Reinstall the firmware. LoRat needs an ESP32-S3 N16R8.",
+                t -> t % 2000 < 1000 ? RED : 0),
+        new Row(null, "hot", "Red, double flash", "The chip is too hot, so it has stopped sending. Put it somewhere cooler, or turn the TX power down. It carries on by itself.",
+                t -> doubleFlash(t, 2000, 150) ? RED : 0),
+        new Row(null, "off", "No light", "No power, or the board is stuck in the chip's installer, which can happen when it gets power. Press RST. "
+                + "Still nothing? Reinstall the firmware. The app also turns the light off for a moment during setup.",
                 t -> 0),
     };
 

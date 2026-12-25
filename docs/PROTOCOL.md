@@ -111,7 +111,7 @@ Someone without the key can't read any of it. They can still see that something 
 | Tool | What comes back after "done" | Time |
 |---|---|---|
 | **Ping** | Nothing. "Done" means "I'm here". The TX shows how many tries it took | 0.43 s |
-| **Signal** | 2 bytes, how strong the RX heard you: RSSI in dBm, and SNR in dB | 0.71 s |
+| **Signal** | 2 bytes, how strong the RX heard you: RSSI in dBm, and SNR in dB. The question can carry the same 2 bytes, to say how you heard the RX | 0.71 s |
 | **Status** | 1 byte: battery (mains, good, low, nearly flat), health (fine, warning, fault), main output on or off, and whether it has restarted since last asked | 0.57 s |
 | **Health** | 5 bytes: the other board's chip temperature, minutes since power-up, locks dropped and clock jumps. Older firmware answers "unknown" | 1.13 s |
 | **Power and gain** | 4 bytes: the other board's TX power in dBm, boost, RX gain, and whether the last change was kept, is on trial or went back. The same message can [set them](#setting-a-peers-power-and-gain). Older firmware answers "unknown" | About 1 s |
@@ -148,6 +148,28 @@ A bad setting could cut the link with nobody near the board. So the board that's
 - A second change during a trial gets "busy". A change made over USB ends the trial.
 - Setting the power turns boost off. Boost can't be set over LoRat.
 - Any board with the pair's key can do this, TX or RX. A TX with several RXs only checks with the one that asked, so the others could still lose it.
+
+### Automatic power and gain
+
+Each board can look after its own TX power and RX gain. It's a setting on each board: **off** (as it comes), **watch** (log what it would do, change nothing) or **on**. The code is [`firmware/src/auto.c`](../firmware/src/auto.c). It works with one peer so far.
+
+**What it goes by.** With this on, check-ins are Signal messages, so both boards learn how well they hear and are heard. The SNR a board reports is a rough score of how far the tones stood out, not a measured SNR. On real boards it has moved a lot at the same strength. So the board doesn't trust it to say what's wrong: it tries a change and sees if the score gets better.
+
+It averages four readings, then makes one change at most:
+
+| What it sees | What it does |
+|---|---|
+| A message so strong that the receiver is nearly swamped | RX gain down 6, at once |
+| The peer hears it weakly, or messages need more tries | TX power up 2 dB. Then no power down for a while |
+| It hears the peer weakly | Tries RX gain 6 up, or down if up was no good. Not clearly better: it goes back |
+| The peer hears it with plenty to spare, four times running | TX power down 2 dB |
+| The lock drops, or nothing is answered for 300 seconds | Back to your TX power, and the last RX gain that worked |
+| Still no lock | Every other turn it tries a different RX gain |
+
+- **It never goes above the TX power you've set.** Your settings are where it starts, and what it picks isn't saved.
+- While it's on, a peer can read its power and gain but not set them.
+- **All the numbers are in one list,** `auto_set`, and can be changed over USB without new firmware. The first ones are guesses. `{"cmd":"lorat","do":"auto"}` shows them, and the last 24 changes with the reason for each.
+- It doesn't tune its own numbers. That's done by hand, from logs.
 
 ### Dummy messages
 

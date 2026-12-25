@@ -211,6 +211,7 @@ final class LoRat extends LivePage {
         a.row(set, "TX power", "How hard this board sends, in dBm. More reaches further, and runs hotter. Starts low and goes up 2 dB at a time", v -> powerPage());
         a.row(set, "Mode", "Normal or slow. Slow holds every tone four times as long, so weaker signals get through, but messages take longer. Both boards must match", v -> speedPage());
         a.row(set, "RX gain", "How much this board turns up what it hears. 40 for boards in the same room, 60 or more further apart. Too high up close and it's swamped", v -> gainPage());
+        a.row(set, "Automatic power and gain", "This board picks its own TX power and RX gain from how well the two hear each other. Watch only logs what it would do. New: only tried on simulated boards", v -> autoPage());
         a.row(set, "The other board's power and gain", "Changes the peer's TX power or RX gain over LoRat. If no ping gets through in 300 seconds, it goes back by itself", v -> theirLevels());
         a.row(set, "Channel", "The frequency both boards use, 2402 to 2449 MHz. They must match. Try another if Wi-Fi is busy on this one", v -> channelPage());
         a.row(set, "Dummy messages", "Sends now and then when there's nothing to say, so quiet times don't stand out", v -> dummyPage());
@@ -230,6 +231,7 @@ final class LoRat extends LivePage {
             if (l == null) return;
             String s = (l.optBoolean("radio") ? "Radio on" : l.optBoolean("psram") ? "The radio didn't start" : "No PSRAM: LoRat needs an ESP32-S3 N16R8")
                     + ". " + l.optLong("khz") / 1000.0 + " MHz, " + l.optInt("dbm") + " dBm" + (l.optInt("boost") > 0 ? " + boost " + l.optInt("boost") : "") + (l.optBoolean("slow") ? ", slow" : "") + ". Chip " + l.optInt("temp_x10") / 10.0 + " °C"
+                    + LoRatText.auto(l)
                     + (l.has("trial_s") ? ". A peer changed the power or gain: on trial, " + l.optInt("trial_s") + " s left" : "")
                     + (l.optBoolean("too_hot") ? ", too hot to send" : "") + ".\nSwitch outputs: " + (l.optBoolean("switch") ? "on" : "off")
                     + (l.optInt("would_have_switched") > 0 ? " (it would have switched " + l.optInt("would_have_switched") + " times)" : "")
@@ -383,6 +385,13 @@ final class LoRat extends LivePage {
         new android.app.AlertDialog.Builder(a).setTitle("RX gain (now " + now + ")").setItems(items, (d, w) -> setLoRat("gain", g[w], null)).show();
     }
 
+    private void autoPage() {
+        int now = link == null ? 0 : link.optInt("auto");
+        String[] items = {"Off", "Watch: change nothing, only log it", "On: never above the TX power you've set"};
+        items[Math.max(0, Math.min(2, now))] += " (now)";
+        new android.app.AlertDialog.Builder(a).setTitle("Automatic power and gain").setItems(items, (d, w) -> setLoRat("auto", w, null)).show();
+    }
+
     /** Asks the peer what it has now, then offers the changes it would take. */
     private void theirLevels() {
         if (LinkCheck.inUse(a)) return;
@@ -438,6 +447,7 @@ final class LoRat extends LivePage {
             for (String c : new String[]{"info", "partners", "stats", "selftest"}) {
                 try { b.append(c).append(": ").append(ask(cmd("cmd", c), 4000)).append("\n"); } catch (Exception ignored) {}
             }
+            try { b.append("auto: ").append(ask(cmd("cmd", "lorat", "do", "auto"), 4000)).append("\n"); } catch (Exception ignored) {}
             Map<String, byte[]> f = new LinkedHashMap<>();
             f.put("lorat-board.txt", b.toString().getBytes(StandardCharsets.UTF_8));
             ui.post(() -> a.shareFiles(f, "LoRat board numbers", "The board's numbers. No keys are in it."));

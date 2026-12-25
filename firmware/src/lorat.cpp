@@ -8,6 +8,7 @@
 
 extern "C" {
 #include "air.h"
+#include "auto.h"
 #include "hw.h"
 #include "json.h"
 #include "proto.h"
@@ -45,6 +46,7 @@ struct Cfg {
   int dbm;                       // by the maker's scale
   int boost;                     // steps past the maker's setting for its tone (0 to 10), for messages too
   bool slow;                     // slow mode: every pip four times as long, for range. Both boards must agree
+  int autoMode; bool hasAutoSet; int16_t autoSet[AUTO_NUMBERS];   // automatic power and gain, and its numbers (auto.h)
   int gain;                      // how hard the radio listens, 35 to 76. 0 = the usual 60
   bool sw;                       // Let LoRat switch outputs
   uint32_t dummyS;               // dummy messages: average gap in seconds, 0 = off
@@ -87,8 +89,12 @@ static uint32_t lastTempCheck; static int lastTemp = -1000; static bool tooHot;
 static uint32_t lightQuietUntil, blinkUntil;
 static char lineOut[3584] __attribute__((section(".dram1_bss")));
 
-int lorat_tx_dbm(void) { return cfg.dbm; }
-int lorat_tx_boost(void) { return cfg.boost; }
+static_assert(sizeof(auto_set_t) == AUTO_NUMBERS * sizeof(int16_t), "the numbers, in order");
+static auto_t &AU = auto_board;
+static bool autoGain;              // the gain has changed, and waits for a gap
+int lorat_tx_dbm(void) { return AU.mode == AUTO_ON ? AU.dbm : cfg.dbm; }
+static int gainNow() { return AU.mode == AUTO_ON ? AU.gain : cfg.gain ? cfg.gain : 60; }
+int lorat_tx_boost(void) { return AU.mode == AUTO_ON && AU.dbm < cfg.dbm ? 0 : cfg.boost; }
 static int triedDbm, triedBoost;  // the strongest settings tried since power-up: these can be picked in one go
 air_t *lorat_air(void) { return radioUp ? &A : nullptr; }
 
@@ -263,6 +269,16 @@ static const char *configFrom(const jdoc_t *d, int o, Cfg &c, bool wipeLists) {
     if ((t = json_get(d, lo, "boost")) >= 0) c.boost = (int)json_int(d, t, 0);
     if ((t = json_get(d, lo, "slow")) >= 0) c.slow = json_bool(d, t, 0);
     if ((t = json_get(d, lo, "gain")) >= 0) c.gain = (int)json_int(d, t, 0);
+    if ((t = json_get(d, lo, "auto")) >= 0) c.autoMode = (int)json_int(d, t, 0);
+    if ((t = json_get(d, lo, "auto_set")) >= 0) {        // the numbers, in the order they have in auto.h. An empty list: back to the usual ones
+      const int n = d->t[t].type == J_ARR ? d->t[t].size : -1;
+      if (n != 0 && n != AUTO_NUMBERS) return "auto_set is a list of 10 numbers, or an empty one";
+      c.hasAutoSet = n != 0;
+      for (int i = 0; i < n; i++) {
+        const long v = json_int(d, json_at(d, t, i), -30000);
+        c.autoSet[i] = (int16_t)(v < -30000 ? -30000 : v > 30000 ? 30000 : v);
+      }
+    }
     if ((t = json_get(d, lo, "xtal")) >= 0)   // kept by the board itself
       for (int i = 0; i < d->t[t].size && i < PROTO_PEERS; i++) {
         int e = json_at(d, t, i);
@@ -280,6 +296,9 @@ static const char *configFrom(const jdoc_t *d, int o, Cfg &c, bool wipeLists) {
   if (c.dbm < 0 || c.dbm > 20) return "power is 0 to 20 dBm by the maker's scale";
   if (c.boost < 0 || c.boost > 14) return "boost is 0 to 14";
   if (c.gain && (c.gain < 35 || c.gain > 76)) return "RX gain is 35 to 76";
+  if (c.autoMode < AUTO_OFF || c.autoMode > AUTO_ON) return "auto is 0 off, 1 watch or 2 on";
+  if (c.autoMode && c.nPeers > 1) return "Automatic power and gain only works with one peer so far";
+  if (c.hasAutoSet) { const char *e = auto_check((const auto_set_t *)c.autoSet); if (e) return e; }
   if (c.dummyS && (c.dummyS < 5 || c.dummyS > 86400)) return "dummy messages: every 5 seconds to every 24 hours";
   return nullptr;
 }
@@ -354,6 +373,8 @@ static void configTo(jw_t *w, const Cfg &c, bool withKey) {
   if (c.boost) jw_int(w, "boost", c.boost);
   if (c.gain) jw_int(w, "gain", c.gain);
   if (c.slow) jw_bool(w, "slow", 1);
+  if (c.autoMode) jw_int(w, "auto", c.autoMode);
+  if (c.hasAutoSet) { jw_arr(w, "auto_set"); for (int i = 0; i < AUTO_NUMBERS; i++) jw_int(w, 0, c.autoSet[i]); jw_end_arr(w); }
   jw_bool(w, "switch", c.sw);
   jw_uint(w, "dummy_s", c.dummyS);
   if (withKey) {
@@ -370,7 +391,7 @@ static void configTo(jw_t *w, const Cfg &c, bool withKey) {
 // restart brings the old one back too.
 #define TRIAL_MS 300000u
 #define TRIAL_PING_MS 10000u
-enum { LV_KEPT = 0, LV_TRIAL = 1, LV_WENT_BACK = 2 };
+enum { LV_KEPT = 0, LV_TRIAL = 1, LV_WENT_BACK = 2, LV_AUTO = 3 };
 static struct { int on;                    // 0 no, 1 waiting until the answer has gone, 2 on trial
   int peer, dbm, gain, oldDbm, oldBoost, oldGain, state; bool pinged; uint32_t at, pingAt; } trial;
 static void levelsBack() {
@@ -382,6 +403,10 @@ static void levelsBack() {
   trial.on = 0;
 }
 static int levelsAnswer(int first, uint8_t *ans) {
+  if (AU.mode == AUTO_ON) {
+    ans[0] = (uint8_t)first; ans[1] = (uint8_t)lorat_tx_dbm(); ans[2] = (uint8_t)lorat_tx_boost(); ans[3] = (uint8_t)AU.gain; ans[4] = LV_AUTO;
+    return 5;
+  }
   const bool next = trial.on == 1;
   ans[0] = (uint8_t)first; ans[1] = (uint8_t)(next ? trial.dbm : cfg.dbm); ans[2] = (uint8_t)(next && trial.dbm != cfg.dbm ? 0 : cfg.boost);
   ans[3] = (uint8_t)(next ? trial.gain : cfg.gain ? cfg.gain : 60); ans[4] = (uint8_t)(trial.on ? LV_TRIAL : trial.state);
@@ -390,11 +415,11 @@ static int levelsAnswer(int first, uint8_t *ans) {
 // From a peer: nothing changes yet, as the answer has to go out first.
 static int levelsAct(int peer, const uint8_t *msg, int len, uint8_t *ans) {
   if (len == 1) return levelsAnswer(ANS_DONE, ans);
-  if (len != 3) return levelsAnswer(ANS_REFUSED, ans);
+  if (len != 3 || AU.mode == AUTO_ON) return levelsAnswer(ANS_REFUSED, ans);   // it sets its own when it's automatic
   if (trial.on) return levelsAnswer(ANS_BUSY, ans);
-  const int gainNow = cfg.gain ? cfg.gain : 60, dbm = msg[1] == 255 ? cfg.dbm : msg[1], gain = msg[2] ? msg[2] : gainNow;
+  const int was = cfg.gain ? cfg.gain : 60, dbm = msg[1] == 255 ? cfg.dbm : msg[1], gain = msg[2] ? msg[2] : was;
   if (dbm > 20 || gain < 35 || gain > 76 || (dbm > cfg.dbm + 2 && dbm > triedDbm)) return levelsAnswer(ANS_REFUSED, ans);   // up one step at a time here too
-  if (dbm == cfg.dbm && gain == gainNow) { trial.state = LV_KEPT; return levelsAnswer(ANS_DONE, ans); }
+  if (dbm == cfg.dbm && gain == was) { trial.state = LV_KEPT; return levelsAnswer(ANS_DONE, ans); }
   trial.on = 1; trial.peer = peer; trial.dbm = dbm; trial.gain = gain; trial.pinged = false;
   trial.at = hw_ms() + (cfg.slow ? 8000 : 2000);
   return levelsAnswer(ANS_DONE, ans);
@@ -466,7 +491,7 @@ static void applyConfig() {
   } else radioUp = false;
   uint32_t want = cfg.khz ? cfg.khz * 1000u : 2425000000u;
   if (radioUp && !hw_set_channel(want, &fcHz)) radioUp = false;
-  if (radioUp && !hw_set_gain(cfg.gain ? cfg.gain : 60)) radioUp = false;
+  if (radioUp && !hw_set_gain(gainNow())) radioUp = false;
   if (timeKeep.known()) proto_set_time(&P, hw_ms(), ((uint64_t)timeKeep.local(hw_ms()) + 1577836800ull) * 1000ull);
   uint32_t nodes[PROTO_PEERS];
   for (int i = 0; i < cfg.nPeers; i++) nodes[i] = idOf(cfg.peers[i]);
@@ -582,7 +607,7 @@ static void doneJson(jw_t *w, const proto_done_t &d) {
     } break;
     case B_LEVELS: if (d.ans_len >= 5) {
       jw_int(w, "their_power_dbm", a[1]); jw_int(w, "their_boost", a[2]); jw_int(w, "their_gain", a[3]);
-      jw_str(w, "their_levels", a[4] == LV_TRIAL ? "trial" : a[4] == LV_WENT_BACK ? "went back" : "kept");
+      jw_str(w, "their_levels", a[4] == LV_TRIAL ? "trial" : a[4] == LV_WENT_BACK ? "went back" : a[4] == LV_AUTO ? "automatic" : "kept");
     } break;
     case B_TIME: if (d.ans_len >= 3) jw_int(w, "ms_into_slot", a[1] << 8 | a[2]); break;
     default: break;
@@ -786,6 +811,7 @@ static void linkJson(jw_t *w, uint32_t now) {
   char h[9];
   jw_key_obj(w, "lorat");
   jw_bool(w, "radio", radioUp); jw_bool(w, "psram", hw_psram_ok()); jw_bool(w, "set_up", linkUp);
+  if (AU.mode) { jw_int(w, "auto", AU.mode); jw_int(w, "now_dbm", lorat_tx_dbm()); jw_int(w, "now_gain", gainNow()); }
   if (trial.on == 2) jw_int(w, "trial_s", (int32_t)(trial.at - now) > 0 ? (int)((trial.at - now) / 1000) : 0);   // a peer's setting, and how long it has left to prove itself
   jw_uint(w, "khz", fcHz / 1000); jw_int(w, "dbm", cfg.dbm); jw_int(w, "boost", cfg.boost); jw_int(w, "gain", cfg.gain ? cfg.gain : 60); jw_bool(w, "slow", cfg.slow); jw_bool(w, "switch", cfg.sw);
   jw_uint(w, "dummy_s", cfg.dummyS); jw_bool(w, "clock", P.has_clock); jw_uint(w, "slot", proto_slot(&P, now));
@@ -815,6 +841,8 @@ static void linkJson(jw_t *w, uint32_t now) {
   jw_end_obj(w);
 }
 
+static void autoJson(jw_t *w, uint32_t now);
+static const char *lightNow(uint32_t now);
 static void handleLine(const char *line, int n) {
   jdoc_t d;
   if (json_parse(&d, line, n, toks, 300) <= 0 || d.t[0].type != J_OBJ) return replyError("bad json");
@@ -906,7 +934,7 @@ static void handleLine(const char *line, int n) {
     bool channel = oldKhz != cfg.khz || oldSlow != cfg.slow;
     if (!saveConfig()) return replyError("couldn't save the settings");
     if (channel) { applyConfig(); settle(); }
-    else if (oldGain != cfg.gain && radioUp) hw_set_gain(cfg.gain ? cfg.gain : 60);
+    else if (oldGain != cfg.gain && radioUp && AU.mode != AUTO_ON) hw_set_gain(gainNow());
     P.dummy_on = cfg.dummyS > 0; P.dummy_avg_ms = cfg.dummyS * 1000;
     if (!cfg.sw) allOutputsOff();
     startOk(&w); linkJson(&w, now); jw_end_obj(&w); return send(&w);
@@ -986,7 +1014,11 @@ static void handleLine(const char *line, int n) {
     for (int i = 0; i < P.npeer; i++) { jw_obj(&w); jw_str(&w, "node", P.peer[i].name); jw_bool(&w, "heard", P.peer[i].heard_ms != 0); jw_end_obj(&w); }
     jw_end_arr(&w); jw_end_obj(&w); return send(&w);
   }
-  if (!strcmp(cmd, "peers") || !strcmp(cmd, "partners") || !strcmp(cmd, "drops")) { startOk(&w); linkJson(&w, now); jw_end_obj(&w); return send(&w); }
+  if (!strcmp(cmd, "peers") || !strcmp(cmd, "partners") || !strcmp(cmd, "drops")) {
+    startOk(&w); linkJson(&w, now);
+    jw_key_obj(&w, "me"); jw_str(&w, "light", lightNow(now)); jw_end_obj(&w);
+    jw_end_obj(&w); return send(&w);
+  }
   if (!strcmp(cmd, "reboot")) { replyOk(); hw_restart(); return; }
   if (!strcmp(cmd, "reset")) {
     blankCfg(cfg);
@@ -1012,6 +1044,7 @@ static void handleLine(const char *line, int n) {
       if (err) return replyError(err);
       return replyOk();
     }
+    if (!strcmp(what, "auto")) { startOk(&w); autoJson(&w, now); jw_end_obj(&w); return send(&w); }   // set with {"cmd":"set","lorat":{"auto":1}}
     if (!strcmp(what, "levels")) {        // the peer's TX power and RX gain. With dbm or gain (or both) in it, it sets them
       const int db = json_get(&d, 0, "dbm"), g = json_get(&d, 0, "gain");
       m[0] = B_LEVELS;
@@ -1206,6 +1239,74 @@ static void levelsPing(uint32_t now) {
   if (proto_send(&P, trial.peer, &b, 1, now)) { trial.pinged = true; trial.pingAt = now + TRIAL_PING_MS; }
 }
 
+// Automatic power and gain (auto.c). The user's own settings are where it starts, and the most power it uses. What it picks isn't saved.
+static uint32_t autoRead;
+static void autoPoll(uint32_t now) {
+  const int mode = linkUp && cfg.nPeers == 1 && !trial.on ? cfg.autoMode : AUTO_OFF, user = cfg.gain ? cfg.gain : 60;
+  auto_set_t set;
+  if (cfg.hasAutoSet) memcpy(&set, cfg.autoSet, sizeof set); else auto_defaults(&set, cfg.slow);
+  if (memcmp(&set, &AU.set, sizeof set)) AU.set = set;
+  if (mode != AU.mode || (mode && (AU.max_dbm != cfg.dbm || AU.user_gain != user))) {
+    autoGain = mode == AUTO_ON || AU.mode == AUTO_ON;
+    auto_start(&AU, mode, cfg.dbm, user, now);
+    autoRead = P.npeer ? P.peer[0].readings : 0;
+  }
+  P.measure = mode != AUTO_OFF;
+  if (mode) {
+    peer_t &q = P.peer[0];
+    if (q.readings != autoRead) { autoRead = q.readings; auto_reading(&AU, now, q.snr2_rx, q.dbm_rx, q.snr2_tx, q.read_tries); }
+    if (auto_poll(&AU, now, q.has_sess && q.reached) && mode == AUTO_ON) autoGain = true;
+  }
+  if (autoGain && radioUp && !A.ch.rx.reading && !A.expecting && !A.tx_due) { autoGain = false; hw_set_gain(gainNow()); }
+}
+static void autoJson(jw_t *w, uint32_t now) {
+  static const char *const WHY[] = {"start", "swamped", "gain try", "gain back", "gain kept", "power up", "power down", "lost", "search", "found"};
+  jw_int(w, "auto", AU.mode); jw_int(w, "now_dbm", lorat_tx_dbm()); jw_int(w, "now_gain", gainNow());
+  jw_arr(w, "auto_set"); for (int i = 0; i < AUTO_NUMBERS; i++) jw_int(w, 0, ((const int16_t *)&AU.set)[i]); jw_end_arr(w);
+  jw_arr(w, "log");                                  // oldest first
+  for (uint32_t i = AU.logged > AUTO_LOG ? AU.logged - AUTO_LOG : 0; i < AU.logged; i++) {
+    const auto_log_t &l = AU.log[i % AUTO_LOG];
+    jw_obj(w); jw_uint(w, "s_ago", (now - l.ms) / 1000); jw_str(w, "why", WHY[l.why]); jw_int(w, "dbm", l.dbm); jw_int(w, "gain", l.gain);
+    jw_int(w, "here", l.rx); jw_int(w, "there", l.tx); jw_end_obj(w);
+  }
+  jw_end_arr(w);
+}
+
+// The light, for LoRat: steady green is locked, and anything that moves isn't. The app's "What the light means" page (Lights.java) shows the
+// same patterns under the same names, so change both.
+static const char *lightNow(uint32_t now) {
+  if (blinkUntil && (int32_t)(now - blinkUntil) < 0) return "find";
+  if (peekN) return "input";
+  if (lightQuietUntil && (int32_t)(now - lightQuietUntil) < 0) return "off";
+  if (!radioUp) return "radio";
+  if (!linkUp) return "unset";
+  if (tooHot) return "hot";
+  bool dropped = false, looking = false, half = false;
+  for (int i = 0; i < P.npeer; i++) {
+    const peer_t &q = P.peer[i];
+    if (q.has_sess && q.reached) continue;
+    dropped |= q.drop_ms != 0; half |= q.has_sess != 0; looking |= !q.has_sess;
+  }
+  return dropped ? "dropped" : looking ? "looking" : half ? "half" : "locked";
+}
+static void lightShow(uint32_t now) {
+  static uint32_t heard, flash;
+  if (P.heard != heard) { heard = P.heard; flash = (now + 150) | 1; }
+  const char *s = lightNow(now);
+  const bool slow = now % 2000 < 1000;
+  if (!strcmp(s, "find")) { const int v = now % 200 < 100 ? 40 : 0; hw_led(v, v, v); }
+  else if (!strcmp(s, "input")) peekLight(now);
+  else if (!strcmp(s, "off")) hw_led(0, 0, 0);
+  else if (!strcmp(s, "radio")) hw_led(slow ? 30 : 0, 0, 0);
+  else if (!strcmp(s, "unset")) hw_led(slow ? 22 : 0, 0, slow ? 30 : 0);
+  else if (!strcmp(s, "hot")) { const uint32_t x = now % 2000; hw_led(x < 150 || (x >= 300 && x < 450) ? 40 : 0, 0, 0); }
+  else if (flash && (int32_t)(now - flash) < 0) hw_led(30, 30, 30);       // a message came in, over the ones below
+  else if (!strcmp(s, "dropped")) { const bool on = now % 300 < 150; hw_led(on ? 45 : 0, on ? 15 : 0, 0); }
+  else if (!strcmp(s, "looking")) hw_led(0, 0, slow ? 35 : 0);
+  else if (!strcmp(s, "half")) { const bool g = now % 1000 < 500; hw_led(0, g ? 20 : 0, g ? 0 : 35); }
+  else hw_led(0, 14, 0);
+}
+
 // Called between the radio's runs: inputs, outputs, tools, the clock. The radio itself is air_poll (main.c).
 void lorat_loop(void) {
   uint32_t now = hw_ms();
@@ -1235,6 +1336,7 @@ void lorat_loop(void) {
   }
   P.check_on = !tooHot;
   levelsPoll(now);
+  autoPoll(now);
   if (!tooHot) levelsPing(now);
   if (P.check_ok) { missingWatch.heard(idOf(P.peer[P.check_ok - 1].name), now); P.check_ok = 0; }
   // a message finished
@@ -1260,17 +1362,5 @@ void lorat_loop(void) {
   runPoll(lt, now, "long");
   savePeerCrystals();
   P.status_byte = 0 | (missingWatch.any(now) ? 1 : 0) << 2 | (cfg.nOut && outOn[0]) << 4;
-  // the light: blue blink while the app talks to it, green when its partners answer, red if the radio failed
-  uint32_t t = now % 2000;
-  if (blinkUntil && (int32_t)(now - blinkUntil) < 0) hw_led(t % 200 < 100 ? 40 : 0, t % 200 < 100 ? 40 : 0, t % 200 < 100 ? 40 : 0);
-  else if (peekN) peekLight(now);
-  else if (lightQuietUntil && (int32_t)(now - lightQuietUntil) < 0) hw_led(0, 0, 0);
-  else if (!radioUp) hw_led(t < 300 ? 30 : 0, 0, 0);
-  else if (!linkUp) hw_led(0, 0, t < 100 ? 30 : 0);
-  else {
-    bool dropped = false;                          // a lock was lost and isn't back yet: quick orange blinks
-    for (int i = 0; i < P.npeer; i++) dropped |= P.peer[i].drop_ms != 0;
-    if (dropped) hw_led(t % 400 < 120 ? 40 : 0, t % 400 < 120 ? 14 : 0, 0);
-    else hw_led(0, t < 60 ? 30 : 0, 0);
-  }
+  lightShow(now);
 }

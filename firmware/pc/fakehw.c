@@ -29,7 +29,8 @@ void hw_pin_output(int pin, int level) {
   fake_pin_mode[pin] = 2;
 }
 void hw_pin_release(int pin) { if (pin >= 0 && pin < 49) fake_pin_mode[pin] = 0; }
-void hw_led(uint8_t r, uint8_t g, uint8_t b) { (void)r; (void)g; (void)b; }
+int fake_led[3];
+void hw_led(uint8_t r, uint8_t g, uint8_t b) { fake_led[0] = r; fake_led[1] = g; fake_led[2] = b; }
 int hw_settings_load(char *buf, int cap) { if (fake_settings_n >= cap) return 0; memcpy(buf, fake_settings, fake_settings_n); return fake_settings_n; }
 int hw_settings_save(const char *buf, int n) { if (n >= (int)sizeof fake_settings) return 0; memcpy(fake_settings, buf, n); fake_settings_n = n; return 1; }
 int fake_radio;                         // 1: there's a radio and PSRAM

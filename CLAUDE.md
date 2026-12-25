@@ -6,7 +6,7 @@ Simulation and reference code for a new radio format. Read `README.md`, then `do
 - **Tests are written up in `docs/experiments`**, following the rules there: the guess is pushed before the test, never edited after, every run published, failures too.
 - **Keep the challenges log going.** After every board test, and every fix or improvement, whether it came from a board or from simulation, update these in the same push, without being asked:
   - `docs/CHALLENGES.md`: the full technical detail. What happened, the cause, the fix, how far it's been checked, and the commit. Update the entry if there is one, or add the next number and a row in the table. Change the "up to" date. Keep solved ones and fixes that didn't work.
-  - `README.md`, "Challenges thus far": the short version, one plain line each. Keep it to about eight, the ones that matter most now.
+  - `README.md`, "Challenges thus far": the short version, a table with one plain line each. Keep it to about eight, the ones that matter most now.
   - `README.md`, "Roadmap", the status lines, and "Next up" in `docs/PLAN.md`, if the test changed what's next or what's true.
   - `README.md`, "Simulated against real world": fill in the right-hand column when a board's log shows it, and add a row for each new improvement.
   - Mark simulated work as simulated. For anything about a real board, use only what the owner reports or a board's log shows. Never write as if LoRat is finished.
@@ -20,6 +20,9 @@ Simulation and reference code for a new radio format. Read `README.md`, then `do
 - This repo is public: no real keys, places, names or addresses. Plain words, short sentences.
 - Use standard radio terms, and the words in `docs/GLOSSARY.md`, in the docs and the app. A new thing gets a line there, and in the app where it's shown.
 - Leave third-party code out unless its licence has been checked.
+
+- The README reads like a wiki page: what it is, downloads, getting started, how it works, results, problems, roadmap, documents, source. Keep new detail in `docs`, not there.
+- The README's downloads are built by `tools/downloads/make.py` and attached to each app release. Their names must stay the same, or the links break.
 
 ## Firmware and app
 

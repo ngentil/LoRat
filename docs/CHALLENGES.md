@@ -557,6 +557,10 @@ Commits: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070), then [`8d
 
 | Problem | Fix | Commit |
 |---|---|---|
+| The right power and gain depend on the distance, and a fixed setting can swamp a close board or lose a far one | A board can [pick its own](PROTOCOL.md#automatic-power-and-gain), or just watch and log what it would do. Off as it comes. On a simulated link it locked in two cases where fixed settings never did. The first version worked out new gains but never gave them to the radio, and chased every fade. Not tried on real boards | This commit |
+| A very clear signal's SNR score was 128, which showed as a negative number | It has room for it now | This commit |
+| "Run it" in the README failed on a plain Ubuntu: `pip` is refused there, and there's no `python` command | The README uses a private environment. There are also zips for the simulation and a flasher, which set themselves up. Tried on Linux only | This commit |
+| The light was Ratcomms': a locked board gave one short green blink every 2 seconds, and the app's page described patterns LoRat boards don't show | LoRat has its own, with steady green for locked, and the app shows the same ones. Tested on a simulated board, not seen on a real one yet | This commit |
 | A board's power and gain could only be changed over USB, so one that was swamped or too quiet needed someone to go to it | A peer can read and set them over LoRat. If no ping is answered in 300 seconds, the old setting comes back. Tested on a simulated board's console, not over the air | [`466d6a6`](https://github.com/ngentil/LoRat/commit/466d6a6) |
 | A board stuck in the chip's installer after getting power looked the same as one out of range ([23](#23-boards-wait-in-the-chips-installer-at-power-up)) | If a peer has been silent for 5 minutes, the app suggests pressing its RST button. Tested on a PC | [`44478c8`](https://github.com/ngentil/LoRat/commit/44478c8) |
 | Board stats said "No peers" on a locked board, and showed rows LoRat boards don't send | It reads LoRat's own numbers: peers, messages, radio and chip | [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070) |
