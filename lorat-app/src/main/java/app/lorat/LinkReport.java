@@ -218,9 +218,10 @@ final class LinkReport {
         if (s1 != null) {
             JSONObject c = or(s1, "chip"), air = or(s1, "air");
             line(b, "Core 0 and 1 busy", c.optInt("core0_busy_pct") + "%, " + c.optInt("core1_busy_pct") + "%");
-            line(b, "RX duty cycle", c.optInt("rx_duty_pct") + "%");
+            line(b, "RX duty cycle", c.optInt("heard_pct") + "%");
             line(b, "Samples lost", c.optLong("lost_samples") + (lost(run) >= 0 ? ", " + lost(run) + " of them in this test" : ""));
             line(b, "Runs that failed", c.optLong("run_fails") + " of " + c.optLong("runs"));
+            if (!LoRatText.clockJumps(c).isEmpty()) line(b, "Clock jumped", LoRatText.clockJumps(c));
             if (c.has("stack0_left")) line(b, "Stack never used", c.optInt("stack0_left") + " and " + c.optInt("stack1_left") + " bytes");
             // The board counts an answer it didn't read as too weak as well, even if none was sent. So those are taken off
             int missed = air.optInt("answers_missed");
@@ -272,7 +273,7 @@ final class LinkReport {
             if (sig.has("their_dbm")) { v[5] = least(v[5], sig.optInt("their_snr_x2") / 2.0); v[6] = least(v[6], sig.optInt("their_dbm")); }
             if (p != null && p.has("xtal_hz") && Double.isNaN(v[7])) v[7] = p.optInt("xtal_hz") / 1000.0;      // as the first board sees it
             if (lost(x) >= 0) v[8] = (Double.isNaN(v[8]) ? 0 : v[8]) + lost(x);
-            if (c.has("rx_duty_pct")) v[9] = least(v[9], c.optInt("rx_duty_pct"));
+            if (c.has("heard_pct")) v[9] = least(v[9], c.optInt("heard_pct"));
             if (z.has("temp_x10")) v[10] = Double.isNaN(v[10]) ? z.optInt("temp_x10") / 10.0 : Math.max(v[10], z.optInt("temp_x10") / 10.0);
         }
         return v;

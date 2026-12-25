@@ -99,7 +99,7 @@ Raw data:     TX [listen up][raw][any 16 bytes]             RX [done]      2.67 
 2. The RX only ever listens for listen-ups. When it hears one, it knows the exact timing and how far apart the two crystals are, so it only has to look in one place for the rest.
 3. The RX takes the bytes one at a time. If one isn't clear enough, it throws the message away and stays quiet.
 4. When the last one is in, the RX acts, then answers. The first answer byte is **done** (0), **refused** (1), **busy** (2) or **unknown** (3). More bytes can follow, up to 64 in all.
-5. No answer: the TX waits 50 to 300 ms, picked at random, and sends it all again with the next try number. Five tries, then it stops.
+5. No answer: the TX waits 50 to 300 ms, picked at random, and sends it all again with the next try number. Each try after that can wait up to 250 ms longer. In slow mode all these waits are four times as long, as the messages are. Five tries, then it stops.
 6. The RX remembers the last number it accepted. The same number again gets the same answer again, but **it doesn't act twice**. Lower numbers and older slots are ignored.
 
 **No answer doesn't mean it didn't happen.** The answer can be the part that got lost. The TX says "No answer. It may have worked", never "Failed". Asking for its [status](#built-in-tools) settles it.
@@ -113,6 +113,7 @@ Someone without the key can't read any of it. They can still see that something 
 | **Ping** | Nothing. "Done" means "I'm here". The TX shows how many tries it took | 0.43 s |
 | **Signal** | 2 bytes, how strong the RX heard you: RSSI in dBm, and SNR in dB | 0.71 s |
 | **Status** | 1 byte: battery (mains, good, low, nearly flat), health (fine, warning, fault), main output on or off, and whether it has restarted since last asked | 0.57 s |
+| **Health** | 5 bytes: the other board's chip temperature, minutes since power-up, locks dropped and clock jumps. Older firmware answers "unknown" | 1.13 s |
 | **Time** | 2 bytes: the other board's clock, to about a thousandth of a second | 0.71 s |
 | **Dummy** | Nothing, and the board does nothing. Off to start with, see [below](#dummy-messages) | 0.43 s |
 | **Roll call** | Who's there and who isn't. It's a ping to each board in turn, with that board's own key | 0.43 s a board |
@@ -159,6 +160,8 @@ It goes a step at a time, so it never checks everything at once.
 | Listen up, all day long | 3 | This time slot, and one either side |
 | The first byte | 10,240 | 256 bytes, more or last, any of the next 4 message numbers, any of 5 tries |
 | Each byte after that | 512 | 256 bytes, more or last. The number and try are settled by then |
+
+**Drift.** Crystals drift as a board warms up. So the RX reads each byte after the first at three shifts: where the last one was, and half a spot (229 Hz) either side. An answer has no listen-up in front of it, so its first byte is read at seven, up to 1.4 kHz either way. Every shift is another chance for luck, so all but the usual one have to pass the first byte's higher mark. Together they add less than a third to the odds of a wrong byte.
 
 **It fits on a plain S3, on paper.** We [ran the code on an emulated one](S3-SPEED.md). The busiest moment is about 66% of the chip, counting the work of catching the radio samples. The first-byte patterns are worked out ahead of time, and need about
 2 MB of extra memory (PSRAM). Not measured on a real board.
@@ -209,6 +212,12 @@ A board that loses power forgets the time and which numbers have been used. Unti
 - **The other board keeps its old session until a message arrives in the new one.** Otherwise anyone could play back an old "lost" and knock a pair apart.
 - **If both have lost the time,** the TX's time wins: from the phone if it has been connected, or counting from 1.
 - **A TX that was asleep** misses the "lost" message. So when a TX gets no answer after its five tries, it sends one of its own.
+
+### Check-ins, and getting a lock back
+
+A locked pair that has nothing to say wouldn't notice that the lock was gone. So when a TX has heard nothing for 10 to 15 seconds, picked at random, it sends a ping by itself: a **check-in**. In slow mode it's 20 to 30 seconds. An RX waits twice as long, so it only asks if its TX has gone quiet. With more peers, each waits longer. A real message goes ahead of a check-in, and check-ins aren't counted as pings.
+
+If a check-in gets no answer in five tries, the lock has dropped. For the next two minutes the board calls "lost" with shorter waits, and listens where the peer last was. After that it scans, as below.
 
 ### Signal acquisition
 

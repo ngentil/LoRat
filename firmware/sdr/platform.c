@@ -1,4 +1,5 @@
 #include "platform.h"
+#include "keep.h"
 
 #include "hal/clk_gate_ll.h"
 #include "hal/cpu_utility_ll.h"
@@ -60,14 +61,33 @@ void start_core1(void)
     }
 }
 
-uint64_t timer_ticks(void)
+/* LoRat: the timer as it is. Core 1 takes readings of its own (capture.c's tick()), which can land between the two halves of
+ * this one, so the high half is read again: if it moved, start over. */
+uint64_t timer_raw(void)
 {
     systimer_ll_counter_snapshot(&SYSTIMER, 0);
     while (!systimer_ll_is_counter_value_valid(&SYSTIMER, 0)) {
     }
-    return ((uint64_t)systimer_ll_get_counter_value_high(&SYSTIMER, 0) << 32) |
-           systimer_ll_get_counter_value_low(&SYSTIMER, 0);
+    uint32_t high, low, again = systimer_ll_get_counter_value_high(&SYSTIMER, 0);
+    do {
+        high = again;
+        low = systimer_ll_get_counter_value_low(&SYSTIMER, 0);
+        again = systimer_ll_get_counter_value_high(&SYSTIMER, 0);
+    } while (again != high);
+    return ((uint64_t)high << 32) | low;
 }
+
+/* LoRat: the board's time, which stays right if the timer jumps (keep.h). Core 0 only, as each core has its own cycle counter. */
+static keep_t keep;
+uint64_t timer_ticks_at(uint64_t raw) { return keep_time(&keep, raw, cpu_cycles()); }
+uint64_t timer_ticks(void)
+{
+    uint64_t t = timer_raw();
+    if (!keep_agrees(&keep, t, cpu_cycles())) /* read it twice before believing it */
+        t = timer_raw();
+    return timer_ticks_at(t);
+}
+uint32_t timer_jumps(uint64_t *at, int64_t *ticks) { *at = keep.jump_at; *ticks = keep.jump_ticks; return keep.jumps; }
 
 /* Cycle-counter delay. The ROM delay routine keeps its calibration in SRAM
  * that the capture ring overwrites, so it must not be used after a capture. */

@@ -384,9 +384,16 @@ void rx_init(rx_t *r, const rx_mem_t *mem, const uint8_t *key, size_t n, const c
   rx_rekey(r, key, n);
 }
 // ---- reading ------------------------------------------------------------------------------------------------------
-// While reading, nothing listens, so acc holds the last 64 pips' points: the adding up may fall behind the sound and catch up.
-static uint16_t *history(rx_t *r, int pip) { return (uint16_t *)r->acc + (pip & (PIPS - 1)) * SPOTS; }
-_Static_assert(sizeof ((rx_t *)0)->acc >= PIPS * SPOTS * sizeof(uint16_t), "64 pips of points fit in acc");
+// While reading, nothing listens, so acc holds how loud every bin was in the last 64 pips: the adding up may fall behind the sound and catch
+// up, and can look at any shift.
+static uint8_t *history(rx_t *r, int pip) { return (uint8_t *)r->acc + (pip & (PIPS - 1)) * 2 * BINS; }
+_Static_assert(sizeof ((rx_t *)0)->acc >= PIPS * 2 * BINS, "64 pips of bins fit in acc");
+static int sides(const rx_t *r) { return r->pos ? SIDES : r->known ? SIDES_ANSWER : 1; }
+static int side_shift(const rx_t *r, int side) {           // the shift so far first, then either side of it, further and further out
+  static const int8_t NEAR[SIDES] = {0, 1, -1}, FAR[SIDES_ANSWER] = {0, 2, -2, 4, -4, 6, -6};
+  const int s = r->bshift + (r->pos ? NEAR[side] : r->known ? FAR[side] : 0);
+  return s < -LANES ? -LANES : s > LANES - 1 ? LANES - 1 : s;
+}
 static const uint8_t *table_for(const rx_t *r) {
   if (r->pos || r->known) return r->mem.next;
   if (r->bslot == LOST) return r->mem.lost;
@@ -414,7 +421,7 @@ static void stop_reading(rx_t *r) {
 }
 static void start_reading(rx_t *r, int phase) {
   row_cancel(r);
-  r->pos = r->npip = r->row = r->base = r->pip = r->work_i = r->finish = 0; r->fresh = 1;
+  r->pos = r->npip = r->row = r->base = r->pip = r->work_i = r->finish = r->side = 0; r->fresh = 1;
   r->phase = phase; r->reading = 1;
 }
 // Pips that weren't heard, up to this one: they add nothing, so the byte is only harder to read.
@@ -424,9 +431,10 @@ static void missed(rx_t *r, int to) {
   r->pip = r->npip & (PIPS - 1);
 }
 static void byte_read(rx_t *r) {
-  const int lost = r->bslot == LOST, later = r->pos || r->known, b = r->best_b;
-  r->last_score = r->mem.sum[b];
-  if (r->fresh || r->last_score < (later ? MARK_NEXT : MARK_FIRST)) { r->weak++; stop_reading(r); return; }
+  const int lost = r->bslot == LOST, later = r->pos || r->known, side = later ? r->best_b / NEXT : 0, b = r->best_b - side * NEXT;
+  r->last_score = r->mem.sum[r->best_b];
+  if (r->fresh || r->last_score - (side ? MARK_FIRST - MARK_NEXT : 0) < (later ? MARK_NEXT : MARK_FIRST)) { r->weak++; stop_reading(r); return; }
+  if (later) r->bshift = side_shift(r, side);
   if (!later) {
     if (lost) { r->number = 0; r->attempt = b / NEXT; }
     else { r->number = b / (5 * NEXT); r->attempt = b / NEXT % 5; }
@@ -454,10 +462,14 @@ int rx_work(rx_t *r) {
   }
   if (r->phase == WORK_PICK) {
     const uint16_t *s = r->mem.sum;
+    // The shift so far passes at the usual mark. The others are more chances for luck, so they have to pass the first byte's, which allows
+    // for 20 times as many patterns: all six together add less than a third to the odds of a wrong byte.
     int b = r->best_b, i = r->work_i, e = i + 512;
-    for (; i < e; i++) if (s[i] > s[b]) b = i;
+    const int less = i && later ? MARK_FIRST - MARK_NEXT : 0;
+    int best = s[b] - (later && b >= NEXT ? less : 0);
+    for (; i < e; i++) if (s[i] - less > best) { b = i; best = s[i] - less; }
     r->best_b = b; r->work_i = i;
-    if (i == n) byte_read(r);
+    if (i == n * sides(r)) byte_read(r);
     return 1;
   }
   if (r->job.want != r->job.done) return 0;                // the last row is still being added up
@@ -466,11 +478,13 @@ int rx_work(rx_t *r) {
   if (r->row >= r->npip) return 0;                         // caught up with the sound
   const uint8_t *table = table_for(r);
   if (!table) { r->notable++; stop_reading(r); return 1; } // the table was replaced while reading
-  r->job.sum = r->mem.sum; r->job.spots = table + (r->row - r->base) * n; r->job.points = history(r, r->row);
+  const int shift = side_shift(r, r->side);
+  rank_(history(r, r->row) + (shift & 1) * BINS + LANES / 2 + (shift >> 1), SPOTS, r->points);
+  r->job.sum = r->mem.sum + r->side * n; r->job.spots = table + (r->row - r->base) * n; r->job.points = r->points;
   r->job.at = 0; r->job.n = n; r->job.fresh = r->fresh;
   RX_BARRIER();
   r->job.want++;
-  r->row++; r->fresh = 0;
+  if (++r->side == sides(r)) { r->side = 0; r->row++; r->fresh = 0; }
   if (!r->defer) while (r->job.want != r->job.done) rx_row_piece(&r->job);
   return 1;
 }
@@ -517,7 +531,7 @@ void rx_quarter(rx_t *r, const int16_t (*x)[2]) {
   missed(r, pip);
   if (r->phase == WORK_CLEAR || !r->reading) return;
   if (pip - r->row >= PIPS) { r->weak++; stop_reading(r); return; }
-  rank_(r->loud[r->bshift & 1] + LANES / 2 + (r->bshift >> 1), SPOTS, history(r, pip));
+  memcpy(history(r, pip), r->loud, 2 * BINS);
   r->got[pip & (PIPS - 1)] = 1; r->npip = pip + 1; r->pip = r->npip & (PIPS - 1);
   if (!r->defer) while (rx_work(r)) {}
 }

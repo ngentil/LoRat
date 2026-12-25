@@ -2,9 +2,9 @@
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
 
-What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 25 December 2026, and each entry links to them.
+What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 26 December 2026, and each entry links to them.
 
-By their logs, two real boards have locked and answered pings, 4 of 5, but the lock doesn't last yet ([24](#24-the-first-message-between-two-real-boards), [25](#25-the-radio-kept-stopping-after-a-lock)). Each entry says how far its fix has been checked:
+By their logs, two real boards have locked and answered 126 of 129 pings in slow mode, but the lock still drops now and then ([24](#24-the-first-message-between-two-real-boards), [27](#27-the-chips-clock-jumped)). Each entry says how far its fix has been checked:
 
 - **Simulated:** tests on a computer, simulated boards or an emulator only.
 - **Board:** a real board's log shows it working.
@@ -37,8 +37,10 @@ By their logs, two real boards have locked and answered pings, 4 of 5, but the l
 | 22 | [Saving an RX in slow mode failed](#22-saving-an-rx-in-slow-mode-failed) | Tested on a PC |
 | 23 | [Boards wait in the chip's installer at power-up](#23-boards-wait-in-the-chips-installer-at-power-up) | Open |
 | 24 | [The first message between two real boards](#24-the-first-message-between-two-real-boards) | Both ways, board |
-| 25 | [The radio kept stopping after a lock](#25-the-radio-kept-stopping-after-a-lock) | Seen on two boards. Fix simulated |
+| 25 | [The radio kept stopping after a lock](#25-the-radio-kept-stopping-after-a-lock) | Board |
 | 26 | [The link test gave up on a busy board](#26-the-link-test-gave-up-on-a-busy-board) | Tested on a PC |
+| 27 | [The chip's clock jumped](#27-the-chips-clock-jumped) | Seen on a board. Fix simulated |
+| 28 | [A dropped lock took 14 minutes to come back](#28-a-dropped-lock-took-14-minutes-to-come-back) | Seen on two boards. Fix simulated |
 
 ## The radio
 
@@ -223,9 +225,11 @@ The feed does learn how long each kind of work takes, but it never allows more t
 
 **Fix.** Patterns are worked out into a batch of 32, side by side, which the cache can hold. Then each row gets its 32 bytes at once (`rx_table_go()`). One go is either 8 patterns or one batch copied, and the worst one now makes 64 trips, not 512. By our estimate a go drops from 1.16 ms to under 0.2 ms, and a whole table from about 1.5 s to 0.25 s. The batch takes 2 KB of PSRAM and no fast memory.
 
-**Checked** on a PC: the tables are the same, byte for byte, as when they're worked out in one piece, also when the key changes part way through. A new test counts the trips each go makes with a model of the cache, and fails if one makes too many (`firmware/pc/test_tables.c`). Not tried on a real board.
+**Checked** on a PC: the tables are the same, byte for byte, as when they're worked out in one piece, also when the key changes part way through. A new test counts the trips each go makes with a model of the cache, and fails if one makes too many (`firmware/pc/test_tables.c`).
 
-**Still open: is this what loses the lock?** The timing fits. With no session, the RX heard its TX 14 times in two and a half minutes. After a lock, the TX heard its RX twice in nearly seven minutes. But the share of time spent listening only fell from about 65% to about 60%, so there may be something else too. On the next test, `run_fails` should stay near nothing after a lock.
+**On real boards,** 26 December 2026, slow mode. The TX on the old firmware, 0.1.35, had 31,327 failed runs by the end of a 28-minute log. On 0.1.38 it had 2 after 40 minutes, with several locks in that time. The RX on 0.1.38 had 1 after about 6 minutes, locked and answering. The fix works.
+
+**Is this what lost the lock?** Partly at most. With the fix, 51 pings in a row were answered, but a ping still fails now and then ([24](#24-the-first-message-between-two-real-boards)). What was written before that test: the timing fits. With no session, the RX heard its TX 14 times in two and a half minutes. After a lock, the TX heard its RX twice in nearly seven minutes. But the share of time spent listening only fell from about 65% to about 60%, so there may be something else too. On the next test, `run_fails` should stay near nothing after a lock.
 
 **Also in the log:** core 0's stack had only 464 bytes left that were never used, out of 6 KB, once a board had had a session. It was 4,592 before. Nothing went wrong, but it's close.
 
@@ -441,7 +445,19 @@ By 21:40 the RX had saved a new offset for the TX, -16.9 kHz against -16.5 kHz b
 
 **Which one loses the lock?** The unanswered ping did, that time. Why so many tries fail isn't settled. [25](#25-the-radio-kept-stopping-after-a-lock) is one reason.
 
-**Not shown yet.** All 20 pings, the signal each way, or how far apart the boards were.
+**Longer runs.** On 26 December 2026 the TX sent pings from a laptop, in slow mode at 20 dBm and gain 76. Each run stopped at a ping that got no answer in five tries, or after 10 minutes.
+
+| TX firmware | RX firmware | Answered | First try | How it ended |
+|---|---|---|---|---|
+| 0.1.35 | Not in this log | 68 of 69 | 39 | Ping 22 failed and it locked again by itself. The 10 minutes ran out |
+| 0.1.38 | 0.1.37 | 7 of 8 | 5 | Ping 8 failed. The lock was lost |
+| 0.1.38 | 0.1.38 | 51 of 52 | 41 | 51 in a row, then ping 52 failed. The lock was lost |
+
+That's 126 of 129 answered, 85 of them first try. A first-try answer takes 1.8 s there and back. The TX showed the RX at -74 to -86 dBm, and the RX showed the TX at -68 to -74 dBm. Neither is calibrated.
+
+**Still open.** Why a ping now and then fails five times in a row. The RX's figure for the TX's offset wandered by about 1.4 kHz over the evening. On simulated boards an offset that's 400 Hz out one way, or 600 Hz the other, stops answers being read, so drift may be the reason. That isn't shown yet.
+
+**Not shown yet.** The signal each way in one test, or how far apart the boards were.
 
 ### 26. The link test gave up on a busy board
 
@@ -457,16 +473,69 @@ By 21:40 the RX had saved a new offset for the TX, -16.9 kHz against -16.5 kHz b
 - "No lock" also covered half a lock. It now says "one way only" when the board has heard its peer, with no proof that the peer hears it.
 - "Too weak to read: 43" was mostly answers that weren't read. The board counts those as too weak even if none was sent, and 40 of the 43 were that. They now have a line of their own.
 
-**Still open.** "RX duty cycle" always says 0%. The app looks for a number the firmware sends under another name.
+**Also fixed.** "RX duty cycle" always said 0%. The app looked for a number the firmware sends under another name. Tested on a PC.
 
 **Checked** with the app's tests on a PC, except the waiting itself, which only compiles in CI. Not tried on a phone.
 
 Commit: [`3ab14c8`](https://github.com/ngentil/LoRat/commit/3ab14c8)
 
+### 27. The chip's clock jumped
+
+**Problem.** From a real RX's log on 26 December 2026, on firmware 0.1.38. The board kept running and wasn't unplugged, but the chip's own timer was suddenly wrong:
+
+- **Back.** At 01:01 its uptime was 385 seconds, where about 1,208 was expected. The app said the TX was last heard "1192 h ago".
+- **Forwards.** The board was restarted at 01:04. By 01:08 its uptime was 2,359 seconds, where about 249 was expected: about 35 minutes ahead.
+
+After the first jump the RX still heard its TX asking for a new session, but it never answered. It holds each answer until the right moment, and by its clock that moment was minutes away. The TX ran all evening with no jump.
+
+**Fix.** The chip's CPU counts its own cycles, from the same crystal as the timer. The firmware now checks one against the other each time it reads the clock. If they disagree by more than a millisecond it believes the cycle count, and carries on from the right time. It counts the jumps, with when the last one was and how far it went. Board stats and the link test's report show them.
+
+**Checked, simulated only.** Two simulated boards, with each one's timer jumped back to zero twice and then 35 minutes forwards. With the fix all 16 pings were answered and the lock was kept, in both normal and slow mode. Without it, after the RX's timer went back, no ping was answered. Not tried on a real board yet.
+
+**Still open.** Why the timer jumps. Nothing in the firmware sets it. Both jumps came while the app wasn't talking to the RX, so the phone's USB power or sleep may have something to do with it. That's a guess. It doesn't explain the ping that failed at 00:49 either, as the clock was right after that.
+
+### 28. A dropped lock took 14 minutes to come back
+
+**Problem.** On 26 December 2026, on firmware 0.1.38 in slow mode, the app's link test on the RX got 2 of 20 pings answered. The lock dropped at about 01:18 and came back at about 01:32. Nobody was told when it dropped, as a board only finds out when it next has something to send. The logs of both boards show:
+
+- **They still heard each other.** The TX heard 30 of the RX's "lost" calls in that time, and the RX 14 of the TX's. The answers were what didn't get read.
+- **The offsets moved.** The RX's figure for the TX went between -17.4 and -18.8 kHz within minutes, and had been -20.4 kHz earlier. The TX's figure for the RX went between 16.9 and 20.8 kHz.
+
+It dropped again about 3 minutes later. The TX heard the RX at -86 dBm then, against -62 before.
+
+**Causes, found in simulation.**
+
+- **An answer was only looked for where the last one was.** Drift past a few hundred Hz, and it's missed.
+- **In slow mode, two boards that sent at the same moment did it again on every try.** The random wait between tries was up to about 1 second, but wasn't made longer for slow mode, where even a one-byte message lasts over 1.1 seconds. After five tries the new session was thrown away.
+- **After a drop, both boards went back to a slow scan** of the whole 48 kHz, though the other was close to where it had just been.
+
+**Fix.** Four parts, all of them on both boards:
+
+- The receiver reads an answer's first byte at seven shifts, up to 1.4 kHz either way, and each later byte at three. The extra shifts have a higher pass mark.
+- The waits between tries are four times as long in slow mode.
+- A locked pair that's been quiet sends a [check-in](PROTOCOL.md#check-ins-and-getting-a-lock-back), so a drop is noticed. The board's light and the app then say so.
+- For 2 minutes after a drop, a board calls more often, and listens where the other one was.
+
+**Checked, simulated only.**
+
+| Test, at 10 dB | Normal mode | Slow mode |
+|---|---|---|
+| Offset jumps 1.4 kHz | 6 of 6 pings answered, lock held | The same |
+| Offset drifts 2 kHz as a board warms up | Not run | 6 of 6 answered, lock held. The old code lost the lock and answered none |
+| Offset jumps 2.8 kHz | Locked again in 14 and 15 seconds, 2 runs | The lock held in one run. In three it was back in 33, 55 and 131 seconds |
+| Offset jumps 5 kHz | Back in 272 seconds, 1 run | Back in 206 seconds, 1 run |
+| Real messages sent while boards check in | 10 of 10 answered, no drops | 22 of 22 answered, no drops |
+
+The times count from when a board noticed, which took 9 to 38 seconds. The next ping was answered every time. Before the longer waits, it wasn't in 2 of 4 slow runs.
+
+**Still open.** Whether drift is what drops the lock on real boards. A 1 kHz drift didn't drop it in the old code on simulated boards, so it takes a big one. A sudden 5 kHz jump is still slow to recover from. Not tried on a real board yet.
+
 ### 12. App and build faults
 
 | Problem | Fix | Commit |
 |---|---|---|
+| Board stats said "No peers" on a locked board, and showed rows LoRat boards don't send | It reads LoRat's own numbers: peers, messages, radio and chip | This commit |
+| The board's page said "Locked, heard 7 min ago", which looked like a fault. Locked boards only send when there's something to say | It says "last message 7 min ago", with how long the lock took and the RSSI both ways | This commit |
 | Installing went from 94% straight to finished. The counter kept room for the restart, but a board on built-in USB drops off then, so the end never came. It also trailed behind the log | The install itself now fills the whole 100%, and only the newest reading waits to be shown | [`0f00630`](https://github.com/ngentil/LoRat/commit/0f00630) |
 | The board's page asked for an update for the pairing lock, which LoRat doesn't have, and said the board had no light. Both were left over from Ratcomms | Neither shows for a LoRat board | [`0c2e8e1`](https://github.com/ngentil/LoRat/commit/0c2e8e1) |
 | The board's page always said "Not heard yet" about its peer. It looked for the list where Ratcomms puts it, and LoRat boards put it somewhere else | It reads LoRat's list, and says locked, last heard or scanning | [`99b2a69`](https://github.com/ngentil/LoRat/commit/99b2a69) |

@@ -514,7 +514,7 @@ static const char *startTool(const char *what, int peer, const uint8_t *m, int l
   if (!radioUp) return hw_psram_ok() ? "The radio didn't start" : "This board has no PSRAM: LoRat needs an ESP32-S3 N16R8";
   if (tooHot) return "The chip is too hot to send. Let it cool down";
   if (peer < 0) return "That board isn't one of this board's peers";
-  if (P.busy) return "A message is still going out. Try again in a moment";
+  if (!proto_free(&P)) return "A message is still going out. Try again in a moment";
   if (len > P.maxlen) return "Too long for slow mode: up to 23 letters";
   if (!proto_send(&P, peer, m, len, hw_ms())) return "A message is still going out. Try again in a moment";
   A.meter_end = 0;      // the loudness test's listening keeps the board quiet: this ends it
@@ -535,6 +535,10 @@ static void doneJson(jw_t *w, const proto_done_t &d) {
     switch (d.msg[0]) {
     case B_SIGNAL: if (d.ans_len >= 3) { jw_int(w, "their_dbm", (int)a[1] - 150); jw_int(w, "their_snr_x2", a[2]); } break;
     case B_STATUS: if (d.ans_len >= 2) { jw_int(w, "battery", a[1] & 3); jw_int(w, "health", a[1] >> 2 & 3); jw_bool(w, "output_on", a[1] >> 4 & 1); jw_bool(w, "restarted", a[1] >> 5 & 1); } break;
+    case B_HEALTH: if (d.ans_len >= 6) {
+      jw_int(w, "their_temp_c", (int)a[1] - 40); jw_int(w, "their_up_min", a[2] << 8 | a[3]);
+      jw_int(w, "their_drops", a[4]); jw_int(w, "their_clock_jumps", a[5]);
+    } break;
     case B_TIME: if (d.ans_len >= 3) jw_int(w, "ms_into_slot", a[1] << 8 | a[2]); break;
     default: break;
     }
@@ -543,7 +547,7 @@ static void doneJson(jw_t *w, const proto_done_t &d) {
 static void runPoll(RunStat &r, uint32_t now, const char *what) {
   if (!r.on) return;
   if ((int32_t)(now - r.until) >= 0) { r.on = false; return; }
-  if (P.busy || tool.waiting || (int32_t)(now - r.nextAt) < 0) return;
+  if (!proto_free(&P) || tool.waiting || (int32_t)(now - r.nextAt) < 0) return;
   r.nextAt = now + r.every;
   uint8_t b = B_PING;
   if (!startTool(what, r.peer, &b, 1)) r.sent++;
@@ -752,6 +756,9 @@ static void linkJson(jw_t *w, uint32_t now) {
     jw_int(w, "dbm", q.dbm_rx); jw_int(w, "their_dbm", q.dbm_tx);
     if (q.has_xtal) jw_int(w, "xtal_hz", q.xtal_hz);
     jw_bool(w, "reached", q.reached);             // it has shown that it can hear this board
+    if (q.lock_state == 2) jw_uint(w, "lock_took_s", (q.lock_took_ms + 500) / 1000);
+    jw_uint(w, "drops", q.drops);                  // locks lost since power-up
+    if (q.drop_ms) jw_uint(w, "dropped_s", (now - q.drop_ms) / 1000);   // and it's still trying to get this one back
     int at, of;
     if (radioUp && linkUp && !A.pilot_end && air_searching(&A, i, &at, &of)) { jw_int(w, "search_at", at); jw_int(w, "search_of", of); }
     jw_uint(w, "first_try", q.first_try); jw_uint(w, "after_5", q.after5); jw_uint(w, "no_answer", q.no_answer);
@@ -899,6 +906,7 @@ static void handleLine(const char *line, int n) {
     jw_uint(&w, "turn_prep_us_max", s.prep_max_us); jw_uint(&w, "turn_back_us_max", s.restore_max_us);
     jw_uint(&w, "late_sends", s.late_sends); jw_bool(&w, "sha_unit", s.sha_hw); jw_uint(&w, "psram_kb", s.psram_kb);
     jw_uint(&w, "stack0_left", s.stack0_left); jw_uint(&w, "stack1_left", s.stack1_left);
+    jw_uint(&w, "clock_jumps", s.clock_jumps); jw_uint(&w, "clock_jump_s", s.clock_jump_s); jw_int(&w, "clock_jump_ms", s.clock_jump_ms);
     jw_end_obj(&w);
     jw_key_obj(&w, "air");
     jw_uint(&w, "listen_ups_heard", A.ch.rx.heard_listen); jw_uint(&w, "lost_heard", A.ch.rx.heard_lost);
@@ -951,9 +959,9 @@ static void handleLine(const char *line, int n) {
       if (tool.have) { jw_str(&w, "what", tool.what ? tool.what : ""); doneJson(&w, tool.got); }
       jw_end_obj(&w); return send(&w);
     }
-    if (!strcmp(what, "ping") || !strcmp(what, "signal") || !strcmp(what, "status") || !strcmp(what, "time")) {
-      m[0] = what[0] == 'p' ? B_PING : what[1] == 'i' ? B_SIGNAL : what[1] == 't' && what[2] == 'a' ? B_STATUS : B_TIME;
-      const char *err = startTool(what[0] == 'p' ? "ping" : m[0] == B_SIGNAL ? "signal" : m[0] == B_STATUS ? "status" : "time", peer, m, 1);
+    if (!strcmp(what, "ping") || !strcmp(what, "signal") || !strcmp(what, "status") || !strcmp(what, "time") || !strcmp(what, "health")) {
+      m[0] = what[0] == 'p' ? B_PING : what[0] == 'h' ? B_HEALTH : what[1] == 'i' ? B_SIGNAL : what[1] == 't' && what[2] == 'a' ? B_STATUS : B_TIME;
+      const char *err = startTool(what[0] == 'p' ? "ping" : m[0] == B_HEALTH ? "health" : m[0] == B_SIGNAL ? "signal" : m[0] == B_STATUS ? "status" : "time", peer, m, 1);
       if (err) return replyError(err);
       return replyOk();
     }
@@ -1127,14 +1135,24 @@ void lorat_loop(void) {
     lastTempCheck = now;
     lastTemp = hw_temp_x10();
     tooHot = lastTemp > HOT_X10;
+    // for a peer that asks how this board is ("health")
+    const int c = lastTemp / 10 + 40;
+    const uint32_t up = now / 60000;
+    uint32_t drops = 0, jumps = hw_clock_jumps();
+    for (int i = 0; i < P.npeer; i++) drops += P.peer[i].drops;
+    P.health[0] = c < 0 ? 0 : c > 255 ? 255 : c;
+    P.health[1] = up > 65535 ? 255 : up >> 8; P.health[2] = up > 65535 ? 255 : up;
+    P.health[3] = drops > 255 ? 255 : drops; P.health[4] = jumps > 255 ? 255 : jumps;
   }
   // inputs go out one at a time, to every RX
-  if (linkUp && radioUp && !tooHot && inQn && !P.busy && !tool.waiting) {
+  if (linkUp && radioUp && !tooHot && inQn && proto_free(&P) && !tool.waiting) {
     static int next = 0;
     if (proto_send(&P, next % P.npeer, inQ[0], 2, now)) {
       if (++next >= P.npeer) { next = 0; memmove(inQ, inQ + 1, (size_t)(--inQn) * 2); }
     }
   }
+  P.check_on = !tooHot;
+  if (P.check_ok) { missingWatch.heard(idOf(P.peer[P.check_ok - 1].name), now); P.check_ok = 0; }
   // a message finished
   if (P.have_done) {
     P.have_done = 0;
@@ -1161,5 +1179,10 @@ void lorat_loop(void) {
   else if (lightQuietUntil && (int32_t)(now - lightQuietUntil) < 0) hw_led(0, 0, 0);
   else if (!radioUp) hw_led(t < 300 ? 30 : 0, 0, 0);
   else if (!linkUp) hw_led(0, 0, t < 100 ? 30 : 0);
-  else hw_led(0, t < 60 ? 30 : 0, 0);
+  else {
+    bool dropped = false;                          // a lock was lost and isn't back yet: quick orange blinks
+    for (int i = 0; i < P.npeer; i++) dropped |= P.peer[i].drop_ms != 0;
+    if (dropped) hw_led(t % 400 < 120 ? 40 : 0, t % 400 < 120 ? 14 : 0, 0);
+    else hw_led(0, t < 60 ? 30 : 0, 0);
+  }
 }

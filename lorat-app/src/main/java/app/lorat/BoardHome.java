@@ -41,6 +41,7 @@ class BoardHome extends LivePage {
         by.setPadding(0, 0, 0, 10 * a.dp);
         // A partner that hasn't come back is said first of all (firmware 0.29.0), filled in by the live card's polling.
         final GroupLive live = set ? new GroupLive(a) : null;
+        if (live != null) live.askRssi = true;
         if (live != null) live.missingCard();
         final String ghost = ComboPage.ghostName(ComboPage.isVehicle(stored));
 

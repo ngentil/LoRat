@@ -40,9 +40,12 @@ typedef struct {
   uint32_t core0_rest_pct, core1_rest_pct;      // how much of the time each core has slept since the last time this was asked
   uint32_t prep_us, restore_us, prep_max_us, restore_max_us, late_sends, sha_hw, psram_kb;
   uint32_t stack0_left, stack1_left;            // bytes of each core's stack that have never been used
+  uint32_t clock_jumps, clock_jump_s;           // times the chip's timer has jumped, and how long the board had been up at the last one
+  int32_t clock_jump_ms;                        // how far the last one went: below 0 is back
   uint32_t fail_by[10], fail_lane, fail_detail, fail_units;   // why the radio's runs failed (ESP_FAIL_*, control.h), and the last one
 } hw_stats_t;
 void hw_stats(hw_stats_t *s);
+uint32_t hw_clock_jumps(void);
 int hw_selftest(char *why, int cap, void *scratch, int scratch_len);   // 1 if the board's own checks pass
 
 #ifdef __cplusplus

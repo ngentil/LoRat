@@ -11,11 +11,13 @@
 #define PROTO_PROOF_MS 3500           // and this long after that (four times as long in slow mode) for proof that our answer was heard
 #define PROTO_NUMBERS 4               // messages a pair can start in one time slot (the RX's first-byte tables cover 4)
 #define PROTO_SLOT_MS 10000u
+#define PROTO_RELOCK_MS 120000u       // after a lock is lost: call quickly, and stay where the other board was, for this long
+#define PROTO_CHECK_MS 10000u         // check-ins: a locked pair that's been quiet for 10 to 15 s (twice that in slow mode) gets a ping
 #define PROTO_MAXSYM (1 + MAXLEN)     // a listen-up and 64 bytes
 
 enum { ANS_DONE = 0, ANS_REFUSED = 1, ANS_BUSY = 2, ANS_UNKNOWN = 3 };
 enum { B_RAW = 0, B_OPEN = 1, B_CLOSE = 2, B_STOP = 3, B_ON = 4, B_OFF = 5, B_INPUT = 16, B_TEMP = 32, B_HUMID = 33, B_VIB = 34,
-       B_TEXT = 64, B_YOURS = 128, B_YOURS_END = 239, B_PING = 240, B_SIGNAL = 241, B_STATUS = 242, B_TIME = 243, B_DUMMY = 244 };
+       B_TEXT = 64, B_YOURS = 128, B_YOURS_END = 239, B_PING = 240, B_SIGNAL = 241, B_STATUS = 242, B_TIME = 243, B_DUMMY = 244, B_HEALTH = 245 };
 
 // How a message ended, for the board's log and the app.
 enum { R_NONE = 0, R_ANSWERED = 1, R_NO_ANSWER = 2, R_NOT_SENT = 3 };
@@ -43,6 +45,10 @@ typedef struct {
   uint32_t heard_ms;                  // when we last heard anything from it (0 = never)
   uint32_t first_try, after5, no_answer;   // counts for the tools
   uint32_t lost_sent, lost_answered;
+  int lock_state;                     // 0 not looked yet, 1 looking for it, 2 locked both ways
+  uint32_t lock_from_ms, lock_took_ms;   // when we started looking (or lost the lock), and how long the last lock took
+  uint32_t drops, drop_ms;            // locks lost since power-up, and when the last one was, until it's locked again (0 = it is)
+  uint32_t check_ms;                  // how long this pair may be quiet before the next check-in
 } peer_t;
 
 // What the radio should do next.
@@ -97,9 +103,13 @@ typedef struct proto {
   // dummy messages
   uint32_t dummy_avg_ms, dummy_next_ms;
   int dummy_on;
+  // check-ins: how a lost lock is noticed when there's nothing else to say, and how the pair keeps up with its crystals
+  int check_on, checking;             // checking: the message going out is one of these
+  int check_ok;                       // the peer that has just answered one, plus 1, for the board (which clears it)
   // things the board fills in for answers
   int status_byte;                    // battery | health << 2 | output << 4 (restarted is added here)
   int restarted;
+  uint8_t health[5];                  // chip temperature + 40 C, minutes since power-up (2 bytes), locks lost, clock jumps
   proto_act_fn act;
   uint32_t (*random32)(void);
   void *board;
@@ -120,7 +130,8 @@ uint32_t proto_slot(const proto_t *p, uint32_t now_ms);          // 0 while ther
 void proto_set_time(proto_t *p, uint32_t now_ms, uint64_t epoch_ms);   // from the phone, or the other board
 const uint8_t *proto_key(const proto_t *p, int peer);            // the key its patterns are made with now
 
-// Start a message to a peer: 1 to 64 bytes. Returns 0 if one is already going out.
+// Start a message to a peer: 1 to 64 bytes. Returns 0 if one is already going out. A check-in doesn't count: the message goes next.
+int proto_free(const proto_t *p);
 int proto_send(proto_t *p, int peer, const uint8_t *msg, int len, uint32_t now_ms);
 // Call often. Says when to send something (a message, a try again, "lost", a dummy).
 void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air);

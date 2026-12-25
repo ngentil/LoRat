@@ -41,5 +41,6 @@ int hw_set_channel(uint32_t want, uint32_t *fc) { *fc = want; return 1; }
 int hw_set_gain(int gain) { (void)gain; return 1; }
 int hw_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor) { (void)spot; (void)ms; int s = dbm / 2 + boost + 1; *sensor = 1000 * (s > 15 ? 15 : s); return 0; }
 int hw_temp_x10(void) { return 350; }
+uint32_t hw_clock_jumps(void) { return 0; }
 void hw_stats(hw_stats_t *s) { memset(s, 0, sizeof *s); }
 int hw_selftest(char *why, int cap, void *scratch, int n) { (void)scratch; (void)n; snprintf(why, cap, "simulated board"); return 1; }

@@ -36,6 +36,9 @@ One word for each thing. New things get the standard radio term where there is o
 | **Scan** | The usual way to acquire: listening in 17 places, one after another | normal search |
 | **Pilot carrier** | The quicker way: a plain steady tone sent just before a message, to show where to listen. It carries no information, so it's only a hint | beacon, quick find |
 | **Locked** | The peer has been found, and proved with the right key | met, found |
+| **Lock time** | How long a board took to lock with a peer, from power-up or from losing the last lock. Each board counts its own | |
+| **Lock dropped** | A locked peer stopped answering: five tries, and nothing. The board starts looking for it again at once. `drops` in the board's numbers | disconnected |
+| **Check-in** | A ping a locked board sends by itself when it's been quiet for a while, to see that its peer is still there. It isn't counted as a ping | heartbeat, keep-alive |
 | **CFO** | Carrier frequency offset: how far the peer's frequency is from this board's. No two crystals match, so it can be up to 48 kHz | crystal error, how far off |
 | **Drift** | The CFO changing over time, mostly with heat | |
 
@@ -60,6 +63,8 @@ One word for each thing. New things get the standard radio term where there is o
 | Word | Means | Not |
 |---|---|---|
 | **Dead time** | When a board can't hear: breaks between listening runs, sending, and turning round | deaf time |
-| **RX duty cycle** | How much of the time it can hear, in percent. `rx_duty_pct` in the board's numbers | heard percentage |
+| **RX duty cycle** | How much of the time it can hear, in percent. `heard_pct` in the board's numbers | heard percentage |
+| **Health** | A message that asks a peer how it's doing: chip temperature, uptime, locks dropped and clock jumps. It only reads, and changes nothing | |
+| **Clock jump** | The chip's timer suddenly showing a different time, forwards or back. LoRat notices, as the CPU's cycle counter doesn't agree, and puts it right. `clock_jumps` in the board's numbers | clock reset |
 
 The code still says `pip` for a tone and `xtal` for a CFO in places. Pages in [`experiments`](experiments/README.md) keep the words they were written with, because they aren't edited after a test.

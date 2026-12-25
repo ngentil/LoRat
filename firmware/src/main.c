@@ -61,6 +61,7 @@ int hw_set_gain(int gain) {
   return radio_set(ESP_SET_GAIN, (uint32_t)gain, &eff) == CTL_OK;
 }
 int hw_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor) { return lorat_tone(spot, dbm, ms, boost, sensor); }
+uint32_t hw_clock_jumps(void) { uint64_t at; int64_t far; return timer_jumps(&at, &far); }
 int hw_temp_x10(void) { return lorat_temp_x10(); }
 // How much of each core's stack has never been used: it's filled with a mark at the start, and this counts what's left of it
 extern uint32_t _stack0_start, _stack1_start, core0_stack_top, core1_stack_top;
@@ -89,6 +90,8 @@ void hw_stats(hw_stats_t *s) {
   lorat_turnround(&s->prep_us, &s->restore_us, &s->prep_max_us, &s->restore_max_us);
   s->late_sends = late_sends; s->sha_hw = sha_hw; s->psram_kb = psram_bytes / 1024;
   s->core1_busy_pct = capture_stat(ESP_STAT_SERVICE_MAX1) / 4608u;   // its longest unit in the last run, of the 460,800 cycles it has
+  uint64_t at; int64_t far;
+  s->clock_jumps = timer_jumps(&at, &far); s->clock_jump_s = (uint32_t)(at / 16000000u); s->clock_jump_ms = (int32_t)(far / 16000);
   memcpy(s->fail_by, fail_by, sizeof s->fail_by);
   s->fail_lane = last_fail.lane; s->fail_detail = last_fail.detail; s->fail_units = last_fail.units;
 }

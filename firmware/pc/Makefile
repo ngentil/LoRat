@@ -4,7 +4,9 @@ R = ../../receiver
 CFLAGS = -O2 -g -Wall -Wextra -I$(R) -I../src -I../sdr
 CXXFLAGS = -O2 -g -Wall -Wextra -std=c++17 -I$(R) -I../src -I../ratcomms
 COMMON = ../src/proto.c ../src/air.c $(R)/rx.c $(R)/plain.c
-all: twoboards console_test test_json test_vectors test_feed test_tables
+all: twoboards console_test test_json test_vectors test_feed test_tables test_keep
+test_keep: test_keep.c ../sdr/keep.h
+	$(CC) $(CFLAGS) -o $@ test_keep.c
 ../src/vectors_gen.h: ../../tests/protocol-vectors.json ../tools/make_vectors_h.py
 	python3 ../tools/make_vectors_h.py $< $@
 test_vectors: test_vectors.c ../src/selftest.c ../src/json.c $(COMMON) ../src/vectors_gen.h
@@ -12,7 +14,7 @@ test_vectors: test_vectors.c ../src/selftest.c ../src/json.c $(COMMON) ../src/ve
 test_tables: test_tables.c $(COMMON) $(wildcard ../src/*.h $(R)/*.h)
 	$(CC) $(CFLAGS) -o $@ test_tables.c $(COMMON) -lm
 HEADERS = $(wildcard ../src/*.h $(R)/*.h)
-twoboards: twoboards.c $(COMMON) $(HEADERS)
+twoboards: twoboards.c $(COMMON) $(HEADERS) ../sdr/keep.h
 	$(CC) $(CFLAGS) -o $@ twoboards.c $(COMMON) -lm
 console_test: console_test.c fakehw.c ../src/json.c $(COMMON) ../src/lorat.cpp ../ratcomms/router.cpp ../ratcomms/missing.cpp $(wildcard ../src/*.h $(R)/*.h)
 	$(CC) $(CFLAGS) -c console_test.c fakehw.c ../src/json.c $(COMMON)
@@ -32,12 +34,22 @@ test: all ratcomms_tests
 	./test_json
 	./test_vectors
 	./test_feed
+	./test_keep
 	./test_tables
 	./console_test
 	./twoboards messages 10 6
 	TB_SLOW=1 ./twoboards messages 2 3
 	for s in 1 2 3 4 5 6 7 8; do TB_SLOW=1 ./twoboards clocks 0 0 $$s || exit 1; done
 	./twoboards powercut
+	./twoboards clockjump
+	TB_SLOW=1 ./twoboards clockjump
+	./twoboards checkins
+	TB_SLOW=1 ./twoboards checkins
+	./twoboards drift 1400 10 1
+	TB_SLOW=1 TB_WARM=2000 ./twoboards drift 0 10 2
+	./twoboards relock 2800 10 1
+	TB_SLOW=1 ./twoboards relock 2800 10 2
+	TB_SLOW=1 ./twoboards relock 2800 10 4
 	./twoboards tone
 	./twoboards find 0 6 1
 	./twoboards find 48000 6 2
@@ -49,4 +61,4 @@ test: all ratcomms_tests
 	TB_SLOW=1 ./twoboards pilot 24000 3 3
 	./twoboards attacks
 clean:
-	rm -f twoboards console_test test_json test_vectors test_feed test_tables t_router t_rules t_timekeep t_missing *.o
+	rm -f twoboards console_test test_json test_vectors test_feed test_tables test_keep t_router t_rules t_timekeep t_missing *.o
