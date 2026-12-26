@@ -66,6 +66,7 @@ One word for each thing. New things get the standard radio term where there is o
 | **RX duty cycle** | How much of the time it can hear, in percent. `heard_pct` in the board's numbers | heard percentage |
 | **Health** | A message that asks a peer how it's doing: chip temperature, uptime, locks dropped and clock jumps. It only reads, and changes nothing | |
 | **Automatic power and gain** | A board picking its own TX power and RX gain, from how well the two hear each other. **Watch** logs what it would do and changes nothing | |
+| **Start from scratch** | A restart where a board also forgets its peers' frequencies and its RX gain, as if new. The key, peers, TX power and mode stay | factory reset |
 | **On trial** | A TX power or RX gain set by a peer over LoRat, and not proven yet. The board goes back to the old one if no ping is answered in 300 seconds. `trial_s` in the board's numbers is the time left | |
 | **Clock jump** | The chip's timer suddenly showing a different time, forwards or back. LoRat notices, as the CPU's cycle counter doesn't agree, and puts it right. `clock_jumps` in the board's numbers | clock reset |
 

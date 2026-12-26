@@ -40,7 +40,27 @@ final class LoRatText {
         return null;
     }
 
-    static final int MIN_DBM = 0, MAX_DBM = 20, STEP_DBM = 2;
+    static final int MIN_DBM = 0, MAX_DBM = 20, STEP_DBM = 2;     // STEP_DBM: the most it goes up in one go
+    static final int MIN_GAIN = 20, MAX_GAIN = 76, USUAL_GAIN = 40;
+
+    /** Every RX gain there is, MIN_GAIN first. */
+    static String[] gains(int now) {
+        String[] s = new String[MAX_GAIN - MIN_GAIN + 1];
+        for (int i = 0; i < s.length; i++) {
+            int g = MIN_GAIN + i;
+            s[i] = g + (g == MIN_GAIN ? ": the least" : g == USUAL_GAIN ? ": start here" : g == MAX_GAIN ? ": the most" : "") + (g == now ? " (now)" : "");
+        }
+        return s;
+    }
+
+    /** Before a restart. who: 0 both boards, 1 the other one, 2 this one. */
+    static String restartSays(boolean scratch, int who) {
+        return (who == 1 ? "The other board restarts" : who == 2 ? "This board restarts" : "Both boards restart") + " after a few seconds. Outputs go off."
+                + (scratch ? " Forgets the other board's frequency and goes back to RX gain 40. The name, key, peers, TX power and mode stay." : " All settings stay.")
+                + (who == 2 ? "" : " The boards must be locked for this to reach the other one, and it says no in its first minute or while it's holding an output on.")
+                + (who == 1 ? "" : " This phone loses the board for a moment while it restarts.")
+                + " The main screen shows how long the lock took.";
+    }
 
     /** What to say before stepping the power up. */
     static String powerUp(int from, int to) {
@@ -112,6 +132,10 @@ final class LoRatText {
                     else if (r.optString("their_levels").equals("went back")) s += ". The last change didn't get through, so it went back";
                 } else if (ans.equals("unknown")) s += ". It needs newer firmware";
                 break;
+            case "restart":
+                if (ans.equals("unknown")) s += ". It needs newer firmware";
+                else if (r.has("restarts_in_s") && !ans.equals("refused")) s += ". Restarting in " + r.optInt("restarts_in_s") + " seconds";
+                break;
             case "time":
                 if (r.has("ms_into_slot")) s += ". Its clock is " + r.optInt("ms_into_slot") + " ms into the slot";
                 break;
@@ -178,7 +202,7 @@ final class LoRatText {
     static String partner(JSONObject p) {
         int ago = p.optInt("heard_s_ago", -1);
         String heard = ago < 0 ? "not heard yet" : ago < 60 ? "heard " + ago + " s ago" : ago < 3600 ? "heard " + ago / 60 + " min ago" : "heard " + ago / 3600 + " h ago";
-        String s = heard;
+        String s = p.has("away_s") ? (p.optInt("away_s") < 0 ? "restarting in " + -p.optInt("away_s") + " s, " : "restarted " + p.optInt("away_s") + " s ago, waiting for it, ") + heard : heard;
         if (p.optInt("search_of") > 0) s += ", scanning for it: " + p.optInt("search_at") + " of " + p.optInt("search_of")
                 + (p.has("xtal_hz") ? ". CFO last time " + khz(p.optInt("xtal_hz")) : "");
         else if (p.has("xtal_hz")) s += (p.optBoolean("reached", true) ? ", CFO " : ". Locked, waiting for it to lock on to this board. CFO ") + khz(p.optInt("xtal_hz"));

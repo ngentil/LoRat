@@ -115,6 +115,7 @@ Someone without the key can't read any of it. They can still see that something 
 | **Status** | 1 byte: battery (mains, good, low, nearly flat), health (fine, warning, fault), main output on or off, and whether it has restarted since last asked | 0.57 s |
 | **Health** | 5 bytes: the other board's chip temperature, minutes since power-up, locks dropped and clock jumps. Older firmware answers "unknown" | 1.13 s |
 | **Power and gain** | 4 bytes: the other board's TX power in dBm, boost, RX gain, and whether the last change was kept, is on trial or went back. The same message can [set them](#setting-a-peers-power-and-gain). Older firmware answers "unknown" | About 1 s |
+| **Restart** | 1 byte: how many seconds until it goes. It can also [start from scratch](#restarting-a-peer). Older firmware answers "unknown" | About 0.6 s |
 | **Time** | 2 bytes: the other board's clock, to about a thousandth of a second | 0.71 s |
 | **Dummy** | Nothing, and the board does nothing. Off to start with, see [below](#dummy-messages) | 0.43 s |
 | **Roll call** | Who's there and who isn't. It's a ping to each board in turn, with that board's own key | 0.43 s a board |
@@ -136,7 +137,7 @@ Someone without the key can't read any of it. They can still see that something 
 
 ### Setting a peer's power and gain
 
-The message is byte 246. Alone, it asks. With two bytes more, it sets: TX power in dBm (0 to 20, or 255 to leave it), then RX gain (35 to 76, or 0 to leave it).
+The message is byte 246. Alone, it asks. With two bytes more, it sets: TX power in dBm (0 to 20, or 255 to leave it), then RX gain (20 to 76, or 0 to leave it).
 
 A bad setting could cut the link with nobody near the board. So the board that's being changed looks after itself:
 
@@ -148,6 +149,16 @@ A bad setting could cut the link with nobody near the board. So the board that's
 - A second change during a trial gets "busy". A change made over USB ends the trial.
 - Setting the power turns boost off. Boost can't be set over LoRat.
 - Any board with the pair's key can do this, TX or RX. A TX with several RXs only checks with the one that asked, so the others could still lose it.
+
+### Restarting a peer
+
+The message is byte 247 and one more: 0 to restart, 1 to start from scratch, 2 for "I'm about to restart".
+
+- The answer is "done" and the seconds until it goes: 8 in slow mode, 4 in normal. Then it restarts, with its outputs off.
+- **From scratch** also forgets its peers' frequencies and goes back to the usual RX gain. The key, peers, TX power and mode stay.
+- It says no in its first minute, so it can't be kept restarting, and while it's holding an output on.
+- The other board doesn't count this as a dropped lock, and calls it as soon as it's gone.
+- It only works while the two are locked. A board that can't hear needs its RST button.
 
 ### Automatic power and gain
 

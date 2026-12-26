@@ -84,6 +84,42 @@ static void light_test(void) {
   q->has_sess = 1; light(); CHECK(has("\"half\"") && lit[1] == 100 && lit[2] == 100);
   q->drop_ms = 5; light(); CHECK(has("\"dropped\"") && lit[0] > 80 && lit[0] < 120 && !lit[2]);
 }
+static void restart_test(void) {
+  proto_t *p = lorat_air()->p; peer_t *q = &p->peer[0];
+  uint8_t go[2] = {B_RESTART, 0}, scratch[2] = {B_RESTART, 1}, tell[2] = {B_RESTART, 2}, bad[2] = {B_RESTART, 9}, a[MAXLEN];
+  loops(61000);
+  p->busy = 0;
+  int was = fake_restarts;
+  // a peer asks: it answers with the countdown, shows it, and goes
+  CHECK(p->act(p, 0, bad, 2, a) == 1 && a[0] == ANS_REFUSED);
+  CHECK(p->act(p, 0, go, 1, a) == 1 && a[0] == ANS_REFUSED);
+  CHECK(p->act(p, 0, go, 2, a) == 2 && a[0] == ANS_DONE && a[1] >= 4);
+  loops(1000); CHECK(fake_restarts == was);
+  cmd("{\"cmd\":\"partners\"}"); CHECK(has("\"restart_s\":") && has("\"light\":\"restarting\""));
+  cmd("{\"cmd\":\"lorat\",\"do\":\"restart\",\"who\":\"me\"}"); CHECK(has("already"));
+  loops(8000); CHECK(fake_restarts == was + 1);
+  // from scratch: the frequency and the gain go, the power, key and peer stay
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"gain\":60}}");
+  q->xtal_hz = 12345; q->has_xtal = 1; loops(100);
+  CHECK(saved("12345") && saved("\"gain\":60"));
+  CHECK(p->act(p, 0, scratch, 2, a) == 2 && a[0] == ANS_DONE);
+  for (int k = 0; k < 100 && fake_restarts == was + 1; k++) loops(100);      // a real board stops here, so look at once
+  CHECK(fake_restarts == was + 2 && !saved("12345") && !saved("\"gain\":60") && saved("\"peers\"") && saved("\"key\""));
+  // the peer says it's going: not a dropped lock, and it's called again at once
+  q->has_xtal = 0; q->has_sess = q->reached = 1; q->away_ms = 0; p->busy = 0; loops(100);
+  const uint32_t drops = q->drops;
+  CHECK(p->act(p, 0, tell, 2, a) == 2 && a[0] == ANS_DONE);
+  cmd("{\"cmd\":\"partners\"}"); CHECK(has("\"away_s\":-"));
+  p->busy = 0; loops(30000);
+  CHECK(q->away_ms);
+  // on our own, with nobody to tell. Then both, which needs the other board
+  q->has_sess = q->reached = 0; was = fake_restarts;
+  cmd("{\"cmd\":\"lorat\",\"do\":\"restart\",\"who\":\"them\"}"); CHECK(has("who is"));
+  cmd("{\"cmd\":\"lorat\",\"do\":\"restart\",\"who\":\"me\",\"scratch\":1}"); CHECK(has("\"restart_s\":"));
+  loops(9000); CHECK(fake_restarts == was + 1);
+  CHECK(q->drops == drops);
+  q->away_ms = 0; p->busy = 0;
+}
 static void levels_test(void) {
   proto_t *p = lorat_air()->p;
   lorat_air()->tx_due = 0; p->busy = 0;                                       // settle_test left it about to call
@@ -147,7 +183,7 @@ static void levels_test(void) {
   cmd("{\"cmd\":\"lorat\",\"do\":\"auto\"}"); CHECK(has("\"why\":\"gain try\",\"dbm\":2,\"gain\":66"));
   cmd("{\"cmd\":\"set\",\"lorat\":{\"auto\":0,\"auto_set\":[]}}"); loops(200); CHECK(!p->measure && !saved("auto"));
   // asking for it from the console
-  cmd("{\"cmd\":\"lorat\",\"do\":\"levels\",\"gain\":90}"); CHECK(has("RX gain is 35 to 76"));
+  cmd("{\"cmd\":\"lorat\",\"do\":\"levels\",\"gain\":90}"); CHECK(has("RX gain is 20 to 76"));
   cmd("{\"cmd\":\"lorat\",\"do\":\"levels\",\"dbm\":21}"); CHECK(has("0 to 20"));
 }
 
@@ -250,7 +286,7 @@ int main(void) {
   cmd("{\"cmd\":\"set\",\"lorat\":{\"slow\":false}}");
   CHECK(has("\"slow\":false"));
   // how hard it listens
-  cmd("{\"cmd\":\"set\",\"lorat\":{\"gain\":20}}");
+  cmd("{\"cmd\":\"set\",\"lorat\":{\"gain\":19}}");
   CHECK(has("\"ok\":false"));
   cmd("{\"cmd\":\"set\",\"lorat\":{\"gain\":70}}");
   CHECK(has("\"ok\":true") && has("\"gain\":70"));
@@ -321,6 +357,7 @@ int main(void) {
   settle_test();
   levels_test();
   light_test();
+  restart_test();
   if (!fails) printf("console tests passed\n");
   return fails != 0;
 }

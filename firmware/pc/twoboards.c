@@ -531,6 +531,38 @@ static int powercut(void) {
   return fails;
 }
 
+// A restart the other board was told about (proto_away): each in turn, first knowing the frequency, then from scratch. It has to come
+// back by itself, and not count as a dropped lock. told = 0 leaves the warning out, to see what it's worth.
+static int restarts(int told) {
+  int fails = 0;
+  db_now = 10;
+  start(-2500);
+  if (!sessions_up()) { printf("sessions never started\n"); return 1; }
+  for (int turn = 0; turn < 4; turn++) {
+    const int who = !(turn & 1), scratch = turn >> 1, other = !who;
+    run_for(slow_mode ? 40 : 15);
+    while (B[other].p.busy) run_for(0.05);
+    const uint32_t drops = B[other].p.peer[0].drops;
+    if (told) proto_away(&B[other].p, 0, raw_ms(now) + 1000);
+    run_for(1);
+    const int32_t x = B[who].p.peer[0].xtal_hz;
+    if (who) boot(1, "5e6f7081", "1a2b3c4d", 0); else boot(0, "1a2b3c4d", "5e6f7081", 1);
+    if (who) B[1].xtal = -2500;
+    if (!scratch) { B[who].p.peer[0].xtal_hz = x; B[who].p.peer[0].has_xtal = 1; B[who].a.home[0] = (int)(x / 457.76 + (x < 0 ? -0.5 : 0.5)); }
+    const double from = now / FS;
+    double took = -1;
+    while (now / FS - from < 900) {
+      run_for(0.5);
+      const peer_t *a = &B[0].p.peer[0], *b = &B[1].p.peer[0];
+      if (a->has_sess && a->reached && b->has_sess && b->reached && !memcmp(a->sess, b->sess, 32)) { took = now / FS - from; break; }
+    }
+    const uint32_t more = B[other].p.peer[0].drops - drops;
+    printf("the %s restarted%s%s: locked again after %.0f s, %u drop(s) counted\n", who ? "RX" : "TX", scratch ? " from scratch" : "", told ? "" : ", untold", took, more);
+    fails += took < 0 || (told && more);
+  }
+  return fails;
+}
+
 // The chip's timer jumps while everything else carries on, as a real RX's log showed on 26 December 2026: first back to zero, twice in
 // a row, then forwards 35 minutes. On each board in turn.
 static int clockjump(void) {
@@ -662,6 +694,7 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "clocks")) return clocks();
   if (!strcmp(argv[1], "attacks")) return attacks();
   if (!strcmp(argv[1], "powercut")) return powercut();
+  if (!strcmp(argv[1], "restarts")) return restarts(argc > 2 ? atoi(argv[2]) : 1);
   if (!strcmp(argv[1], "drift")) return drift(argc > 2 ? atof(argv[2]) : 1400, argc > 3 ? atof(argv[3]) : 10);
 #ifndef NO_CHECKINS
   if (!strcmp(argv[1], "relock")) return relock(argc > 2 ? atof(argv[2]) : 2500, argc > 3 ? atof(argv[3]) : 10);
