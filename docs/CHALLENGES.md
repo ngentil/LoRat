@@ -4,7 +4,7 @@
 
 What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 26 December 2026, and each entry links to them.
 
-By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. Too much RX gain still loses the link, and nobody has shown a lock lasting for days ([29](#29-too-loud-not-too-quiet)). A first lock, with neither knowing where the other was, took nearly 11 minutes. With the TX on newer firmware it took under 2 in 7 of 10 tries ([30](#30-a-first-lock-took-nearly-11-minutes)). With one board in a parked car, they reached about 60 metres ([32](#32-the-lock-drops-when-the-car-drives-off)). Each entry says how far its fix has been checked:
+By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. Too much RX gain still loses the link, and nobody has shown a lock lasting for days ([29](#29-too-loud-not-too-quiet)). A first lock, with neither knowing where the other was, took nearly 11 minutes. With the TX on newer firmware it took under 2 in 9 of 16 tries ([30](#30-a-first-lock-took-nearly-11-minutes)). With one board in a parked car, they reached about 60 metres ([32](#32-the-lock-drops-when-the-car-drives-off)). Each entry says how far its fix has been checked:
 
 - **Simulated:** tests on a computer, simulated boards or an emulator only.
 - **Board:** a real board's log shows it working.
@@ -42,7 +42,7 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 27 | [The chip's clock jumped](#27-the-chips-clock-jumped) | Seen on a board. Fix simulated |
 | 28 | [A dropped lock took 14 minutes to come back](#28-a-dropped-lock-took-14-minutes-to-come-back) | Seen on two boards. Fix simulated |
 | 29 | [Too loud, not too quiet](#29-too-loud-not-too-quiet) | Settings that work found on two boards. Cause not proven |
-| 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Board: under 2 minutes in 7 of 10 tries. The third fix is simulated |
+| 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Board: under 2 minutes in 9 of 16 tries. The fourth fix is simulated |
 | 31 | [Long messages kept failing](#31-long-messages-kept-failing) | Board, for one long message |
 | 32 | [The lock drops when the car drives off](#32-the-lock-drops-when-the-car-drives-off) | Open |
 
@@ -660,7 +660,17 @@ At 18.5 kHz the old code followed 149 false tones in 18 runs, and the new code n
 
 **Tried, and left out: searching four places at once.** The receiver has the time for it: about 10% more listening work, counted on an emulator. Without the pilot carrier it was much faster, 38 seconds against 107 at 22 kHz and 10 dB. With the carrier, which real boards use, it was no faster, and slower for weak signals.
 
-**Still open.** The third fix on real boards. Even the old code is quicker in simulation than on the real boards, so something else may be slowing them too. Why one restart took 153 seconds isn't known. Real Wi-Fi could hide the tone, which leaves the ordinary scan.
+**The third fix on the TX only: no quicker.** On 26 December, with 0.1.47 on the TX and 0.1.45 still on the RX, in the same places, six first locks took 148, 134, 165, 135, 95 and 101 seconds. Its own false tone was gone from the TX's log. In its place was a steady tone 19 to 20 kHz below its channel, 7 to 10 dB above the noise, which it followed again and again. The RX's tone was the same distance above.
+
+**Fourth fix: a tone that never stops isn't a peer.**
+
+- **It's a real signal.** With the boards locked and the RX quiet, the TX still heard it, and louder with more RX gain. It's at 2425.000 MHz, as near as we can measure. A clock in the board, the laptop or something nearby would fit. Which one isn't known.
+- **Why it cost so much.** An RX on 0.1.45 can still get stuck on its own false tone. So the TX had to do all the finding, and the steady tone kept pulling it away, 2 to 3 seconds at a time.
+- **Fix.** A peer's tone stops, as its "lost" comes next. If a tone is still in the same place when the board gets back from following it, that place is left out for 30 seconds.
+- **Simulated,** slow mode, with that steady tone at the TX and an RX that can't find tones, 8 runs each: 32 to 350 seconds before, average 141, and 32 to 52 with the fix, average 38. With an RX that can find tones it hardly matters: 34 seconds on average before, 32 after, 6 runs each.
+- **Nearly didn't fit.** The first version was 16 bytes too big for the chip's fast memory. The build for the chip caught it. There's none to spare there now.
+
+**Still open.** Both fixes on both boards, for real. A peer within 1.4 kHz of a steady tone is harder to find while that place is left out. Why one restart took 153 seconds isn't known. Real Wi-Fi could hide the tone, which leaves the ordinary scan.
 
 Commits: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09), [`db1dbd9`](https://github.com/ngentil/LoRat/commit/db1dbd9) for the false tone, [`20f4640`](https://github.com/ngentil/LoRat/commit/20f4640) for the third fix
 

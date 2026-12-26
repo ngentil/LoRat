@@ -30,6 +30,9 @@
 #define HINT_DB10 40                    // how far above the noise it must be, in tenths of a dB
 #define HINT_DB10_SLOW 13               // (slow mode adds up eight times as many pips, so less is enough)
 #define HINT_TRIES 4                    // after this many tones with no "lost" behind them, one turn of the ordinary search
+#define STEADY_MS 950u                  // a tone in the same place again this soon after the last one was followed is steady: a clock nearby, not
+#define STEADY_MS_SLOW 3700u            // a peer, whose tone stops for its "lost"
+#define STEADY_REST_MS 30000u           // it's left out for this long, then looked at again
 #define SEEK_REST_MS 300000u            // started by itself, and nobody found: this long on the ordinary search before the next go
 #define PILOT_MS 600000u                // it stops by itself after 10 minutes
 
@@ -90,6 +93,7 @@ typedef struct {
   uint32_t pilot_took;                  // how long it took until every partner was in touch, in ms (0 = not yet)
   uint64_t hint_until;                  // tuned to a tone until this raw sample (0 = no)
   int hint_spot, hint_misses;
+  uint32_t steady_until;                // a steady tone is being left out until then
   uint32_t hints;                       // tones followed, for the stats
   int hint_db10; uint32_t hint_ms;      // the last one: how far above the noise, and when
   uint32_t pilots_sent, pilot_ms;       // our own: how many, and when the last one ended

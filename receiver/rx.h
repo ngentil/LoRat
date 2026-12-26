@@ -66,7 +66,8 @@ typedef struct {
   int at;                             // where the next sample goes
   int tick;                           // quarter pips since the start
   int slow;                           // slow mode: every pip is held four times as long, and so is everything counted in ticks
-  int tone_n, tone_tick;              // rx_tone: how many pips are added up, and when the last one was
+  int16_t tone_n, tone_not;           // rx_tone: how many pips are added up, and with skip, a place to leave out too, in half spots (0: none)
+  int tone_tick;                      // when the last pip was added
   int sub;                            // slow mode: quarters of a normal pip taken towards the next tick
   int16_t usual[2][BINS] ALIGNED;             // how loud each bin usually is, x16. [0]: on the spots, [1]: half way between
   uint8_t loud[2][BINS] ALIGNED;              // how loud it is now, against that

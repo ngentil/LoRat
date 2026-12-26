@@ -66,6 +66,8 @@ test: all ratcomms_tests
 	TB_LSB=1 TB_SLOW=1 ./twoboards alone
 	TB_LSB=2 TB_SLOW=1 ./twoboards alone
 	TB_LSB=2 TB_SLOW=1 ./twoboards find 18500 15 4
+	TB_STEADY=-19680 TB_DEAF=1 TB_MAX=90 TB_LSB=2 TB_SLOW=1 ./twoboards find -18800 10 3
+	TB_STEADY=-19680 TB_DEAF=1 TB_MAX=90 TB_LSB=2 ./twoboards find -18800 10 3
 	./twoboards find 0 6 1
 	./twoboards find 48000 6 2
 	./twoboards find -30000 4 3

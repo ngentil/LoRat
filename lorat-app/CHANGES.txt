@@ -3,6 +3,9 @@
 # By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at RX gain 35 to 40. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
+Fixed, on simulated boards: when looking for the other board, a board ignores a steady tone from something nearby, such as a computer. This needs the new firmware
+
+None of this block has been tried on a board yet
 Fixed, on simulated boards: a first lock is quicker. A board no longer follows a false tone of its own, or sends over the message it is waiting for. This needs the new firmware on both boards
 
 None of this block has been tried on a board yet

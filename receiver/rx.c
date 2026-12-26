@@ -210,7 +210,8 @@ void rx_tone(rx_t *r, tone_t *best, int skip) {
   float noise = 0;
   int m = 0;
   const int lo = skip ? MID - TONE_SKIP : ALL, hi = skip ? MID + TONE_SKIP : -1;     // left out: lo to hi
-#define OUT_(i) ((i) >= lo && (i) <= hi)
+  const int no = skip && r->tone_not ? MID + r->tone_not : -TONE_SKIP - 1;             // and a tone that never stops
+#define OUT_(i) (((i) >= lo && (i) <= hi) || ((i) >= no - TONE_SKIP && (i) <= no + TONE_SKIP))
   for (int i = 1; i < ALL - 1; i++) if (!OUT_(i) && up_for[i] >= most && sum[i] >= sum[i - 1] && sum[i] >= sum[i + 1] && (!b || sum[i] > sum[b])) b = i;
   for (int i = 0; i < ALL; i++) if (!OUT_(i) && (!b || i < b - 6 || i > b + 6)) { noise += sum[i]; m++; }
   noise = noise / m + 1e-20f;             // the noise is one spot's worth
