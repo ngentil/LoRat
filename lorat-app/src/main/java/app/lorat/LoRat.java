@@ -36,9 +36,9 @@ final class LoRat extends LivePage {
     static String otherFirmware(String fw) { return LoRatText.otherFirmware(fw); }
 
     /** The Board menu row's line. */
-    static String line(JSONObject info) { return "Peers, signal, ping, messages and power"; }
+    static String line(JSONObject info) { return "Signal, range tests and how it's doing"; }
 
-    private static final int MAIN = 0, RANGE = 2, LONG = 3, LOUD = 5, WIPE = 6, SWITCH = 7, PILOT = 8;
+    private static final int MAIN = 0, RANGE = 2, LONG = 3, LOUD = 5, WIPE = 6, SWITCH = 7, PILOT = 8, SETTINGS = 9, ADVANCED = 10, ASK = 11;
     private int mode = MAIN;
     private Runnable afterWipe;
     volatile JSONObject link;          // the board's "lorat" object, from {"cmd":"partners"}
@@ -73,6 +73,9 @@ final class LoRat extends LivePage {
             case PILOT: buildPilot(); break;
             case WIPE: buildWipe(); break;
             case SWITCH: buildSwitch(); break;
+            case SETTINGS: buildSettings(); break;
+            case ADVANCED: buildAdvanced(); break;
+            case ASK: buildAsk(); break;
             default: buildMain(); break;
         }
     }
@@ -166,70 +169,85 @@ final class LoRat extends LivePage {
 
     // ================= the main page =================
 
+    /** Open one of the parts of what used to be one long page. */
+    void settings() { mode = SETTINGS; show(); }
+
     private void buildMain() {
-        a.title("LoRat");
+        a.title(Screens.LINK);
         TextView top = a.text(a.card(), "Reading the board…", 14, false);
-        a.sub("Peers");
         LinearLayout parts = a.card();
         TextView partsText = a.text(parts, "", 14, false);
+        LinearLayout l = a.list();
+        if (a.store.groupOf(a.info.optString("node")) != null) a.row(l, Screens.LINK_TEST, LinkCheck.LINE, v -> LinkCheck.open(a));
+        a.row(l, "Ask the other board", "Ping, signal, temperature, power, clock", v -> { mode = ASK; show(); });
+        a.row(l, Screens.RANGE, "Walk away with one board and see how far it gets", v -> rangeTest());
+        a.row(l, Screens.LONG, "A message every 30 seconds, for hours", v -> longTest());
+        a.row(l, Screens.STATS, "Everything the board has counted", v -> new StatsPage(a).show());
+        words("What the words mean", LoRatText.LINK_WORDS);
+        a.back(a::boardPage);
+        watch(top, partsText, parts);
+    }
 
-        a.sub("Send");
+    private void buildAsk() {
+        a.title("Ask the other board");
         LinearLayout tools = a.card();
         TextView result = a.text(tools, "", 14, true);
-        a.button(tools, "Ping", v -> runTool("Ping", "ping"));
-        about(tools, LoRatText.PING);
-        a.button(tools, "Signal both ways", v -> runTool("Signal", "signal"));
-        about(tools, LoRatText.SIGNAL);
-        a.button(tools, "Status", v -> runTool("Status", "status"));
-        about(tools, LoRatText.STATUS);
-        a.button(tools, "Health", v -> runTool("Health", "health"));
-        about(tools, LoRatText.HEALTH);
-        a.button(tools, "Its power and gain", v -> runTool("Power and gain", "levels"));
-        about(tools, LoRatText.LEVELS);
-        a.button(tools, "Time", v -> runTool("Time", "time"));
-        about(tools, LoRatText.TIME);
-        a.button(tools, "Roll call", v -> rollCall());
-        about(tools, LoRatText.ROLL);
-        EditText msg = a.edit(tools, "", "A short message, up to 63 letters");
-        a.button(tools, "Send the message", v -> {
-            String t = msg.getText().toString().trim();
-            if (t.isEmpty() || t.length() > 63) { a.toastPage("Type 1 to 63 letters"); return; }
-            runTool("Message", "send", "text", t);
-        });
-        about(tools, LoRatText.MESSAGE);
+        String[][] all = {{"Ping", "ping", LoRatText.PING}, {"Signal both ways", "signal", LoRatText.SIGNAL}, {"Status", "status", LoRatText.STATUS},
+                {"Health", "health", LoRatText.HEALTH}, {"Its power and gain", "levels", LoRatText.LEVELS}, {"Time", "time", LoRatText.TIME}};
+        LinearLayout l = a.list();
+        for (String[] t : all) a.row(l, t[0], first(t[2]), v -> runTool(t[0], t[1]));
+        a.row(l, "Roll call", first(LoRatText.ROLL), v -> rollCall());
+        a.back(this::main);
+        work(() -> { while (running) { readLink(); sleep(2000); } });
+        every(500, () -> result.setText(said.isEmpty() ? "Pick one. The answer shows here." : said));
+    }
 
-        a.sub("Testing");
-        LinearLayout testing = a.list();
-        a.row(testing, Screens.LINK_TEST, LinkCheck.LINE, v -> LinkCheck.open(a));
+    /** A description's first sentence: the rest is in the docs. */
+    private static String first(String s) { int i = s.indexOf(". "); return i < 0 ? s : s.substring(0, i); }
 
-        a.sub("Signal acquisition");
-        LinearLayout find = a.list();
-        a.row(find, "Pilot carrier", "A faster way for two boards to lock on to each other, shown live. The usual scan runs by itself: this is an extra to try", v -> { if (LinkCheck.inUse(a)) return; mode = PILOT; show(); });
-
-        a.sub("Settings");
+    private void buildSettings() {
+        a.title(Screens.SETUP);
+        TextView now = a.text(a.card(), "Reading the board…", 14, false);
         LinearLayout set = a.list();
-        a.row(set, "TX power", "How hard this board sends, in dBm. More reaches further, and runs hotter. Starts low and goes up 2 dB at a time", v -> powerPage());
-        a.row(set, "Mode", "Normal or slow. Slow holds every tone four times as long, so weaker signals get through, but messages take longer. Both boards must match", v -> speedPage());
-        a.row(set, "RX gain", "How much this board turns up what it hears. Start at 40. More isn't always better: two real boards two rooms apart lost each other at 50", v -> gainPage());
-        a.row(set, "Automatic power and gain", "This board picks its own TX power and RX gain from how well the two hear each other. Watch only logs what it would do. New: only tried on simulated boards", v -> autoPage());
-        a.row(set, "The other board's power and gain", "Changes the peer's TX power or RX gain over LoRat. If no ping gets through in 300 seconds, it goes back by itself", v -> theirLevels());
-        a.row(set, "Restart", "Restarts the other board, this one or both. They count down first, so it isn't taken for a dropped lock", v -> restartPage(false));
-        a.row(set, "Start from scratch", "Restarts as if new: the boards forget each other's frequency and go back to RX gain 40. For timing a first lock", v -> restartPage(true));
-        a.row(set, "Channel", "The frequency both boards use, 2402 to 2449 MHz. They must match. Try another if Wi-Fi is busy on this one", v -> channelPage());
-        a.row(set, "Dummy messages", "Sends now and then when there's nothing to say, so quiet times don't stand out", v -> dummyPage());
-        a.row(set, "Let LoRat switch outputs", "Whether a message is allowed to turn this RX's outputs on. Off until you turn it on here", v -> {
+        a.row(set, "TX power", "How hard this board sends", v -> powerPage());
+        a.row(set, "RX gain", "How much it turns up what it hears. Start at 40", v -> gainPage());
+        a.row(set, "Mode", "Normal or slow. Slow reaches further but takes longer", v -> speedPage());
+        a.row(set, "The other board's power and gain", "Changed over LoRat. Goes back by itself if the link fails", v -> theirLevels());
+        a.row(set, "Restart", "The other board, this one or both", v -> restartPage(false));
+        if (!ChatText.on(a.info)) a.row(set, "Let LoRat switch outputs", "Off until you turn it on here", v -> {
             if (link != null && link.optBoolean("switch")) a.confirm("Stop LoRat switching outputs?", "Its outputs go off and stay off.", () -> setLoRat("switch", false, null));
             else { mode = SWITCH; show(); }
         });
-        a.row(set, "Signal report", "RSSI and SNR of a steady tone, with one board as TX and one as RX. Bench test 1, step by step", v -> loudness());
-        a.row(set, "Share the board's numbers", "Saves everything the board has counted, and how busy the chip is, to send to someone. No keys are in it", v -> shareStats());
-        words("What the words mean", LoRatText.LINK_WORDS);
+        LinearLayout b = a.list();
+        boolean chat = ChatText.on(a.info);
+        if (a.store.groupOf(a.info.optString("node")) != null)
+            a.row(b, chat ? "Change its name" : Screens.REWIRE, chat ? "What this board is called" : "Change what's plugged in and what it does", v -> a.askLive(() -> BoardHome.setUp(a)));
+        a.row(b, Screens.BOARD, "Firmware, backup, setup, wipe", v -> new BoardHome(a, BoardHome.BOARD).show());
+        a.row(b, "Advanced", "Channel, pilot carrier, first lock and lab tests", v -> { mode = ADVANCED; show(); });
         a.back(a::boardPage);
+        watch(now, null, null);
+    }
 
+    private void buildAdvanced() {
+        a.title("Advanced");
+        LinearLayout set = a.list();
+        a.row(set, "Channel", "2402 to 2449 MHz. Both boards must match", v -> channelPage());
+        a.row(set, "Automatic power and gain", "Leave it off for now: it can take too loud for too quiet", v -> autoPage());
+        a.row(set, "Start from scratch", "Forgets the frequencies and restarts, to time a first lock", v -> restartPage(true));
+        a.row(set, "Pilot carrier", "Watch two boards find each other, live", v -> { if (LinkCheck.inUse(a)) return; mode = PILOT; show(); });
+        a.row(set, "Signal report", "Measure a steady tone between two boards", v -> loudness());
+        a.row(set, "Dummy messages", "Sends now and then, so quiet times don't stand out", v -> dummyPage());
+        a.row(set, "Share the board's numbers", "Everything it has counted. No keys are in it", v -> shareStats());
+        a.row(set, Screens.TOOLS, Screens.toolsLine(false), v -> new BoardHome(a, BoardHome.TOOLS).show());
+        a.back(this::settings);
+        watch(null, null, null);
+    }
+
+    /** Keeps a page's numbers fresh, and tells a TX about its RXs. Any of the three can be null. */
+    private void watch(TextView top, TextView partsText, View parts) {
         work(() -> { LinkCheck.tellPeers(this); while (running) { readLink(); sleep(2000); } });
         every(500, () -> {
             JSONObject l = link;
-            result.setText(said);
             if (l == null) return;
             String s = (l.optBoolean("radio") ? "Radio on" : l.optBoolean("psram") ? "The radio didn't start" : "No PSRAM: LoRat needs an ESP32-S3 N16R8")
                     + ". " + l.optLong("khz") / 1000.0 + " MHz, " + l.optInt("dbm") + " dBm" + (l.optInt("boost") > 0 ? " + boost " + l.optInt("boost") : "") + (l.optBoolean("slow") ? ", slow" : "") + ". Chip " + l.optInt("temp_x10") / 10.0 + " °C"
@@ -238,8 +256,10 @@ final class LoRat extends LivePage {
                     + (l.optBoolean("too_hot") ? ", too hot to send" : "") + ".\nSwitch outputs: " + (l.optBoolean("switch") ? "on" : "off")
                     + (l.optInt("would_have_switched") > 0 ? " (it would have switched " + l.optInt("would_have_switched") + " times)" : "")
                     + ". Dummy messages: " + (l.optInt("dummy_s") > 0 ? "every " + l.optInt("dummy_s") + " s or so" : "off") + ".";
-            if (!l.optBoolean("set_up")) s += "\nNot set up with a peer yet. Set up a group from the home page.";
-            top.setText(s);
+            if (!l.optBoolean("set_up")) s += "\nNot set up with a peer yet. Set it up from the home page.";
+            if (!said.isEmpty()) s += "\n\n" + said;
+            if (top != null) top.setText(s);
+            if (partsText == null) return;
             StringBuilder b = new StringBuilder();
             org.json.JSONArray ps = l.optJSONArray("partners");
             for (int i = 0; ps != null && i < ps.length(); i++) {
@@ -248,7 +268,7 @@ final class LoRat extends LivePage {
             }
             partsText.setText(b.length() == 0 ? "None yet" : b.toString().trim());
         });
-        parts.setOnClickListener(v -> {
+        if (parts != null) parts.setOnClickListener(v -> {
             String[] ps = LoRatText.partners(link);
             if (ps.length < 2) return;
             pick = (pick + 1) % ps.length;

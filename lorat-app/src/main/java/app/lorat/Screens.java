@@ -18,13 +18,13 @@ final class Screens {
 
     /** Rows on a connected board's page, and in its Board and Troubleshooting menus. */
     static final String GROUP = "group", LINK_TEST = "Link test", OUTPUTS = "Outputs", STATS = "Board stats",
-            SECURITY = "Security", TOOLS = "Tools", BOARD = "Board", TROUBLE = "Troubleshooting", GROUPS = "Your groups",
+            SECURITY = "Security", TOOLS = "Tools", BOARD = "Board", TROUBLE = "Help", GROUPS = "Your groups",
             DISCONNECT = "Disconnect Bluetooth", SWITCH = "Connect to another board", THROUGH = "Connect through this board", RADIO = "Radio",
             UPDATE = "Update firmware", COPY = "Copy this setup", LOAD = "Load a setup", FEATURE_MAP = "Feature map",
-            BACKUP = "Backup", SETTINGS = "Settings", LIGHTS = "What the light means", RESTART_THIS = "Restart a board",
+            BACKUP = "Backup", SETTINGS = "App settings", LIGHTS = "What the light means", RESTART_THIS = "Restart a board",
             RULES = "Rules", READINGS = "Readings", REWIRE = "Rewire this board",
             SURVEY = "Site survey", RELAYS = "Relay finder", CARDS = "Card reader tester", NFC = "Write an NFC tag", GATEWAY = "Gateway", ADD_GATEWAY = "Add a gateway", DETAILED = "Detailed setup",
-            LORAT = "LoRat", RANGE = "Range test", LONG = "Long test", LOUDNESS = "Signal report";
+            LINK = "Link", SETUP = "Settings", CHAT = "Chat", RANGE = "Range test", LONG = "Long test", LOUDNESS = "Signal report";
 
     /** The plain line under Rewire this board (item 39). */
     static String rewireLine(boolean tx) {
@@ -64,13 +64,11 @@ final class Screens {
      */
     static List<String> board(boolean inGroup, boolean set, boolean outputs, boolean ble, boolean groups, boolean readings) {
         List<String> l = new ArrayList<>();
-        if (inGroup && set) l.add(LINK_TEST);   // LoRat: right at the top, as it's what you do next after setting two boards up
-        if (inGroup) l.add(GROUP);
+        // LoRat: four places at most, each a short page (the owner, 26 Dec 2026). Chat comes first on every set-up board
+        if (set) l.add(CHAT);
         if (outputs) l.add(OUTPUTS);
-        l.add(STATS);   // Live status is part of it now
-        l.add(LORAT);   // the link itself: ping, signal, power, the loudness test, Let LoRat switch outputs
-        l.add(TOOLS);
-        l.add(BOARD);
+        l.add(LINK);    // how it's doing, the link, range and long tests, questions for the other board, and all its numbers
+        l.add(SETUP);   // power, gain and mode, then Board (firmware, backup, wipe) and Advanced
         l.add(TROUBLE);
         // LoRat: no Bluetooth, so no Connect to another board or Disconnect Bluetooth
         if (groups) l.add(GROUPS);
@@ -111,14 +109,14 @@ final class Screens {
     /** The Tools page's rows (item 45: Link test moved here, for a set-up board in one of the phone's groups). */
     static List<String> tools(boolean linkTest, boolean nfc, boolean detailed) {
         List<String> l = new ArrayList<>();
-        if (linkTest) { l.add(RANGE); l.add(LONG); }   // LoRat: the link test is on the board's page
+        // LoRat: the link, range and long tests are under Link
         if (nfc) l.add(NFC);
         if (detailed && !Product.VEHICLES) l.add(DETAILED);
         return l;
     }
 
     /** The Tools row's grey line on the board page. */
-    static String toolsLine(boolean linkTest) { return (linkTest ? "Range test, long test, " : "") + "NFC tag"; }
+    static String toolsLine(boolean linkTest) { return "NFC tag, two-way boards"; }
 
     /** The Troubleshooting menu. */
     static List<String> trouble() { return Arrays.asList(LIGHTS); }

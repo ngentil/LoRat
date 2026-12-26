@@ -43,6 +43,7 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 28 | [A dropped lock took 14 minutes to come back](#28-a-dropped-lock-took-14-minutes-to-come-back) | Seen on two boards. Fix simulated |
 | 29 | [Too loud, not too quiet](#29-too-loud-not-too-quiet) | Settings that work found on two boards. Cause not proven |
 | 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Seen on two boards. Fix simulated |
+| 31 | [Long messages kept failing](#31-long-messages-kept-failing) | Simulated |
 
 ## The radio
 
@@ -624,9 +625,31 @@ It also helps with a dropped lock ([28](#28-a-dropped-lock-took-14-minutes-to-co
 
 **What went wrong on the way.** In 1 of 12 of those tests the boards locked, and then a ping failed. Both had a message ready as soon as they locked, and talked over each other for all five tries. Now the board that answered "lost" lets the other one send first. After that, none of 20 failed.
 
-**Still open.** Not tried on a board. Real Wi-Fi could hide the tone, which leaves the ordinary scan. A 0.1.44 board with an older one hasn't been tried either.
+**On real boards so far,** by the TX's log, with 0.1.44 on the TX only and 0.1.43 on the RX: after the TX restarted, they locked in 89, 59, 79, 79 and 153 seconds. That isn't a first lock, as both still knew the other's frequency. Then 50 of 50 messages were answered, 48 of them first try, and the lock held for at least 1 hour 14 minutes with no drops. Before the update, on 0.1.43, a lock held for 1 hour 12 minutes until it was ended on purpose.
+
+**Still open.** A first lock with 0.1.44 on both boards. Why one restart took 153 seconds isn't known. Real Wi-Fi could hide the tone, which leaves the ordinary scan.
 
 Commit: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09)
+
+### 31. Long messages kept failing
+
+**Problem.** Chat needs messages of up to 140 characters, so they're split into parts that fit. The first version sent full-length parts, and on simulated boards most of them either got through first time or failed all five tries. In slow mode one message was still going after 6 minutes. Every test until then had used short messages, on real boards too, so nothing had shown it.
+
+**Why.** Three things, all from a part taking up to 14 seconds on air in slow mode, and 9 in normal:
+
+- **Tries went out of date.** Every try of a message keeps the time slot it started in, and a board listens for this slot and the one either side. A slot is 10 seconds, so by the third long try nobody was listening for it.
+- **The other board wasn't ready.** After a long message it has the next slots' patterns to work out, which takes a few seconds. The next part came sooner than that.
+- **Both sides talked at once.** Two boards with long parts to send clashed, waited about the same time, and clashed again.
+
+**Fix.** Only for chat:
+
+- Each try goes in the slot it's sent in. That would be unsafe for a command, as it could be acted on twice. Each chat message has a number, so the board can tell a part it already has.
+- A quiet gap before each part: 4 seconds in slow mode, 2.2 in normal.
+- The boards take turns. After a part, the one that heard it can go first. After a clash, the TX does.
+
+**How well it works,** on simulated boards: a 140-character message took 143 to 145 seconds in slow mode, with every part through first time in 4 tries, and about 30 in normal. With both sides sending one at the same moment, all of them arrived, once each and word for word, but the slowest took nearly 7 minutes in slow mode, and just over 1 in normal.
+
+**Still open.** Not tried on a board. Other messages longer than about 20 bytes, such as raw data, still keep one slot for every try, so their later tries can fail the same way. Nothing in the app sends those now.
 
 ### 12. App and build faults
 

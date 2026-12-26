@@ -120,6 +120,55 @@ static void restart_test(void) {
   CHECK(q->drops == drops);
   q->away_ms = 0; p->busy = 0;
 }
+// Chat: written here and sent in parts; heard, joined up and read back. Then what's wrong with it.
+static void chat_test(void) {
+  proto_t *p = lorat_air()->p; peer_t *q = &p->peer[0];
+  uint8_t a[MAXLEN];
+  p->busy = 0; q->has_sess = q->reached = 0;
+  CHECK(p->maxlen == 24);                                  // slow mode: 20 letters a part
+  cmd("{\"cmd\":\"lorat\",\"do\":\"chat\",\"text\":\"twenty letters here, then \\\"more\\\" \u263a\"}");
+  CHECK(has("\"wrote\":1") && has("\"state\":\"waiting\"") && has("then \\\"more\\\" \u263a\""));
+  loops(3000);
+  CHECK(!(p->busy && p->msg[0] == B_CHAT));                // not locked: it waits
+  q->has_sess = q->reached = 1; q->heard_ms = fake_ms - 5000; p->busy = 0; loops(300);
+  CHECK(p->busy && p->msg[0] == B_CHAT && p->len == 24 && p->msg[3] == 1 && !memcmp(p->msg + 4, "twenty letters here,", 20));
+  p->done.result = R_ANSWERED; p->done.peer = 0; memcpy(p->done.msg, p->msg, 24); p->done.len = 24; p->done.ans[0] = ANS_DONE; p->done.ans_len = 1;
+  p->have_done = 1; p->busy = 0; loops(100);
+  cmd("{\"cmd\":\"lorat\",\"do\":\"chat\"}");
+  CHECK(has("\"state\":\"sending\"") && has("\"part\":1,\"parts\":2"));
+  loops(7200);
+  CHECK(p->busy && p->msg[0] == B_CHAT && p->msg[3] == 0x11);
+  memcpy(p->done.msg, p->msg, p->len); p->done.len = p->len; p->have_done = 1; p->busy = 0; loops(100);
+  cmd("{\"cmd\":\"lorat\",\"do\":\"chat\"}");
+  CHECK(has("\"state\":\"delivered\""));
+  // two parts come in, each twice: kept once
+  uint8_t one[8] = {B_CHAT, 9, 9, 0x01, 'h', 'e', 'l', 'l'}, two[6] = {B_CHAT, 9, 9, 0x11, 'o', '!'}, lone[5] = {B_CHAT, 9, 8, 0x12, 'x'};
+  CHECK(p->act(p, 0, lone, 5, a) == 1 && a[0] == ANS_REFUSED);      // the middle of something we never had
+  CHECK(p->act(p, 0, one, 4, a) == 1 && a[0] == ANS_REFUSED);       // nothing in it
+  for (int i = 0; i < 2; i++) CHECK(p->act(p, 0, one, 8, a) == 1 && a[0] == ANS_DONE);
+  for (int i = 0; i < 2; i++) CHECK(p->act(p, 0, two, 6, a) == 1 && a[0] == ANS_DONE);
+  cmd("{\"cmd\":\"lorat\",\"do\":\"chat\",\"after\":1}");
+  CHECK(has("\"last\":2") && has("\"seq\":2,\"state\":\"got\"") && has("\"hello!\"") && !has("twenty") && has("\"more\":false"));
+  // a full board: the answer is cut to what fits, and says there's more. Too long, and too many at once, are refused
+  char big[400]; int n = sprintf(big, "{\"cmd\":\"lorat\",\"do\":\"chat\",\"after\":99,\"text\":\"");
+  memset(big + n, 'w', 281); strcpy(big + n + 281, "\"}");
+  cmd(big); CHECK(has("1 to 140 letters"));
+  q->has_sess = q->reached = 0;
+  strcpy(big + n + 280, "\"}");
+  for (int i = 0; i < 4; i++) { cmd(big); CHECK(has("\"wrote\":")); }
+  cmd(big); CHECK(has("waiting already"));
+  for (uint8_t i = 0; i < 30; i++) { uint8_t m[24] = {B_CHAT, 1, i, 0}; memset(m + 4, i % 2 ? 0 : 0x22, 20); CHECK(p->act(p, 0, m, 24, a) == 1 && a[0] == ANS_DONE); }
+  cmd("{\"cmd\":\"lorat\",\"do\":\"chat\"}");
+  CHECK(has("\"ok\":true") && has("\"more\":false") && has("\"seq\":3") && has("\"seq\":6"));   // the four still waiting were kept
+  // whole messages, all of them long: cut to what fits, and it says there's more
+  for (int k = 0; k < 14; k++) for (int i = 0; i < 14; i++) { uint8_t m[24] = {B_CHAT, 2, (uint8_t)k, (uint8_t)(i << 4 | 13)}; memset(m + 4, '"', 20); CHECK(p->act(p, 0, m, 24, a) == 1 && a[0] == ANS_DONE); }
+  cmd("{\"cmd\":\"lorat\",\"do\":\"chat\"}");
+  CHECK(has("\"ok\":true") && has("\"more\":true"));
+  loops(601000);
+  cmd("{\"cmd\":\"lorat\",\"do\":\"chat\"}"); CHECK(has("\"not delivered\"") && !has("\"waiting\""));
+  cmd("{\"cmd\":\"lorat\",\"do\":\"chat\",\"clear\":true}"); CHECK(has("\"said\":[]"));
+  p->busy = 0;
+}
 static void levels_test(void) {
   proto_t *p = lorat_air()->p;
   lorat_air()->tx_due = 0; p->busy = 0;                                       // settle_test left it about to call
@@ -358,6 +407,7 @@ int main(void) {
   levels_test();
   light_test();
   restart_test();
+  chat_test();
   if (!fails) printf("console tests passed\n");
   return fails != 0;
 }

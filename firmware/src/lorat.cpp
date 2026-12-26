@@ -9,6 +9,7 @@
 extern "C" {
 #include "air.h"
 #include "auto.h"
+#include "chat.h"
 #include "hw.h"
 #include "json.h"
 #include "proto.h"
@@ -86,6 +87,7 @@ static uint8_t inQ[32][2]; static int inQn;
 // tools
 struct Tool { const char *what; int peer; uint32_t asked, startedMs; bool waiting; proto_done_t got; bool have; };
 static Tool tool;
+static chat_t *chat;                       // in PSRAM, after the JSON (0 without PSRAM)
 struct RunStat { bool on; int peer; uint32_t every, until, nextAt, sent, first, after5, none, rttSum; int lastSnr; };
 static RunStat range, lt;
 static uint32_t lastTempCheck; static int lastTemp = -1000; static bool tooHot;
@@ -565,6 +567,7 @@ static int act(proto_t *p, int peer, const uint8_t *msg, int len, uint8_t *ans) 
     ans[0] = ANS_REFUSED; return 1;                                 // only inputs and rules switch outputs on a LoRat board
   case B_TEXT: case B_RAW: case B_TEMP: case B_HUMID: case B_VIB:
     ans[0] = ANS_DONE; return 1;                                    // shown on the board's log for the app
+  case B_CHAT: ans[0] = chat ? (uint8_t)chat_heard(chat, peer, msg, len, hw_ms()) : (uint8_t)ANS_REFUSED; return 1;
   case B_LEVELS: return levelsAct(peer, msg, len, ans);
   case B_RESTART: return byeAct(peer, msg, len, now, ans);
   default:
@@ -1132,6 +1135,34 @@ static void handleLine(const char *line, int n) {
       if (err) return replyError(err);
       return replyOk();
     }
+    if (!strcmp(what, "chat")) {                       // with text: queues it. Without: what's been said since "after", as much as fits
+      if (!chat) return replyError("This board has no PSRAM: LoRat needs an ESP32-S3 N16R8");
+      if (json_bool(&d, json_get(&d, 0, "clear"), 0)) chat_clear(chat);
+      const int t = json_get(&d, 0, "text");
+      unsigned long wrote = 0;
+      if (t >= 0) {
+        if (!linkUp) return replyError("This board isn't set up with a peer yet");
+        if (!radioUp) return replyError("The radio didn't start");
+        if (peer < 0) return replyError("That board isn't one of this board's peers");
+        const int l = json_str(&d, t, scratch, CHAT_BYTES + 2);
+        if (l < 1 || l > CHAT_BYTES) return replyError("text: 1 to 140 letters");
+        if (!(wrote = chat_write(chat, peer, scratch, l, now))) return replyError("Four messages are waiting already. Let one go first");
+      }
+      static const char *STATE[] = {"got", "waiting", "sending", "delivered", "not delivered", "old firmware"};
+      startOk(&w);
+      jw_uint(&w, "boot", chat->boot); jw_uint(&w, "last", chat->seq);
+      if (wrote) jw_uint(&w, "wrote", wrote);
+      jw_arr(&w, "said");
+      uint32_t seq = (uint32_t)json_int(&d, json_get(&d, 0, "after"), 0);
+      for (const chat_msg_t *m; w.n < w.cap - 2 * CHAT_BYTES - 200 && (m = chat_after(chat, seq)); seq = m->seq) {
+        jw_obj(&w); jw_uint(&w, "seq", m->seq); jw_str(&w, "state", STATE[m->state]); jw_str(&w, "node", P.peer[m->peer].name);
+        if (m->parts) { jw_int(&w, "part", m->part); jw_int(&w, "parts", m->parts); }
+        jw_uint(&w, "s_ago", (now - m->ms) / 1000); jw_str(&w, "text", m->text); jw_end_obj(&w);
+      }
+      jw_end_arr(&w);
+      jw_bool(&w, "more", chat_after(chat, seq) != 0);
+      jw_end_obj(&w); return send(&w);
+    }
     if (!strcmp(what, "rollcall")) {
       // asks each partner in turn: ping, then the next once it's done (see lorat_loop)
       if (!P.npeer) return replyError("This board isn't set up with a peer yet");
@@ -1252,9 +1283,12 @@ void lorat_serial_byte(int c) {
 }
 int lorat_line_waiting(void) { return lineN > 0; }
 
-static_assert(sizeof(jtok_t) * 300 <= LORAT_WORK, "room for the JSON");
+#define JSON_WORK 6000
+static_assert(sizeof(jtok_t) * 300 <= JSON_WORK && JSON_WORK + sizeof(chat_t) <= LORAT_WORK, "room for the JSON and the chat");
 void lorat_init(const rx_mem_t *mem, void *work) {
   toks = (jtok_t *)work;
+  chat = mem && work ? (chat_t *)((char *)work + JSON_WORK) : nullptr;
+  if (chat) chat_init(chat, hw_random());
   if (mem) MEM = *mem;
   uint8_t mac[6]; hw_mac(mac);
   nodeId = (uint32_t)mac[2] << 24 | mac[3] << 16 | mac[4] << 8 | mac[5];
@@ -1272,6 +1306,20 @@ static void savePeerCrystals() {
       cfg.xtal[i] = P.peer[i].xtal_hz; cfg.hasXtal[i] = true;
     }
   if (changed) saveConfig();
+}
+
+// Chat goes when nothing else wants to: after inputs, tools and tests, and only to a board that's locked. Until then it waits.
+static uint32_t chatAt;                              // a short break between parts, so other messages, and the other board, get a turn
+static void chatPoll(uint32_t now) {
+  if (!chat || !proto_free(&P) || P.have_done) return;
+  if (chat->on_air) { chat->on_air = 0; chatAt = now + CHAT_PAUSE_MS(cfg.slow) + rnd32() % 300; }   // nothing is out now, so nothing is coming back
+  if ((int32_t)(now - chatAt) < 0) return;
+  if (!linkUp || !radioUp || tooHot || inQn || tool.waiting || range.on || lt.on || trial.on || bye.on) return;
+  unsigned up = 0;
+  for (int i = 0; i < P.npeer; i++) up |= (unsigned)(P.peer[i].has_sess && P.peer[i].reached) << i;
+  uint8_t m[MAXLEN]; int peer = 0;
+  const int len = chat_next(chat, up, P.maxlen, now, &peer, m);
+  if (len && proto_send(&P, peer, m, len, now)) chat_sent(chat);
 }
 
 static void levelsPoll(uint32_t now) {
@@ -1393,6 +1441,7 @@ void lorat_loop(void) {
       if (++next >= P.npeer) { next = 0; memmove(inQ, inQ + 1, (size_t)(--inQn) * 2); }
     }
   }
+  chatPoll(now);
   P.check_on = !tooHot;
   levelsPoll(now);
   autoPoll(now);
@@ -1406,7 +1455,8 @@ void lorat_loop(void) {
       trial.on = 0; trial.state = LV_KEPT;
       saveConfig();
     }
-    if (tool.waiting && dn.peer == tool.peer) {
+    if (chat && dn.msg[0] == B_CHAT) chat_done(chat, &dn, now);
+    else if (tool.waiting && dn.peer == tool.peer) {
       tool.waiting = false; tool.got = dn; tool.have = true;
       if (dn.msg[0] == B_RESTART) {
         const bool yes = dn.result == R_ANSWERED && dn.ans_len >= 2 && dn.ans[0] == ANS_DONE;

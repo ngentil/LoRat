@@ -3,6 +3,16 @@
 # By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at RX gain 35 to 40. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
+New: Chat. Two people with a board and a phone each can message each other, up to 140 characters. A ring shows how much has arrived, and a small line says when a message will take longer. A message carries on if you leave the page. This needs the new firmware on both boards
+New: type / in chat for 26 commands, such as /ping, /rssi, /temp, /uptime and /restart
+New: setup starts by asking what the boards are for, Messaging or Automation
+New: the second board you set up gets the same channel and mode as the first. Before, a board that had been wiped could come back in a different mode, and never hear the other one
+New: a wiped board can get its settings back from this phone, if the phone kept a copy
+New: the board's page has one big line that says how the link is, with a ping under it
+Changed: fewer rows. Link has the tests and the numbers, Settings has the power, gain and mode, and the lab tools are under Settings, Advanced. The phone app's own settings are now called App settings
+Changed: a TX is told about its RX as soon as it's plugged in
+
+None of this block has been tried on a board yet
 Changed: two boards that have never met should find each other much sooner. A board answers on the frequency the other one is listening on, and uses the pilot carrier by itself until they've met. On simulated boards in slow mode it took 26 to 76 seconds, where two real ones took nearly 11 minutes. This needs the new firmware on both boards
 Fixed: when an update stopped part way, the app only offered a full install, which wiped the board. It now offers to try the update again first, which keeps the board's settings
 

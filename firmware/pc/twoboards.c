@@ -13,6 +13,7 @@
 //   twoboards drift <Hz> <dB> <seed>   the RX's crystal moves this far while they're locked and quiet. Are pings still answered?
 //   twoboards relock <Hz> <dB> <seed>  check-ins on: it moves too far for that. How soon is the lost lock noticed, and how soon is it back?
 //   twoboards checkins              15 minutes of check-ins (5 at normal speed): the lock holds, and pings sent into them get through
+//   twoboards chat <n> <dB>         n long messages each way, both at once: how long do they take, and does every one arrive once?
 //   twoboards restarts [1]          each board restarts, then starts from scratch (1: it says so first). TB_GAP=<Hz> sets how far apart they are
 //   TB_NOSEEK=1: without the pilot carrier starting by itself
 //   twoboards powercut              each board loses power in turn; they must find each other again
@@ -22,6 +23,7 @@
 #include <string.h>
 #include "air.h"
 #include "auto.h"
+#include "chat.h"
 #include "keep.h"
 
 #define FS 250000.0
@@ -128,8 +130,10 @@ static void radio(int who, int16_t (*iq)[2]) {
 }
 
 // ---- the boards -----------------------------------------------------------------------------------------------------
+static chat_t CH[2];
 static int act(proto_t *p, int peer, const uint8_t *msg, int len, uint8_t *ans) {
   board_t *b = p->board;
+  if (msg[0] == B_CHAT) { ans[0] = (uint8_t)chat_heard(&CH[b - B], peer, msg, len, raw_ms(now)); return 1; }
   (void)peer;
   if (msg[0] >= B_YOURS && msg[0] <= B_YOURS_END && len == 3) {
     int id = msg[1] << 8 | msg[2];
@@ -511,6 +515,61 @@ static int handover(double hz, double db) {
   printf("%.0f Hz apart, swapped over after %.0f s: %s after %.0f s, %d of 10 pings answered\n", hz, gap, ok ? "locked" : "NOT locked", took, answered);
   return !ok || answered < 8;
 }
+// Both people write at once. chatPoll (lorat.cpp) does the same on a board.
+static int chatting(int n, double db) {
+  db_now = 10;
+  start(-1700);
+  if (!sessions_up()) { printf("sessions never started\n"); return 1; }
+  db_now = db;
+  char text[CHAT_BYTES + 1];
+  uint32_t at[2] = {0, 0}, began = raw_ms(now), worst = 0, total = 0;
+  int bad = 0;
+  for (int w = 0; w < 2; w++) { chat_init(&CH[w], 77 + 1000 * w); B[w].p.check_on = 1; }   // check-ins, as on a board: they show each can hear the other
+  for (int way = 0; way < 3; way++) {                    // one way, the other way, then both at once
+    for (int k = 0; k < n; k++) {
+      uint32_t from = raw_ms(now); int want[2] = {way != 1, way != 0}, got[2] = {0, 0}, left = 0; uint32_t sq[2] = {0, 0};
+      for (int w = 0; w < 2; w++) if (want[w]) {
+        for (int i = 0; i < 140; i++) text[i] = (char)('a' + (i * 7 + k + w + way) % 26);
+        sq[w] = chat_write(&CH[w], 0, text, 140, raw_ms(now)); left++;
+      }
+      while (left && raw_ms(now) - from < 900000) {
+        run_for(0.05);
+        for (int w = 0; w < 2; w++) {
+          proto_t *p = &B[w].p; const uint32_t ms = raw_ms(now);
+          if (getenv("TB_DEBUG") && p->have_done) fprintf(stderr, "%u way %d board %d: %02x part %02x result %d tries %d ans %d\n", ms, way, w, p->done.msg[0], p->done.msg[3], p->done.result, p->done.tries, p->done.ans[0]);
+          if (p->have_done) { p->have_done = 0; chat_done(&CH[w], &p->done, ms); }
+          if (proto_free(p)) {
+            if (CH[w].on_air) { CH[w].on_air = 0; at[w] = ms + CHAT_PAUSE_MS(slow_mode) + rand32() % 300; }
+            uint8_t m[MAXLEN]; int peer = 0, len = 0;
+            if ((int32_t)(ms - at[w]) >= 0) len = chat_next(&CH[w], p->peer[0].has_sess && p->peer[0].reached, p->maxlen, ms, &peer, m);
+            if (len && proto_send(p, peer, m, len, ms)) chat_sent(&CH[w]);
+          }
+          if (want[w] && !got[w]) {
+            const chat_msg_t *s = chat_after(&CH[w], sq[w] - 1);
+            if (s->state == CHAT_DELIVERED) { got[w] = 1; left--; uint32_t t = ms - from; total += t; if (t > worst) worst = t; }
+            if (s->state == CHAT_FAILED) { got[w] = 1; left--; bad++; }
+          }
+        }
+      }
+      bad += left;
+    }
+  }
+  int came = 0;                                          // everything written on one board is on the other, once, in order, word for word
+  for (int w = 0; w < 2; w++) {
+    const chat_msg_t *s = 0, *r = 0;
+    for (;;) {
+      do s = chat_after(&CH[w], s ? s->seq : 0); while (s && s->state == CHAT_GOT);
+      do r = chat_after(&CH[!w], r ? r->seq : 0); while (r && r->state != CHAT_GOT);
+      if (!s && !r) break;
+      if (!s || !r || s->len != r->len || memcmp(s->text, r->text, s->len)) { bad++; break; }
+      came++;
+    }
+  }
+  printf("{\"slow\": %d, \"db\": %.1f, \"written\": %d, \"arrived\": %d, \"average_s\": %.1f, \"worst_s\": %.1f, \"wrong\": %d, \"took_s\": %.0f}\n", slow_mode, db, 4 * n, came,
+         total / 1000. / (4 * n), worst / 1000., bad, (raw_ms(now) - began) / 1000.);
+  return bad || came != 4 * n;
+}
+
 static int powercut(void) {
   int fails = 0;
   db_now = 10;
@@ -697,6 +756,7 @@ int main(int argc, char **argv) {
   slow_mode = getenv("TB_SLOW") != 0;
   if (argc > 4) rng ^= strtoull(argv[4], 0, 10) * 0x9E3779B97F4A7C15ull;
   if (!strcmp(argv[1], "messages")) return messages(argc > 2 ? atoi(argv[2]) : 20, argc > 3 ? atof(argv[3]) : 5);
+  if (!strcmp(argv[1], "chat")) return chatting(argc > 2 ? atoi(argv[2]) : 2, argc > 3 ? atof(argv[3]) : 8);   // up to 4: a board remembers 16
   if (!strcmp(argv[1], "clocks")) return clocks();
   if (!strcmp(argv[1], "attacks")) return attacks();
   if (!strcmp(argv[1], "powercut")) return powercut();
