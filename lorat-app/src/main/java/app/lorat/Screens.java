@@ -32,6 +32,9 @@ final class Screens {
     }
 
     /** A board that answered but isn't running Ratcomms. Try again comes first: a set-up board may just be slow to start. */
+    static final String UPDATE_STOPPED = "The update stopped part way", UPDATE_AGAIN = "Try the update again, keeping its settings",
+            UPDATE_STOPPED_SAYS = "The board's settings are still on it. Try again. If that fails too, unplug it, plug it back in and try once more.",
+            UPDATE_FIRST = "If this board had " + Product.NAME + " on it before, try this first. It puts the firmware back and leaves its settings alone.";
     static final String NOT_YET = "This board isn't running " + Product.NAME + " yet", TRY_AGAIN = "Try again", RESTART = "Restart the board",
             INSTALL = "Install " + Product.NAME;
 

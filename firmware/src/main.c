@@ -129,7 +129,9 @@ static void send_due(air_t *a) {
   // the radio comes back from sending tuned to where the answer will be
   int tune = air_tune(a), was = a->tuned;
   if (tune != was && lorat_rx_move(tune, 0)) a->tuned = tune;
+  lorat_tx_shift(a->out.at);                 // an answer goes where the caller is listening
   int r = lorat_send((const uint8_t (*)[64])a->out.spots, a->out.nsym, lorat_tx_dbm(), lorat_tx_boost(), a->slow ? SLOW : 1, start_cycle, &end_cycle);
+  lorat_tx_shift(0);
   if (r == 1) late_sends++;
   if (r == -1 && a->tuned != was) lorat_rx_move(a->tuned, 1);      // it didn't send, so it didn't tune either
   uint32_t prep_us, back_us, prep_max, back_max;

@@ -7,6 +7,7 @@
 
 #define PROTO_PEERS 4                 // one TX can have up to 4 RXs; an RX has one TX
 #define PROTO_TRIES 5
+#define PROTO_FIRST_MS 2000u            // ...and how much longer the other board's first message may take, four times as long in slow mode
 #define PROTO_READY_MS 4000           // from a new session to its first message: working out this slot's patterns and the next's
 #define PROTO_PROOF_MS 3500           // and this long after that (four times as long in slow mode) for proof that our answer was heard
 #define PROTO_NUMBERS 4               // messages a pair can start in one time slot (the RX's first-byte tables cover 4)
@@ -64,7 +65,15 @@ typedef struct {
   int peer;                           // which peer this is for
   uint32_t slot; int number, attempt; // for rx_expect
   uint8_t msg[MAXLEN]; int len;       // the message an expected answer answers
+  // Answering a "lost" on the caller's own frequency. A board that has just heard one knows how far off the caller is, but the caller may
+  // not know where we are, and it can't read an answer that isn't where it's listening. So on even tries it listens on its own frequency,
+  // and the answer comes there, with one byte more: how far it was moved, so the caller knows where to find us from then on. Odd tries go
+  // the way older firmware does it.
+  int8_t at;                           // send this many spots off our own frequency
+  uint8_t centre;                      // the answer to this "lost" is listened for on our own frequency
 } proto_air_t;
+#define PROTO_AIM_MOST 64              // the furthest an answer can be moved, in spots of 457.8 Hz: 29.3 kHz (the radio's one-byte step)
+#define SPOT_MHZ 457764                // a spot, in thousandths of a hertz
 
 // A finished message, for the board and the app.
 typedef struct {

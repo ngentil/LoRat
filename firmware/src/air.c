@@ -144,6 +144,7 @@ static int aimed(const air_t *a, int k) {
 }
 int air_tune(const air_t *a) {
   if (a->ch.rx.reading || a->expecting) return a->tuned;
+  if (a->tx_due && a->out.expect && a->out.centre) return 0;   // the answer to this one comes to us
   if (a->tx_due) return a->out.expect && a->p->peer[a->out.peer].has_xtal ? a->out.slot ? a->home[a->out.peer] : aimed(a, a->out.peer) : a->tuned;   // ready for its answer
   if (a->meter_end || a->listen < 0) return 0;
   // a TX that's in touch with some of its RXs doesn't go looking all over for one that has gone quiet: it'd miss the others
@@ -186,6 +187,7 @@ static void found(air_t *a, int k, int shift) {
 void air_pilot(air_t *a, uint32_t now_ms, int on) {
   a->hint_until = 0; a->hint_misses = 0; a->meter_end = 0;
   a->p->hurry = on;
+  a->seek_at = now_ms + PILOT_MS + SEEK_REST_MS;
   if (!on) { a->pilot_end = 0; return; }
   proto_forget(a->p, now_ms);
   a->tx_due = 0; a->dwell = 0; a->pilot_took = 0; a->hints = 0; a->pilots_sent = 0;
@@ -313,7 +315,9 @@ static void heard(air_t *a) {
     if (r->answer) {
       a->expecting = 0;
       a->answers_read++;
-      if (a->listen >= 0) found(a, a->listen, r->bshift);     // the crystals drift: keep up with the answers too
+      // The crystals drift: keep up with the answers too. One that was moved to us says how far, so that comes off again
+      const int moved = a->out.centre ? n == 6 || n == 2 ? (int8_t)r->msg[n - 1] : 127 : 0;
+      if (a->listen >= 0 && moved != 127) found(a, a->listen, r->bshift - 2 * moved);
       proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 1, raw_ms(now), raw_ms(now), snr2_of(r), dbm_of(r), &a->out);
       return;
     }
@@ -358,7 +362,13 @@ int air_poll(air_t *a, uint64_t now_raw, int budget) {
     int all = 1;
     for (int i = 0; i < p->npeer; i++) all &= !looking(a, i);
     if (all && !a->pilot_took) a->pilot_took = (now - a->pilot_from) | 1;
-    if ((int32_t)(now - a->pilot_end) >= 0) air_pilot(a, now, 0);
+    if ((int32_t)(now - a->pilot_end) >= 0 || (a->seek && a->pilot_took)) air_pilot(a, now, 0);
+  }
+  // Nobody has ever been heard: the tones find them much sooner than the search does
+  else if (a->seek && p->npeer && (!a->seek_at || (int32_t)(now - a->seek_at) >= 0)) {
+    int any = 0;
+    for (int i = 0; i < p->npeer; i++) any |= p->peer[i].has_xtal;
+    if (!any) air_pilot(a, now, 1);
   }
   // Enough of this slice? A TX with several RXs listens to each in turn while it waits.
   int look = a->listen >= 0 && looking(a, a->listen);
@@ -395,9 +405,9 @@ void air_sent(air_t *a, uint64_t start_raw, uint64_t end_raw) {
   peer_t *q = &a->p->peer[a->out.peer];
   // An answer has no listen-up to find it by, so it can only be read once we know how far off the partner's crystal is. Until then
   // don't try: go on listening for a message of its own.
-  int shift = half_spots(q) - 2 * a->tuned;
-  if (q->has_xtal && !a->out.slot) shift += 2 * (aimed(a, a->out.peer) - a->home[a->out.peer]);   // the answer is looked for there, not where it was
-  if (!q->has_xtal || shift < -LANES || shift > LANES - 1) { proto_no_answer(a->p, raw_ms(end_raw)); return; }
+  int shift = a->out.centre ? -2 * a->tuned : half_spots(q) - 2 * a->tuned;
+  if (q->has_xtal && !a->out.slot && !a->out.centre) shift += 2 * (aimed(a, a->out.peer) - a->home[a->out.peer]);   // the answer is looked for there, not where it was
+  if ((!q->has_xtal && !a->out.centre) || shift < -LANES || shift > LANES - 1) { proto_no_answer(a->p, raw_ms(end_raw)); return; }
   // The answer starts gap_ms after our last pip. Start the receiver's quarters a few before it, so one lands exactly on it, and
   // read it there, at the shift the pair was last heard at.
   const int lead = a->slow ? 4 : 8;

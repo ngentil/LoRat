@@ -34,7 +34,7 @@ One word for each thing. New things get the standard radio term where there is o
 | **Pairing** | Setting two boards up with the same link key. Done once | |
 | **Signal acquisition** | Finding where the peer is on the dial. "Acquisition" for short | first meeting, search |
 | **Scan** | The usual way to acquire: listening in 17 places, one after another | normal search |
-| **Pilot carrier** | The quicker way: a plain steady tone sent just before a message, to show where to listen. It carries no information, so it's only a hint | beacon, quick find |
+| **Pilot carrier** | The quicker way: a plain steady tone sent just before a message, to show where to listen. It carries no information, so it's only a hint. Used by itself until two boards have met | beacon, quick find |
 | **Locked** | The peer has been found, and proved with the right key | met, found |
 | **Lock time** | How long a board took to lock with a peer, from power-up or from losing the last lock. Each board counts its own | |
 | **Lock dropped** | A locked peer stopped answering: five tries, and nothing. The board starts looking for it again at once. `drops` in the board's numbers | disconnected |

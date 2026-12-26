@@ -6,7 +6,7 @@
 
 One board says "on". The other checks it, answers, and switches a light, a pump or a gate. It's slow on purpose, trading speed for range and security. The name is short for **Low Rate Authenticated Tones**, and it's an experiment. The target is two to three times the range of ESP-NOW.
 
-> **Status: early board testing.** By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. Too much RX gain still loses the link, and nobody has shown a lock lasting for days. Don't use it to control anything real.
+> **Status: early board testing.** By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes after a restart, four times out of four. A first lock took nearly 11 minutes, with a fix that's only simulated so far. Too much RX gain still loses the link, and nobody has shown a lock lasting for days. Don't use it to control anything real.
 
 | | |
 |---|---|
@@ -89,7 +89,8 @@ The right-hand column is only filled in from a board's own log.
 | **Normal mode** | | |
 | Samples lost | None, down from 52% | None in 4 minutes. No messages read yet |
 | Finding a peer by scanning | Up to 48 kHz off, usually in 76 seconds | Slow mode only: about 17 kHz off, in 7 minutes |
-| Finding a peer with a pilot carrier | Usually 13 seconds | Not yet |
+| First lock in slow mode, 17.4 kHz apart, before the fix | 105 to 396 seconds | 645 seconds, once |
+| The same, with the fix in 0.1.44 | 26 to 76 seconds | Not yet |
 | **Either mode** | | |
 | Pings answered after the chip's clock jumps | All 16, up from none | An RX's clock jumped twice, before the fix |
 | Automatic power and gain | Settles, and holds the lock | Not yet |
@@ -101,12 +102,12 @@ The main things that have gone wrong up to now. The causes, fixes and commits ar
 | Problem | Where it's at |
 |---|---|
 | **Too loud:** a high RX gain lost the link, and turning the power down made it clearer | Gain 35 to 40 works on real boards. The cause isn't proven |
+| **A first lock:** two real boards took nearly 11 minutes to find each other | Under 2 minutes on simulated boards. Next to be tried |
 | **Tone strength:** the chip's test tone may be too weak to beat ESP-NOW | Strong enough for two rooms at the lowest power. Not measured yet |
 | **Keeping a lock:** real boards locked and answered pings, but not for long | Much better at the right gain. How long it holds is being tested |
 | **Getting a lock back:** it took two real boards 14 minutes | Much quicker on simulated boards |
 | **A clock that jumps:** a real RX's clock jumped back 14 minutes, then forwards 35 | Put right on simulated boards. The cause isn't known |
 | **Starting up:** boards often wait in the chip's installer when they get power | Press RST. No fix yet |
-| **Keeping up:** listening first needed 144% of the chip | Now about 55%. Real boards keep up in slow mode |
 | **Picking the settings:** the right power and gain depend on the place | A peer can change them, which works on real boards. Picking its own needs a rethink |
 
 ## Roadmap
@@ -115,7 +116,7 @@ In order. A failed step means stopping to rethink, so this can change.
 
 1. **Hold a lock in slow mode for days,** with safe settings from the start, and time a brand new pair. The target is under 2 minutes.
 2. **Measure the tone's strength** next to the chip's own Wi-Fi. If it's too weak, the plan changes. [How](docs/experiments/01-tone-power.md)
-3. **Find why a ping still fails** now and then, then try the pilot carrier.
+3. **Find why a ping still fails** now and then, and time a first lock with the pilot carrier.
 4. **Normal mode** on real boards.
 5. **Security on air:** the right key works, and wrong keys, old recordings and flooding never do.
 6. **Range,** side by side with ESP-NOW. The target is three times as far outside and twice as far indoors.

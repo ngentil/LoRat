@@ -1035,6 +1035,7 @@ public class MainActivity extends Activity {
                 button(c, r, v -> confirm("Restart the board?", "Same as unplugging it, over the cable. Anything it's switching goes off while it starts up again.",
                         () -> restartBoard(port)));
             else {
+                if (inInstaller) updateCard(Screens.UPDATE_FIRST, Boards.ALL[0]);
                 sub(Screens.INSTALL);
                 installCard(hello != null && hello.optBoolean("set_up")
                         ? "Installing again clears this board's setup. Try again first."
@@ -1052,6 +1053,24 @@ public class MainActivity extends Activity {
         installCard("Pick the board and install. This clears anything already on it.");
         if (!port.nativeUsb()) back("Not a board? Back", this::whatIsItPage);
         else rootPage();
+    }
+
+    /** An update that stopped part way. The board's settings are still there, so nothing here wipes them unless it's asked to. */
+    private void updateAgainPage(Boards.Board bd) {
+        page.removeAllViews();
+        title(Screens.UPDATE_STOPPED);
+        updateCard(Screens.UPDATE_STOPPED_SAYS, bd);
+        sub(Screens.INSTALL);
+        installCard("Only if trying again keeps failing. This wipes the board: you'd have to set it up again.");
+        if (!port.nativeUsb()) back("Not a board? Back", this::whatIsItPage);
+        else rootPage();
+    }
+
+    /** Puts the firmware on and leaves the settings alone. */
+    private void updateCard(String note, Boards.Board bd) {
+        LinearLayout c = card();
+        text(c, note, 14, false);
+        mainButton(c, Screens.UPDATE_AGAIN, v -> askLive(() -> flash(bd, false)));
     }
 
     private void installCard(String note) {
@@ -1465,7 +1484,7 @@ public class MainActivity extends Activity {
                 busy = false;
                 info = fi;
                 if (fe != null) {
-                    if (port != null && info == null) installPage(); else home();
+                    if (port != null && info == null) { if (full) installPage(); else updateAgainPage(bd); } else home();
                     failed("Didn't work: " + fe);
                 } else if (info != null) {
                     arrived();

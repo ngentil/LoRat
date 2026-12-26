@@ -515,6 +515,7 @@ static struct {
     int ready;
     uint32_t prep_cycles, restore_cycles, prep_max, restore_max;
     int32_t *sensor;           /* the test tone only: where to put the power detector's reading */
+    int shift;                 /* spots to move what's sent by (lorat_tx_shift) */
     int steady;                /* the test tone only: play the first symbol's spots for every symbol */
 } lt;
 
@@ -643,6 +644,13 @@ static int lorat_att(int dbm)
     return att < 0 ? 0 : att > 127 ? 127 : att;
 }
 
+/* LoRat: move everything lorat_send sends by this many spots, until it's set again. The spot is the PLL word's lowest byte, 64 to 191, so
+ * there's room for 64 either way. */
+void lorat_tx_shift(int spots)
+{
+    lt.shift = spots < -64 ? -64 : spots > 64 ? 64 : spots;
+}
+
 int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, int boost, int hold, uint32_t start_cycle, uint32_t *ended_cycle)
 {
     const int packet = boost > 10;
@@ -678,7 +686,7 @@ int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, int boost, int hol
     if (ok) {
         uint32_t base = lt.word & ~0xFFu;
         (void)base;
-        analog_write(I2C_SDM, 5, (uint8_t)(64 + spots[0][0]));
+        analog_write(I2C_SDM, 5, (uint8_t)(64 + lt.shift + spots[0][0]));
         if ((int32_t)(cpu_cycles() - start_cycle) > 0) {
             late = 1;
             start_cycle = cpu_cycles();
@@ -693,7 +701,7 @@ int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, int boost, int hol
             for (int k = 0; k < 64; k++) {
                 uint32_t at = start_cycle + (uint32_t)(s * 64 + k) * pip;
                 while ((int32_t)(cpu_cycles() - at) < 0) {}
-                analog_write(I2C_SDM, 5, (uint8_t)(64 + (spots[lt.steady ? 0 : s][k] & 127)));
+                analog_write(I2C_SDM, 5, (uint8_t)(64 + lt.shift + (spots[lt.steady ? 0 : s][k] & 127)));
             }
         uint32_t end = start_cycle + (uint32_t)nsym * 64u * pip;
         while ((int32_t)(cpu_cycles() - end) < 0) {}

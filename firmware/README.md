@@ -63,7 +63,7 @@ The fast RAM is nearly full. Anything new should go in flash or PSRAM. `build/fi
 - **Automatic power and gain** (`{"cmd":"set","lorat":{"auto":1}}`: 0 off, 1 watch, 2 on). Off as it comes. Only tried on simulated boards. See [PROTOCOL](../docs/PROTOCOL.md#automatic-power-and-gain).
 - **Restart and start from scratch** (`{"cmd":"lorat","do":"restart"}`, with `"who"` as `peer`, `me` or `both`, and `"scratch":1` to forget the frequencies too): see [PROTOCOL](../docs/PROTOCOL.md#restarting-a-peer)
 - **A peer's power and gain** (`{"cmd":"lorat","do":"levels"}`, with `"dbm"` or `"gain"` to set them). A new setting goes back by itself if no ping is answered in 300 seconds: see [PROTOCOL](../docs/PROTOCOL.md#setting-a-peers-power-and-gain).
-- **The pilot carrier** (`{"cmd":"lorat","do":"pilot"}`, or its page in the app, which shows it live). Finds the peer with a plain tone in front of each "lost". Start it on both boards. It stops by itself after 10 minutes. See [the protocol](../docs/PROTOCOL.md#signal-acquisition).
+- **The pilot carrier** (`{"cmd":"lorat","do":"pilot"}`, or its page in the app, which shows it live). Finds the peer with a plain tone in front of each "lost". A board that has never heard a peer starts it by itself, and stops once they're locked. Start it on both boards. It stops by itself after 10 minutes. See [the protocol](../docs/PROTOCOL.md#signal-acquisition).
 
 ## Not done
 
