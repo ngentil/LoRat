@@ -1,10 +1,12 @@
 <h1><img src="docs/img/rat.svg" alt="A gnarly rat" width="84" align="center"> LoRat</h1>
 
-**LoRat (Low Rate Authenticated Tones) is an experimental radio format for wireless control. It runs on a plain ESP32-S3, with no extra radio chip.**
+### No key, no cheese 🧀
 
-A TX sends a short command, and an RX confirms it, then switches something: a light, a pump or a gate, for example. It trades speed for range and security. The target is two to three times the range of ESP-NOW.
+**LoRat sends short commands as patterns of tones, made with HMAC-SHA256, from a plain ESP32-S3.** There's no extra radio chip and no ordinary packet. The pattern is the command, and only a board with your key can make it or read it.
 
-> **Status: early board testing.** By their logs, two real boards have locked and answered 126 of 129 pings in slow mode, but the lock still drops. Don't use it to control anything real.
+One board says "on". The other checks it, answers, and switches a light, a pump or a gate. It's slow on purpose, trading speed for range and security. The name is short for **Low Rate Authenticated Tones**, and it's an experiment. The target is two to three times the range of ESP-NOW.
+
+> **Status: early board testing.** By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. Too much RX gain still loses the link, and nobody has shown a lock lasting for days. Don't use it to control anything real.
 
 | | |
 |---|---|
@@ -75,7 +77,9 @@ The right-hand column is only filled in from a board's own log.
 | | Simulated | Real boards |
 |---|---|---|
 | **Slow mode** | | |
-| Pings answered | | 126 of 129, 85 of them first try |
+| Messages answered, two rooms apart | | 750 of 750, 94% first try, at gain 35 to 40. The link was lost at 50 |
+| Lock after a restart, frequency roughly known | | Under 2 minutes, 4 times out of 4 |
+| Lowest TX power that works, two rooms apart | | 0 dBm, the least there is, either way |
 | Work for the busiest core | About 48%, down from 92% | 38% |
 | Samples lost | None | None in 40 minutes, with several locks |
 | Radio stops after a lock, in 10 seconds | The cause is gone, in a model of the chip's cache | Twice in 40 minutes. About 417 before the fix |
@@ -96,25 +100,26 @@ The main things that have gone wrong up to now. The causes, fixes and commits ar
 
 | Problem | Where it's at |
 |---|---|
-| **Tone strength:** the chip's test tone may be too weak to beat ESP-NOW | Not measured yet |
-| **Keeping a lock:** real boards lock and answer pings, but not for long | One cause fixed on real boards. It still drops |
+| **Too loud:** a high RX gain lost the link, and turning the power down made it clearer | Gain 35 to 40 works on real boards. The cause isn't proven |
+| **Tone strength:** the chip's test tone may be too weak to beat ESP-NOW | Strong enough for two rooms at the lowest power. Not measured yet |
+| **Keeping a lock:** real boards locked and answered pings, but not for long | Much better at the right gain. How long it holds is being tested |
 | **Getting a lock back:** it took two real boards 14 minutes | Much quicker on simulated boards |
 | **A clock that jumps:** a real RX's clock jumped back 14 minutes, then forwards 35 | Put right on simulated boards. The cause isn't known |
-| **Finding each other:** two boards can be up to 48 kHz apart | Fixed. Real boards have done it, slowly |
 | **Starting up:** boards often wait in the chip's installer when they get power | Press RST. No fix yet |
 | **Keeping up:** listening first needed 144% of the chip | Now about 55%. Real boards keep up in slow mode |
-| **Too strong or too weak:** the right power and gain depend on the distance | A peer can now change them, or a board can pick its own. Simulated only |
+| **Picking the settings:** the right power and gain depend on the place | A peer can change them, which works on real boards. Picking its own needs a rethink |
 
 ## Roadmap
 
 In order. A failed step means stopping to rethink, so this can change.
 
-1. **Hold a lock in slow mode,** and get it back quickly when it drops.
+1. **Hold a lock in slow mode for days,** with safe settings from the start, and time a brand new pair. The target is under 2 minutes.
 2. **Measure the tone's strength** next to the chip's own Wi-Fi. If it's too weak, the plan changes. [How](docs/experiments/01-tone-power.md)
 3. **Find why a ping still fails** now and then, then try the pilot carrier.
 4. **Normal mode** on real boards.
 5. **Security on air:** the right key works, and wrong keys, old recordings and flooding never do.
 6. **Range,** side by side with ESP-NOW. The target is three times as far outside and twice as far indoors.
+7. **The high water mark: updating a board's firmware over LoRat.** Only an idea so far. Sending just the changes would take hours, so it needs all of the above first.
 
 A second radio, the Semtech LR2021 at 915 MHz, is being looked into alongside this. The pass marks are in [the plan](docs/PLAN.md). Tried it yourself? [Tell us what you got](https://github.com/ngentil/LoRat/issues/new?template=experiment-result.yml), good or bad.
 

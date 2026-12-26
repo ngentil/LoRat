@@ -151,6 +151,8 @@ A bad setting could cut the link with nobody near the board. So the board that's
 
 ### Automatic power and gain
 
+> **Leave this off for now.** It takes an unclear signal to mean a weak one. On two real boards it meant too strong ([29](CHALLENGES.md#29-too-loud-not-too-quiet)).
+
 Each board can look after its own TX power and RX gain. It's a setting on each board: **off** (as it comes), **watch** (log what it would do, change nothing) or **on**. The code is [`firmware/src/auto.c`](../firmware/src/auto.c). It works with one peer so far.
 
 **What it goes by.** With this on, check-ins are Signal messages, so both boards learn how well they hear and are heard. The SNR a board reports is a rough score of how far the tones stood out, not a measured SNR. On real boards it has moved a lot at the same strength. So the board doesn't trust it to say what's wrong: it tries a change and sees if the score gets better.
