@@ -52,6 +52,8 @@ final class Lights {
                 t -> t % 1000 < 500 ? GREEN : BLUE),
         new Row(null, "dropped", "Orange, fast flashing", "The lock dropped, and it's trying to get it back. Check the other board has power and is in range.",
                 t -> t % 300 < 150 ? ORANGE : 0),
+        new Row(null, "restarting", "White, a short blink each second", "Counting down to a restart that the app or the other board asked for.",
+                t -> t % 1000 < 300 ? WHITE : 0),
         new Row("Setting up", "unset", "Purple, 1 second on, 1 second off", "Not set up yet. Tap Set up this board in the app.",
                 t -> t % 2000 < 1000 ? PURPLE : 0),
         new Row(null, "input", "Lights up with an input", "The app is watching this board's inputs while you set them up. It shows the colour of the one that's on.",

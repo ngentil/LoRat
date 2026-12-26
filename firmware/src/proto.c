@@ -174,19 +174,25 @@ void proto_forget(proto_t *p, uint32_t now_ms) {
   p->lost_wait_set = 1; p->due_ms = now_ms + rnd32(p) % 500;
 }
 
+void proto_away(proto_t *p, int peer, uint32_t at_ms) {
+  if (peer >= 0 && peer < p->npeer) p->peer[peer].away_ms = at_ms | 1;
+}
+
 // What to send now, if anything.
 void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
   air->send = air->expect = 0;
   for (int i = 0; i < p->npeer; i++) {                    // how long each lock takes, for the app
     peer_t *q = &p->peer[i];
+    // It has gone to restart: its session went with it. Any message still going out to it would only be missed
+    if (q->away_ms && q->lock_state == 2 && (int32_t)(now_ms - q->away_ms) >= 0 && !(p->busy && p->cur == i)) q->has_sess = q->reached = 0;
     int st = q->has_sess && q->reached ? 2 : 1;
     if (st == q->lock_state) continue;
-    if (st == 2) { q->lock_took_ms = q->lock_state ? now_ms - q->lock_from_ms : 0; q->drop_ms = 0; }
+    if (st == 2) { q->lock_took_ms = q->lock_state ? now_ms - q->lock_from_ms : 0; q->drop_ms = 0; q->away_ms = 0; }
     // The other board's own "lost" can undo a lock that's only just been made. That's still the same lock being made, so it counts on
     else {
       const uint32_t held = now_ms - q->lock_from_ms - q->lock_took_ms;
-      if (q->lock_state && held > 5000 * p->stretch) q->drops++;
-      if (!q->lock_state || held > 60000 * p->stretch) q->lock_from_ms = now_ms;
+      if (q->lock_state && held > 5000 * p->stretch && !q->away_ms) q->drops++;
+      if (!q->lock_state || held > 5000 * p->stretch) q->lock_from_ms = now_ms;
     }
     if (st == 1 && q->lock_state) { q->drop_ms = now_ms | 1; if (!p->busy) p->due_ms = now_ms + rnd32(p) % 300; }   // call at once
     q->lock_state = st;

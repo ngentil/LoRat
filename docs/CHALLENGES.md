@@ -590,7 +590,7 @@ Commits: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070), then [`8d
 **What else it shows.**
 
 - **The dBm reading can't be trusted.** It said about -95 whether the TX sent 0 or 20 dBm. Earlier RSSI figures in this log came from the same reading.
-- The usual gain, 60, is above the 50 that failed here, so a new pair might never lock.
+- The usual gain, 60, was above the 50 that failed here, so a new pair might never have locked. It's 40 now (this commit).
 - Automatic power and gain takes an unclear signal to mean a weak one. Here it meant the opposite, so leave it off.
 
 **Still open.** One pair of boards, one place, one morning. The cause, a first lock with these settings, how long a lock holds, and how far it reaches.
@@ -599,6 +599,9 @@ Commits: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070), then [`8d
 
 | Problem | Fix | Commit |
 |---|---|---|
+| Core 0's stack got down to 432 bytes spare on both real boards. Each message read made a 4 KB copy of its reply there | The reply is written straight to where it's sent from. Checked by the compiler's own figures, not on a board | This commit |
+| A first lock couldn't be timed again without setting a board up from new, and a peer could only be restarted by hand | Restart and [start from scratch](PROTOCOL.md#restarting-a-peer), here or over LoRat. On simulated boards in slow mode they locked again in 29 to 44 seconds | This commit |
+| "Lock took" said 254 seconds for a lock that took under 90. It added on the earlier lock | A lock held for 20 seconds in slow mode, or 5 in normal, starts the count again | This commit |
 | The right power and gain depend on the distance, and a fixed setting can swamp a close board or lose a far one | A board can [pick its own](PROTOCOL.md#automatic-power-and-gain), or just watch and log what it would do. Off as it comes. On a simulated link it locked in two cases where fixed settings never did. The first version worked out new gains but never gave them to the radio, and chased every fade. Not tried on real boards | [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295) |
 | A very clear signal's SNR score was 128, which showed as a negative number | It has room for it now | [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295) |
 | "Run it" in the README failed on a plain Ubuntu: `pip` is refused there, and there's no `python` command | The README uses a private environment. There are also zips for the simulation and a flasher, which set themselves up. Tried on Linux only | [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295) |

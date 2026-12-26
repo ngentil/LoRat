@@ -1,6 +1,14 @@
 # What changed in the LoRat app, in plain English, newest first.
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
-# By their logs, two real boards have locked and answered 126 of 129 pings in slow mode, but the lock still drops. Only the owner marks something as tested.
+# By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at RX gain 35 to 40. Only the owner marks something as tested.
+
+None of this block has been tried on a board yet
+New: Start from scratch, in Settings on the LoRat page. The boards forget each other's frequency, go back to RX gain 40 and restart, so you can time a first lock. Do it to this board, the other one or both. The name, key, peers, TX power and mode stay. This needs the new firmware on both boards
+New: Restart, for this board, the other one or both. They count down first, with a white blink each second, so the other board doesn't take it for a dropped lock and calls it back sooner. This needs the new firmware on both boards
+New: TX power and RX gain go in single steps, and RX gain goes down to 20. Power still goes up 2 dB at a time at most
+Changed: the usual RX gain is 40, not 60. Two real boards two rooms apart lost each other at 50. A board with its own gain set keeps it
+Fixed: "Lock took" could add an earlier lock's time to the new one
+Fixed: reading a message used most of the spare working memory on one of the chip's cores
 
 None of this block has been tried on a board yet
 New: the board's light has its own patterns for LoRat. Steady green is locked. Slow blue is looking, blue and green in turn is nearly there, fast orange is a dropped lock, purple is not set up, red is a fault. "What the light means" in the app shows them all, and which one the board is on. Before, that page showed Ratcomms' patterns. This needs the new firmware

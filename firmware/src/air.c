@@ -317,15 +317,14 @@ static void heard(air_t *a) {
       proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 1, raw_ms(now), raw_ms(now), snr2_of(r), dbm_of(r), &a->out);
       return;
     }
-    if (a->listen < 0) return;
+    // An answer waiting to go is in a->out, and there's no room on the stack for another (4 KB). Its sender tries again
+    if (a->listen < 0 || a->tx_due) return;
     found(a, a->listen, r->bshift);          // how far off its crystal is. The board saves it, so it needn't look again after a power cut
     uint64_t heard = chain_time_of(&a->ch, r->btick - 4 * PIPS);   // when the listen-up started
-    proto_air_t reply;
-    proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 0, raw_ms(now), raw_ms(heard), snr2_of(r), dbm_of(r), &reply);
-    if (reply.send && !a->tx_due) {
+    proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 0, raw_ms(now), raw_ms(heard), snr2_of(r), dbm_of(r), &a->out);
+    if (a->out.send) {
       // The answer starts gap_ms after the message ended, by the message's own timing: its listen-up ended at btick, then
       // n bytes of 64 pips each.
-      a->out = reply; a->out.expect = 0;
       uint64_t end = chain_time_of(&a->ch, r->btick) + (uint64_t)n * PIPS * 4 * tick_num(&a->ch) / QUARTER_RAW_DEN;
       a->tx_due = 1; a->tx_at = end + (uint64_t)a->p->gap_ms * (RAW_HZ / 1000);
       if (a->tx_at < now) a->tx_at = now;

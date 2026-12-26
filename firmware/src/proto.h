@@ -18,7 +18,8 @@
 enum { ANS_DONE = 0, ANS_REFUSED = 1, ANS_BUSY = 2, ANS_UNKNOWN = 3 };
 enum { B_RAW = 0, B_OPEN = 1, B_CLOSE = 2, B_STOP = 3, B_ON = 4, B_OFF = 5, B_INPUT = 16, B_TEMP = 32, B_HUMID = 33, B_VIB = 34,
        B_TEXT = 64, B_YOURS = 128, B_YOURS_END = 239, B_PING = 240, B_SIGNAL = 241, B_STATUS = 242, B_TIME = 243, B_DUMMY = 244, B_HEALTH = 245,
-       B_LEVELS = 246 };              // TX power and RX gain: alone it asks, with 2 bytes more it sets them (lorat.cpp)
+       B_LEVELS = 246,                // TX power and RX gain: alone it asks, with 2 bytes more it sets them (lorat.cpp)
+       B_RESTART = 247 };             // with 1 byte more: 0 restart, 1 start from scratch, 2 "I'm about to restart" (lorat.cpp)
 
 // How a message ended, for the board's log and the app.
 enum { R_NONE = 0, R_ANSWERED = 1, R_NO_ANSWER = 2, R_NOT_SENT = 3 };
@@ -51,6 +52,7 @@ typedef struct {
   uint32_t lock_from_ms, lock_took_ms;   // when we started looking (or lost the lock), and how long the last lock took
   uint32_t drops, drop_ms;            // locks lost since power-up, and when the last one was, until it's locked again (0 = it is)
   uint32_t check_ms;                  // how long this pair may be quiet before the next check-in
+  uint32_t away_ms;                   // it said it's restarting: when it goes, until it's locked again (0 = it isn't)
 } peer_t;
 
 // What the radio should do next.
@@ -136,6 +138,8 @@ const uint8_t *proto_key(const proto_t *p, int peer);            // the key its 
 // Start a message to a peer: 1 to 64 bytes. Returns 0 if one is already going out. A check-in doesn't count: the message goes next.
 int proto_free(const proto_t *p);
 int proto_send(proto_t *p, int peer, const uint8_t *msg, int len, uint32_t now_ms);
+// A peer has said it's restarting, and goes at at_ms. That isn't a dropped lock: it isn't counted, and it's called as soon as it's gone.
+void proto_away(proto_t *p, int peer, uint32_t at_ms);
 // Call often. Says when to send something (a message, a try again, "lost", a dummy).
 void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air);
 // The radio read something from a peer. answer: it was the answer the last proto_air_t asked for. heard_ms: when its

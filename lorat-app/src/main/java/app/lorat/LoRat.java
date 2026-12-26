@@ -133,7 +133,7 @@ final class LoRat extends LivePage {
             String n = node();
             if (!n.isEmpty()) c.put("node", n);
             for (int i = 0; i + 1 < extra.length; i += 2)
-                c.put(extra[i], what.equals("levels") ? (Object) Integer.valueOf(extra[i + 1]) : extra[i + 1]);
+                c.put(extra[i], what.equals("levels") || extra[i].equals("scratch") ? (Object) Integer.valueOf(extra[i + 1]) : extra[i + 1]);
             JSONObject r = ask(c, 5000);
             if (!err(r).isEmpty()) return new JSONObject().put("error", err(r));
             boolean slow = link != null && link.optBoolean("slow");
@@ -210,9 +210,11 @@ final class LoRat extends LivePage {
         LinearLayout set = a.list();
         a.row(set, "TX power", "How hard this board sends, in dBm. More reaches further, and runs hotter. Starts low and goes up 2 dB at a time", v -> powerPage());
         a.row(set, "Mode", "Normal or slow. Slow holds every tone four times as long, so weaker signals get through, but messages take longer. Both boards must match", v -> speedPage());
-        a.row(set, "RX gain", "How much this board turns up what it hears. 40 for boards in the same room, 60 or more further apart. Too high up close and it's swamped", v -> gainPage());
+        a.row(set, "RX gain", "How much this board turns up what it hears. Start at 40. More isn't always better: two real boards two rooms apart lost each other at 50", v -> gainPage());
         a.row(set, "Automatic power and gain", "This board picks its own TX power and RX gain from how well the two hear each other. Watch only logs what it would do. New: only tried on simulated boards", v -> autoPage());
         a.row(set, "The other board's power and gain", "Changes the peer's TX power or RX gain over LoRat. If no ping gets through in 300 seconds, it goes back by itself", v -> theirLevels());
+        a.row(set, "Restart", "Restarts the other board, this one or both. They count down first, so it isn't taken for a dropped lock", v -> restartPage(false));
+        a.row(set, "Start from scratch", "Restarts as if new: the boards forget each other's frequency and go back to RX gain 40. For timing a first lock", v -> restartPage(true));
         a.row(set, "Channel", "The frequency both boards use, 2402 to 2449 MHz. They must match. Try another if Wi-Fi is busy on this one", v -> channelPage());
         a.row(set, "Dummy messages", "Sends now and then when there's nothing to say, so quiet times don't stand out", v -> dummyPage());
         a.row(set, "Let LoRat switch outputs", "Whether a message is allowed to turn this RX's outputs on. Off until you turn it on here", v -> {
@@ -358,12 +360,12 @@ final class LoRat extends LivePage {
 
     private void powerPage() {
         int now = link == null ? 0 : link.optInt("dbm");
-        String[] items = new String[LoRatText.MAX_DBM / LoRatText.STEP_DBM + 1];
-        for (int i = 0; i < items.length; i++) items[i] = (i * LoRatText.STEP_DBM) + " dBm" + (i * LoRatText.STEP_DBM == now ? " (now)" : "");
+        String[] items = new String[LoRatText.MAX_DBM + 1];
+        for (int i = 0; i < items.length; i++) items[i] = i + " dBm" + (i == now ? " (now)" : "");
         new android.app.AlertDialog.Builder(a).setTitle("TX power (now " + now + " dBm)").setItems(items, (d, w) -> {
-            int to = w * LoRatText.STEP_DBM;
+            int to = w;
             if (to <= now) setLoRat("dbm", to, null);
-            else if (to > now + LoRatText.STEP_DBM) a.toastPage("Go up one step at a time: " + (now + LoRatText.STEP_DBM) + " dBm next");
+            else if (to > now + LoRatText.STEP_DBM) a.toastPage("Go up 2 dB at a time at most: " + (now + LoRatText.STEP_DBM) + " dBm next");
             else a.confirm("Turn the power up?", LoRatText.powerUp(now, to), () -> setLoRat("dbm", to, null));
         }).show();
     }
@@ -378,11 +380,9 @@ final class LoRat extends LivePage {
     }
 
     private void gainPage() {
-        int now = link == null ? 60 : link.optInt("gain", 60);
-        int[] g = {40, 50, 60, 70, 76};
-        String[] items = {"40: boards in the same room", "50", "60: normal", "70", "76: the most, for long range"};
-        for (int i = 0; i < g.length; i++) if (g[i] == now) items[i] += " (now)";
-        new android.app.AlertDialog.Builder(a).setTitle("RX gain (now " + now + ")").setItems(items, (d, w) -> setLoRat("gain", g[w], null)).show();
+        int now = link == null ? LoRatText.USUAL_GAIN : link.optInt("gain", LoRatText.USUAL_GAIN);
+        String[] items = LoRatText.gains(now);
+        new android.app.AlertDialog.Builder(a).setTitle("RX gain (now " + now + ")").setItems(items, (d, w) -> setLoRat("gain", LoRatText.MIN_GAIN + w, null)).show();
     }
 
     private void autoPage() {
@@ -412,14 +412,29 @@ final class LoRat extends LivePage {
         List<Runnable> go = new ArrayList<>();
         int up = Math.min(LoRatText.MAX_DBM, dbm + LoRatText.STEP_DBM);
         if (up > dbm) { items.add("TX power up to " + up + " dBm"); go.add(() -> a.confirm("Turn the other board's power up?", LoRatText.powerUp(dbm, up), () -> setTheirs("dbm", up))); }
-        for (int d : new int[]{dbm - LoRatText.STEP_DBM, 10, 0})
+        if (up > dbm + 1) { items.add(0, "TX power up to " + (dbm + 1) + " dBm"); go.add(0, () -> a.confirm("Turn the other board's power up?", LoRatText.powerUp(dbm, dbm + 1), () -> setTheirs("dbm", dbm + 1))); }
+        for (int d : new int[]{dbm - 1, dbm - LoRatText.STEP_DBM, 10, 4, 0})
             if (d >= 0 && d < dbm && !items.contains("TX power down to " + d + " dBm")) { items.add("TX power down to " + d + " dBm"); go.add(() -> setTheirs("dbm", d)); }
-        for (int g : new int[]{40, 50, 60, 70, 76}) if (g != gain) { items.add("RX gain " + g); go.add(() -> setTheirs("gain", g)); }
+        for (int g : new java.util.TreeSet<>(java.util.Arrays.asList(gain - 5, gain - 1, gain + 1, gain + 5, LoRatText.USUAL_GAIN)))
+            if (g != gain && g >= LoRatText.MIN_GAIN && g <= LoRatText.MAX_GAIN) { items.add("RX gain " + g); go.add(() -> setTheirs("gain", g)); }
         new android.app.AlertDialog.Builder(a).setTitle("The other board: " + LoRatText.power(dbm, boost) + ", RX gain " + gain)
                 .setItems(items.toArray(new String[0]), (d, w) -> go.get(w).run()).show();
     }
 
     private void setTheirs(String key, int value) { runTool("Power and gain", "levels", key, String.valueOf(value)); }
+
+    private void restartPage(boolean scratch) {
+        if (LinkCheck.inUse(a)) return;
+        String[] items = {"Both boards", "The other board", "This board"}, who = {"both", "peer", "me"};
+        String title = scratch ? "Start from scratch" : "Restart";
+        new android.app.AlertDialog.Builder(a).setTitle(title).setItems(items, (d, w) ->
+                a.confirm(title + ": " + items[w].toLowerCase(java.util.Locale.ROOT) + "?", LoRatText.restartSays(scratch, w), () -> restart(who[w], scratch))).show();
+    }
+
+    private void restart(String who, boolean scratch) {
+        if (scratch) runTool("Start from scratch", "restart", "who", who, "scratch", "1");
+        else runTool("Restart", "restart", "who", who);
+    }
 
     private void channelPage() {
         EditText e = new EditText(a);

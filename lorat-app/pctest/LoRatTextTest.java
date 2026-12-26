@@ -81,6 +81,12 @@ public class LoRatTextTest {
 
         assert LoRatText.partners(new JSONObject().put("partners", new org.json.JSONArray().put(p))).length == 1;
         assert LoRatText.powerUp(4, 6).contains("4 to 6 dBm");
+        String[] gs = LoRatText.gains(41);
+        assert gs.length == 57 && gs[0].startsWith("20") && gs[20].equals("40: start here") && gs[21].equals("41 (now)") && gs[56].startsWith("76");
+        assert LoRatText.restartSays(true, 0).contains("frequency") && !LoRatText.restartSays(false, 1).contains("phone");
+        assert LoRatText.partner(new JSONObject().put("heard_s_ago", 5).put("away_s", -3)).startsWith("restarting in 3 s");
+        assert LoRatText.result(new JSONObject().put("what", "restart").put("answered", true).put("answer", "done").put("restarts_in_s", 8)).contains("Restarting in 8 seconds");
+        assert LoRatText.result(new JSONObject().put("what", "restart").put("answered", true).put("answer", "refused").put("restarts_in_s", 8)).contains("It said no");
         assert LoRatText.power(4, 0).equals("4 dBm") && LoRatText.power(20, 3).equals("20 dBm + boost 3");
         org.json.JSONArray steps = new org.json.JSONArray();
         for (int n21 = 0; n21 < 25; n21++) steps.put(n21 < 11 ? 100 : 400);
