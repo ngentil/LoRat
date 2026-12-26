@@ -3,6 +3,9 @@
 # By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at RX gain 35 to 40. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
+Fixed, on simulated boards: a first lock is quicker. A board no longer follows a false tone of its own, or sends over the message it is waiting for. This needs the new firmware on both boards
+
+None of this block has been tried on a board yet
 New: chat commands now say which board. /txpower --q asks, /txpower --s 6 sets, --up and --down step. /rx is the RX, /both asks both. They work the same from either phone, and take the place of /power and /mypower
 New: the chat drop-down goes a step at a time: board, command, option, value
 New: /undo puts back the last setting, and /txall shows everything in one go

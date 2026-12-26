@@ -379,6 +379,8 @@ int air_poll(air_t *a, uint64_t now_raw, int budget) {
     air_rekey(a, (a->listen + 1) % p->npeer);
     a->dwell = 0;
   }
+  // A tone was heard, and the "lost" behind it is on its way: don't send over the top of it
+  if (a->hint_until) return 0;
   if (a->settle_until) { if ((int32_t)(now - a->settle_until) < 0) return 0; a->settle_until = 0; }
   if (a->line_until) { if ((int32_t)(now - a->line_until) < 0) return 0; a->line_until = 0; }
   proto_poll(p, now, &a->out);

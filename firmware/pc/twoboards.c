@@ -8,6 +8,7 @@
 //   twoboards find <Hz> <dB> <seed> two boards that have never met, with crystals this far apart. How long until they're in touch?
 //   twoboards pilot <Hz> <dB> <seed> [fake]   the same with the pilot carrier on both, and with someone else sending tones too
 //   twoboards handover <Hz> <dB> <seed>   the app's link test: the second board's pilot carrier is started a while after the first's
+//   twoboards alone                 nobody sends: does either board follow a tone of its own making? Set TB_LSB to 1 or 2
 //   twoboards tone                  the loudness test finds a steady tone, and how far off it is
 //   twoboards clockjump [nofix]     the chip's timer jumps back, then forwards, on each board in turn, as a real RX's did
 //   twoboards drift <Hz> <dB> <seed>   the RX's crystal moves this far while they're locked and quiet. Are pings still answered?
@@ -72,6 +73,7 @@ typedef struct board {
 static board_t B[2];
 static int slow_mode;                   // every pip four times as long
 static int quiet[2];                    // debugging: this board never sends
+static int over;                        // times a board began a "lost" while waiting for the one behind a tone it had heard
 
 static int keep_off;                    // clockjump nofix: the firmware as it was, taking the timer at its word
 // This board's time, in raw samples: the simulated timer, through the firmware's own keep.h
@@ -215,6 +217,7 @@ static void step(int who) {
   if (!busy && !a->tx_due) budget = air_no_table(a) ? FIRST_GOES : BREAK_GOES;
   int before = a->tables_next;
   int due = air_poll(a, t_now, budget);
+  over += due && a->out.expect && a->hint_until;
   if ((due || a->tx_due) && a->tx_at <= t_now + PREP_RAW + 2500 && !quiet[who]) { transmit(b, who); return; }
   b->idle = 1; b->idle_until = now + BREAK_RAW + (budget && a->tables_next != before ? budget * GO_PATTERNS * PATTERN_RAW : 0);
 }
@@ -423,7 +426,17 @@ static int find(double hz, double db) {
   proto_send(&B[0].p, 0, m, 1, raw_ms(now));
   int r = wait_done(0, slow_mode ? 160 : 40);
   if (r != R_ANSWERED) printf("  and then a ping wasn't answered\n");
-  return r != R_ANSWERED;
+  if (over) printf("  a board sent over the message it was waiting for, %d time(s)\n", over);
+  return r != R_ANSWERED || over;
+}
+// Two boards looking for each other and hearing nothing, on radios as quiet as TB_LSB says: any tone they follow is one they made themselves.
+static int alone(void) {
+  quiet[0] = quiet[1] = 1;
+  boot(0, "1a2b3c4d", "5e6f7081", 1); boot(1, "5e6f7081", "1a2b3c4d", 0);
+  run_for(slow_mode ? 90 : 45);
+  const int n = B[0].a.hints + B[1].a.hints;
+  printf("nobody sending: %d false tone(s) followed\n", n);
+  return n != 0;
 }
 // The loudness test: board 0 sends a steady tone. Does board 1 find it, and get its frequency and strength right? Nothing when it's off.
 static int tone(void) {
@@ -772,6 +785,7 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "clockjump")) { keep_off = argc > 2 && !strcmp(argv[2], "nofix"); return clockjump(); }
   if (!strcmp(argv[1], "find")) return find(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10);
   if (!strcmp(argv[1], "tone")) return tone();
+  if (!strcmp(argv[1], "alone")) return alone();
   if (!strcmp(argv[1], "handover")) return handover(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10);
   if (!strcmp(argv[1], "pilot")) return pilot(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10, argc > 5);
   if (!strcmp(argv[1], "one")) {         // debugging: only the RX sends ("lost"); does the TX hear it?
