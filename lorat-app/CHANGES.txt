@@ -3,6 +3,10 @@
 # By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at RX gain 35 to 40. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
+Changed: two boards that have never met should find each other much sooner. A board answers on the frequency the other one is listening on, and uses the pilot carrier by itself until they've met. On simulated boards in slow mode it took 26 to 76 seconds, where two real ones took nearly 11 minutes. This needs the new firmware on both boards
+Fixed: when an update stopped part way, the app only offered a full install, which wiped the board. It now offers to try the update again first, which keeps the board's settings
+
+None of this block has been tried on a board yet
 New: Start from scratch, in Settings on the LoRat page. The boards forget each other's frequency, go back to RX gain 40 and restart, so you can time a first lock. Do it to this board, the other one or both. The name, key, peers, TX power and mode stay. This needs the new firmware on both boards
 New: Restart, for this board, the other one or both. They count down first, with a white blink each second, so the other board doesn't take it for a dropped lock and calls it back sooner. This needs the new firmware on both boards
 New: TX power and RX gain go in single steps, and RX gain goes down to 20. Power still goes up 2 dB at a time at most

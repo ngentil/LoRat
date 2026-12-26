@@ -13,6 +13,8 @@
 //   twoboards drift <Hz> <dB> <seed>   the RX's crystal moves this far while they're locked and quiet. Are pings still answered?
 //   twoboards relock <Hz> <dB> <seed>  check-ins on: it moves too far for that. How soon is the lost lock noticed, and how soon is it back?
 //   twoboards checkins              15 minutes of check-ins (5 at normal speed): the lock holds, and pings sent into them get through
+//   twoboards restarts [1]          each board restarts, then starts from scratch (1: it says so first). TB_GAP=<Hz> sets how far apart they are
+//   TB_NOSEEK=1: without the pilot carrier starting by itself
 //   twoboards powercut              each board loses power in turn; they must find each other again
 #include <math.h>
 #include <stdio.h>
@@ -37,7 +39,7 @@ static const uint8_t GROUP[32] = "example-group-key-not-a-real-1!";   // made up
 static uint64_t now;                                                   // raw samples since the start
 
 // ---- the simulated radio ---------------------------------------------------------------------------------------------
-typedef struct { int from; uint64_t start; int n, hold; uint8_t spots[PROTO_MAXSYM][PIPS]; double amp; int blast; } tx_t;
+typedef struct { int from; uint64_t start; int n, hold; uint8_t spots[PROTO_MAXSYM][PIPS]; double amp; int blast, at; } tx_t;
 static tx_t txs[MAXTX];
 static int ntx;
 static double db_now = 8, noise_on = 1;
@@ -82,7 +84,8 @@ static void transmit(board_t *b, int who) {
   b->a.tuned = air_tune(&b->a);          // the receiver comes back on tuned for the answer
   tx_t *t = &txs[ntx++ % MAXTX];
   uint64_t t_now = board_time(b);
-  t->from = who; t->start = now + (b->a.tx_at > t_now + PREP_RAW ? b->a.tx_at - t_now : PREP_RAW); t->n = b->a.out.nsym; t->amp = amp_for(db_now + (auto_on ? AU[who].dbm - 20 : 0)); t->blast = 0; t->hold = slow_mode ? SLOW : 1;
+  t->from = who; t->start = now + (b->a.tx_at > t_now + PREP_RAW ? b->a.tx_at - t_now : PREP_RAW); t->n = b->a.out.nsym; t->amp = amp_for(db_now + (auto_on ? AU[who].dbm - 20 : 0)); t->blast = 0; t->at = 0; t->hold = slow_mode ? SLOW : 1;
+  t->at = b->a.out.at;
   memcpy(t->spots, b->a.out.spots, sizeof t->spots[0] * t->n);
   b->deaf = 1; b->deaf_from = t->start;
   b->deaf_until = t->start + (uint64_t)ceil(t->n * PIPS * PIP_S * t->hold * FS);
@@ -111,7 +114,7 @@ static void radio(int who, int16_t (*iq)[2]) {
         continue;
       }
       // the tone, as the other radio hears it: 62.5 kHz above its LO plus the spot, moved by the two crystals, then mirrored
-      double f = 62500 + (t->spots[sym][pip % PIPS] - 64) * SPOT_HZ + (t->from < 2 ? B[t->from].xtal : 0) - B[who].xtal - B[who].a.tuned * SPOT_HZ, ph = 2 * M_PI * f * ts + pip * 2.1;
+      double f = 62500 + (t->spots[sym][pip % PIPS] - 64 + t->at) * SPOT_HZ + (t->from < 2 ? B[t->from].xtal : 0) - B[who].xtal - B[who].a.tuned * SPOT_HZ, ph = 2 * M_PI * f * ts + pip * 2.1;
       re[i] += t->amp * cos(ph); im[i] -= t->amp * sin(ph);
     }
   }
@@ -152,6 +155,7 @@ static void boot(int who, const char *name, const char *other, int tx) {
   b->p.peer[0].xtal_hz = xtal; b->p.peer[0].has_xtal = has;
   air_init(&b->a, &b->p, &b->mem);
   air_set_slow(&b->a, slow_mode);
+  b->a.seek = getenv("TB_NOSEEK") == NULL;
   b->timer_shift = 0; memset(&b->keep, 0, sizeof b->keep);
   b->a.ch.raw = b->a.ch.tick_raw = b->a.ch.phase = now;   // the board's timeline is the same clock as everyone's
   b->alive = 1; b->deaf = b->idle = 0; b->run_from = now;
@@ -380,14 +384,14 @@ static int attacks(void) {
     uint8_t m3[3] = {B_YOURS, 0, 3}, sp[PROTO_MAXSYM][PIPS];
     tx_t *t = &txs[ntx++ % MAXTX];
     t->n = proto_symbols(&evil, 0, "message", proto_slot(&evil, raw_ms(now)), 0, 0, m3, 3, 0, 0, 0, sp);
-    memcpy(t->spots, sp, sizeof sp[0] * t->n); t->from = 2; t->start = now; t->amp = amp_for(12); t->blast = 0;
+    memcpy(t->spots, sp, sizeof sp[0] * t->n); t->from = 2; t->start = now; t->amp = amp_for(12); t->blast = 0; t->at = 0;
     run_for(3);
     fails += B[1].acted[3] != 0; printf("the wrong key: acted %d time(s)\n", B[1].acted[3]);
   }
   // 7. every spot blasted for 5 seconds
   {
     tx_t *t = &txs[ntx++ % MAXTX];
-    t->n = 36; t->from = 2; t->start = now; t->amp = amp_for(15); t->blast = 1;
+    t->n = 36; t->from = 2; t->start = now; t->amp = amp_for(15); t->blast = 1; t->at = 0;
     unsigned before = B[1].p.acted;
     run_for(6);
     fails += B[1].p.acted != before; printf("every spot blasted: %u message(s) acted on\n", B[1].p.acted - before);
@@ -427,7 +431,7 @@ static int tone(void) {
     if (i >= 0) {
       B[0].xtal = off[i]; B[1].xtal = 0;
       tx_t *t = &txs[ntx++ % MAXTX];
-      t->from = 0; t->start = now; t->n = 14; t->amp = amp_for(dbs[i]); t->blast = 0; t->hold = 1;
+      t->from = 0; t->start = now; t->n = 14; t->amp = amp_for(dbs[i]); t->blast = 0; t->at = 0; t->hold = 1;
       memset(t->spots, 64, sizeof t->spots);
     }
     run_for(2.2);
@@ -441,7 +445,7 @@ static int tone(void) {
   // a loud message, hopping about: not a tone
   memset(&B[1].a.tone, 0, sizeof B[1].a.tone);
   tx_t *t = &txs[ntx++ % MAXTX];
-  t->from = 0; t->start = now; t->n = 14; t->amp = amp_for(30); t->blast = 0; t->hold = 1;
+  t->from = 0; t->start = now; t->n = 14; t->amp = amp_for(30); t->blast = 0; t->at = 0; t->hold = 1;
   for (int i = 0; i < 14 * PIPS; i++) t->spots[i / PIPS][i % PIPS] = (uint8_t)(uni() * SPOTS);
   run_for(2.2);
   const int up = B[1].a.tone.db10 - B[1].a.tone.noise10;
@@ -464,7 +468,7 @@ static int pilot(double hz, double db, int fake) {
   while (now - t0 < 600 * (uint64_t)FS) {
     if (fake && now >= next) {
       tx_t *t = &txs[ntx++ % MAXTX];
-      t->from = 2; t->start = now; t->n = 2; t->amp = amp_for(db); t->blast = 0; t->hold = slow_mode ? SLOW : 1;
+      t->from = 2; t->start = now; t->n = 2; t->amp = amp_for(db); t->blast = 0; t->at = 0; t->hold = slow_mode ? SLOW : 1;
       memset(t->spots, (int)(uni() * 128), sizeof t->spots);
       next = now + (uint64_t)((1 + uni()) * (slow_mode ? SLOW : 1) * FS);
     }
@@ -536,7 +540,9 @@ static int powercut(void) {
 static int restarts(int told) {
   int fails = 0;
   db_now = 10;
-  start(-2500);
+  const double gap = getenv("TB_GAP") ? atof(getenv("TB_GAP")) : -2500;
+  start(gap);
+  for (int i = 0; i < 400 && !sessions_up(); i++) run_for(1);
   if (!sessions_up()) { printf("sessions never started\n"); return 1; }
   for (int turn = 0; turn < 4; turn++) {
     const int who = !(turn & 1), scratch = turn >> 1, other = !who;
@@ -547,7 +553,7 @@ static int restarts(int told) {
     run_for(1);
     const int32_t x = B[who].p.peer[0].xtal_hz;
     if (who) boot(1, "5e6f7081", "1a2b3c4d", 0); else boot(0, "1a2b3c4d", "5e6f7081", 1);
-    if (who) B[1].xtal = -2500;
+    if (who) B[1].xtal = gap;
     if (!scratch) { B[who].p.peer[0].xtal_hz = x; B[who].p.peer[0].has_xtal = 1; B[who].a.home[0] = (int)(x / 457.76 + (x < 0 ? -0.5 : 0.5)); }
     const double from = now / FS;
     double took = -1;

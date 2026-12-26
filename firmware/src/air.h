@@ -30,6 +30,7 @@
 #define HINT_DB10 40                    // how far above the noise it must be, in tenths of a dB
 #define HINT_DB10_SLOW 13               // (slow mode adds up eight times as many pips, so less is enough)
 #define HINT_TRIES 4                    // after this many tones with no "lost" behind them, one turn of the ordinary search
+#define SEEK_REST_MS 300000u            // started by itself, and nobody found: this long on the ordinary search before the next go
 #define PILOT_MS 600000u                // it stops by itself after 10 minutes
 
 // The receiver's sound path: the radio's mirrored samples, turned the right way, the DC spike moved out of the way,
@@ -84,6 +85,8 @@ typedef struct {
   uint32_t dwell;                       // raw samples heard from this slice so far
   // the pilot carrier
   uint32_t pilot_from, pilot_end;       // when it was started, and when it stops (0 = off)
+  int seek;                             // start it without being asked, while no partner has ever been heard (see air_seek)
+  uint32_t seek_at;                     // and not again before this
   uint32_t pilot_took;                  // how long it took until every partner was in touch, in ms (0 = not yet)
   uint64_t hint_until;                  // tuned to a tone until this raw sample (0 = no)
   int hint_spot, hint_misses;

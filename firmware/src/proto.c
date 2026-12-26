@@ -162,6 +162,13 @@ static void finish(proto_t *p, int result, const uint8_t *ans, int ans_len, uint
 #define QUICK_MORE_MS 1300
 static uint32_t rnd32(proto_t *p) { return p->random32 ? p->random32() : 4; }
 
+// How far off this peer is, in whole spots. 127: too far to move an answer to it, or not known
+static int spots_off(const peer_t *q) {
+  if (!q->has_xtal) return 127;
+  const int s = (int)((q->xtal_hz * 1000LL + (q->xtal_hz < 0 ? -SPOT_MHZ : SPOT_MHZ) / 2) / SPOT_MHZ);
+  return s > PROTO_AIM_MOST || s < -PROTO_AIM_MOST ? 127 : s;
+}
+
 // We've answered its "lost", and it has had time to use the answer, but it hasn't.
 #define UNPROVEN(p, q, now) (((p)->hurry && (q)->call_back) || (!(q)->reached && (q)->unreached_ms && (now) - (q)->unreached_ms > PROTO_READY_MS + PROTO_PROOF_MS * (p)->stretch))
 
@@ -180,7 +187,7 @@ void proto_away(proto_t *p, int peer, uint32_t at_ms) {
 
 // What to send now, if anything.
 void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
-  air->send = air->expect = 0;
+  air->send = air->expect = air->centre = 0; air->at = 0;
   for (int i = 0; i < p->npeer; i++) {                    // how long each lock takes, for the app
     peer_t *q = &p->peer[i];
     // It has gone to restart: its session went with it. Any message still going out to it would only be missed
@@ -260,6 +267,9 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
     if ((int32_t)(now_ms - q->sess_ms) < PROTO_READY_MS) { p->due_ms = q->sess_ms + PROTO_READY_MS; return; }
     q->sess_ms = 0;
   }
+  // We answered its "lost", so its first message is on the way, to set its clock. With one of our own sent now as well, two boards with the same
+  // waits between tries can talk over each other until both give up. It goes first; if nothing comes, ours goes anyway.
+  if (!p->lost_msg && !p->attempt && !q->reached && q->unreached_ms && now_ms - q->unreached_ms < PROTO_READY_MS + PROTO_FIRST_MS * p->stretch) { p->due_ms = now_ms + 100; return; }
   if (!p->lost_msg) {
     if (p->number < 0) {                                // a number in this slot, kept for every try
       uint32_t s = proto_slot(p, now_ms);
@@ -269,6 +279,7 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
     }
   } else { p->slot = 0; p->number = 0; }
   air->send = 1; air->expect = 1; air->peer = p->cur;
+  air->centre = p->lost_msg && !(p->attempt & 1) && (!q->has_xtal || spots_off(q) != 127);
   air->nsym = proto_symbols(p, p->cur, "message", p->slot, p->number, p->attempt, p->msg, p->len, 0, 0, p->lost_msg, air->spots);
   air->slot = p->slot; air->number = p->number; air->attempt = p->attempt;
   memcpy(air->msg, p->msg, p->len); air->len = p->len;
@@ -303,7 +314,7 @@ static void answered(proto_t *p, const uint8_t *ans, int len, uint32_t now_ms) {
   peer_t *q = &p->peer[p->cur];
   if (p->lost_msg) {
     p->busy = p->waiting = 0;
-    if (len == 5 && ans[0] == ANS_DONE) {
+    if ((len == 5 || len == 6) && ans[0] == ANS_DONE) {   // 6: with how far the answer was moved (air.c)
       uint32_t s = (uint32_t)ans[1] << 24 | ans[2] << 16 | ans[3] << 8 | ans[4];
       if (s) {
         // Their slot, from when they answered: we take the middle of it. The time tool sorts out the rest, but only up to half a
@@ -358,7 +369,7 @@ static int builtin(proto_t *p, int peer, const uint8_t *msg, int len, uint32_t h
 }
 void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, int attempt, uint32_t slot, int answer,
                  uint32_t now_ms, uint32_t heard_ms, int snr2, int dbm, proto_air_t *air) {
-  air->send = air->expect = 0;
+  air->send = air->expect = air->centre = 0; air->at = 0;
   if (peer < 0 || peer >= p->npeer || len < 1) return;
   peer_t *q = &p->peer[peer];
   q->heard_ms = now_ms | 1;
@@ -374,15 +385,16 @@ void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, 
     if (len != 4 || number != 0) return;
     q->reached = 0;
     if (!q->unreached_ms) q->unreached_ms = now_ms | 1;
+    const int off = spots_off(q), aim = !(attempt & 1) && off != 127;   // it's listening on its own frequency, and we can answer there
     // With the pilot carrier on: call straight back, while it's listening. It can't read an answer until it has found us, but it can find a "lost". The
     // next one gets an answer, so two boards doing this don't call each other back for ever.
-    if (p->hurry && !(q->asks++ & 1) && (!p->busy || (p->lost_msg && !p->waiting))) {
+    if (!aim && p->hurry && !(q->asks++ & 1) && (!p->busy || (p->lost_msg && !p->waiting))) {
       q->call_back = 1; p->busy = 0; p->due_ms = now_ms; p->cur = (peer + p->npeer - 1) % p->npeer;
       return;
     }
     // It keeps asking, so it can't read our answers: it may not have found us yet. It listens as soon as it has asked, so that's the best
     // time for a "lost" of our own. Only every other time, on average: two boards both doing this must still answer each other.
-    if (UNPROVEN(p, q, now_ms) && (rnd32(p) & 1) && (!p->busy || (p->lost_msg && !p->waiting))) {
+    if (!aim && UNPROVEN(p, q, now_ms) && (rnd32(p) & 1) && (!p->busy || (p->lost_msg && !p->waiting))) {
       p->busy = 0; p->due_ms = now_ms; p->cur = (peer + p->npeer - 1) % p->npeer;      // proto_poll starts with the one after cur
       return;
     }
@@ -392,17 +404,21 @@ void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, 
       uint32_t s = proto_slot(p, now_ms);
       ans[0] = ANS_DONE; ans[1] = s >> 24; ans[2] = s >> 16; ans[3] = s >> 8; ans[4] = s; n = 5;
     }
+    const int done = ans[0] == ANS_DONE;
+    if (aim) { ans[n++] = (uint8_t)(int8_t)off; air->at = (int8_t)off; }
+    // We've lost the time too, so it's our own "lost" that gets the session going. It has just learnt where we are: call it straight after this
+    if (!done && aim && (!p->busy || (p->lost_msg && !p->waiting))) { p->busy = 0; p->due_ms = now_ms + 300 * p->stretch; p->cur = (peer + p->npeer - 1) % p->npeer; }
     // Answered with the pair's key, then the new session starts. The protocol keeps the old session until a message
     // arrives in the new one; this firmware listens with one key at a time, so it moves at once (see firmware/README.md).
     air->send = 1; air->peer = peer;
     air->nsym = proto_symbols(p, peer, "answer", 0, 0, attempt, msg, 4, ans, n, 1, air->spots);
     // With the pilot carrier on: that was probably heard, as it follows a "lost" of ours. Wait for its first message, and don't start another session
     // over the top of this one. If it wasn't heard, it asks again.
-    if (n == 5 && p->hurry) { q->call_back = 0; q->unreached_ms = now_ms | 1; if (p->busy && p->lost_msg && p->cur == peer && !p->waiting) p->busy = 0; }
+    if (done && p->hurry) { q->call_back = 0; q->unreached_ms = now_ms | 1; if (p->busy && p->lost_msg && p->cur == peer && !p->waiting) p->busy = 0; }
     // Otherwise a "lost" of our own that's still to go waits for it to use this answer: sent at once, it'd only start another session
     // over the top of this one. If nothing comes, it goes.
-    else if (n == 5 && p->busy && p->lost_msg && p->cur == peer && !p->waiting) p->due_ms = now_ms + PROTO_READY_MS + 1500 * p->stretch;
-    if (n == 5) { session_key(q->pair, msg, q->sess); q->has_sess = 1; q->sess_ms = now_ms | 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0; }
+    else if (done && p->busy && p->lost_msg && p->cur == peer && !p->waiting) p->due_ms = now_ms + PROTO_READY_MS + 1500 * p->stretch;
+    if (done) { session_key(q->pair, msg, q->sess); q->has_sess = 1; q->sess_ms = now_ms | 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0; }
     return;
   }
   if (!p->has_clock || !q->has_sess) return;            // no clock or no session yet: act on nothing

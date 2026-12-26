@@ -521,6 +521,7 @@ static void applyConfig() {
   if (hw_psram_ok() && MEM.next) {
     air_init(&A, &P, &MEM);
     air_set_slow(&A, cfg.slow);
+    A.seek = 1;                             // a pair that has never met uses the pilot carrier, without being asked
     radioUp = hw_radio_ok() != 0;
   } else radioUp = false;
   uint32_t want = cfg.khz ? cfg.khz * 1000u : 2425000000u;

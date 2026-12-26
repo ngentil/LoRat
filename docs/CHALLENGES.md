@@ -4,7 +4,7 @@
 
 What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 26 December 2026, and each entry links to them.
 
-By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. Too much RX gain still loses the link, and nobody has shown a lock lasting for days ([29](#29-too-loud-not-too-quiet)). Each entry says how far its fix has been checked:
+By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. Too much RX gain still loses the link, and nobody has shown a lock lasting for days ([29](#29-too-loud-not-too-quiet)). A first lock, with neither knowing where the other was, took nearly 11 minutes ([30](#30-a-first-lock-took-nearly-11-minutes)). Each entry says how far its fix has been checked:
 
 - **Simulated:** tests on a computer, simulated boards or an emulator only.
 - **Board:** a real board's log shows it working.
@@ -42,6 +42,7 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 27 | [The chip's clock jumped](#27-the-chips-clock-jumped) | Seen on a board. Fix simulated |
 | 28 | [A dropped lock took 14 minutes to come back](#28-a-dropped-lock-took-14-minutes-to-come-back) | Seen on two boards. Fix simulated |
 | 29 | [Too loud, not too quiet](#29-too-loud-not-too-quiet) | Settings that work found on two boards. Cause not proven |
+| 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Seen on two boards. Fix simulated |
 
 ## The radio
 
@@ -595,12 +596,45 @@ Commits: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070), then [`8d
 
 **Still open.** One pair of boards, one place, one morning. The cause, a first lock with these settings, how long a lock holds, and how far it reaches.
 
+### 30. A first lock took nearly 11 minutes
+
+**Problem.** On 26 December, with firmware 0.1.43 on both boards, both were told over LoRat to start from scratch. Both restarted, and neither knew the other's frequency. By the TX's log they locked **645 seconds** later. The target is 120. Slow mode, 4 dBm on the TX, RX gain 40 on both, two rooms apart, about 17.4 kHz between them.
+
+**Why.** The TX first heard the RX after 329 seconds, and from then on it knew where the RX was. In the next 4½ minutes it heard it at least 18 times more, clearly, and kept answering. But a board only ever sent on its own frequency, and the RX could only read an answer if its scan was in the right one of 17 places just then.
+
+**Why the tests missed it.** The simulated restarts were 2.5 kHz apart, where the scan starts, and took 32 to 44 seconds. At 17.4 kHz the same firmware took 105, 110, 120 and 396 seconds in simulation.
+
+**Fix.**
+
+- An answer to "lost" is sent [on the caller's own frequency](PROTOCOL.md#signal-acquisition), and says how far it was moved. So hearing the other board once is enough, either way round.
+- A board that has never heard its peer uses the [pilot carrier](#18-signal-acquisition-is-slow) by itself.
+
+**How well it works,** on simulated boards in slow mode:
+
+| | Tries | Time |
+|---|---|---|
+| 17.4 kHz apart, 10 dB | 16 | 27 to 76 s |
+| 17.4 kHz apart, 3 or 6 dB | 10 | 26 to 57 s |
+| 5 to 48 kHz apart, 3 or 6 dB | 4 | 53 to 93 s |
+| 17.4 kHz apart, one restarted from scratch | 2 | 27 and 50 s |
+
+Answering on the caller's frequency wasn't enough by itself: 104, 114, 117 and 370 seconds. Most of the wait is for the first time either is heard.
+
+It also helps with a dropped lock ([28](#28-a-dropped-lock-took-14-minutes-to-come-back)). With the frequency moved 2.8 kHz, in slow mode, the lock came back 12 to 24 seconds after it was noticed, in 20 tries. Before, 6 tries took 42 to 162.
+
+**What went wrong on the way.** In 1 of 12 of those tests the boards locked, and then a ping failed. Both had a message ready as soon as they locked, and talked over each other for all five tries. Now the board that answered "lost" lets the other one send first. After that, none of 20 failed.
+
+**Still open.** Not tried on a board. Real Wi-Fi could hide the tone, which leaves the ordinary scan. A 0.1.44 board with an older one hasn't been tried either.
+
+Commit: THISONE
+
 ### 12. App and build faults
 
 | Problem | Fix | Commit |
 |---|---|---|
+| An update of the RX stopped when the board didn't answer in time. The app then only offered a full install, which wiped the board's settings | It offers to try the update again first, which keeps them. Why the board didn't answer isn't known. The app's checks pass on a PC, not tried on a phone | This commit |
 | Core 0's stack got down to 432 bytes spare on both real boards. Each message read made a 4 KB copy of its reply there | The reply is written straight to where it's sent from. Checked by the compiler's own figures, not on a board | [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65) |
-| A first lock couldn't be timed again without setting a board up from new, and a peer could only be restarted by hand | Restart and [start from scratch](PROTOCOL.md#restarting-a-peer), here or over LoRat. On simulated boards in slow mode they locked again in 29 to 44 seconds | [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65) |
+| A first lock couldn't be timed again without setting a board up from new, and a peer could only be restarted by hand | Restart and [start from scratch](PROTOCOL.md#restarting-a-peer), here or over LoRat. Both boards did it over LoRat on 26 December. The lock after it took nearly 11 minutes: see [30](#30-a-first-lock-took-nearly-11-minutes) | [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65) |
 | "Lock took" said 254 seconds for a lock that took under 90. It added on the earlier lock | A lock held for 20 seconds in slow mode, or 5 in normal, starts the count again | [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65) |
 | The right power and gain depend on the distance, and a fixed setting can swamp a close board or lose a far one | A board can [pick its own](PROTOCOL.md#automatic-power-and-gain), or just watch and log what it would do. Off as it comes. On a simulated link it locked in two cases where fixed settings never did. The first version worked out new gains but never gave them to the radio, and chased every fade. Not tried on real boards | [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295) |
 | A very clear signal's SNR score was 128, which showed as a negative number | It has room for it now | [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295) |

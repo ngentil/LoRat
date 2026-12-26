@@ -25,6 +25,7 @@ int lorat_rx_spots(void);           /* where it is now */
 /* hold: 1, or 4 in slow mode, where every pip is held four times as long.
  * Sends nsym symbols of 64 pips, the first pip starting at start_cycle (CPU cycles). Stops the receiver and sets it up
  * again. Returns 0, 1 if it started late, or negative if the radio failed. */
+void lorat_tx_shift(int spots);   /* what lorat_send sends is moved by this many spots, 64 at most, until it's set again */
 int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, int boost, int hold, uint32_t start_cycle, uint32_t *ended_cycle);
 /* boost 0 is the maker's own setting for its tone. By the maker's table 1 to 5 add about 5.75, 7.75, 9.75, 11.75 and
  * 13.75 dB (the amplifier, then the baseband gain before it), and 6 to 10 also drive it 2 dB harder each, to 23.75 dB.
