@@ -3,6 +3,12 @@
 # By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at RX gain 35 to 40. Only the owner marks something as tested.
 
 None of this block has been tried on a board yet
+New: chat commands now say which board. /txpower --q asks, /txpower --s 6 sets, --up and --down step. /rx is the RX, /both asks both. They work the same from either phone, and take the place of /power and /mypower
+New: the chat drop-down goes a step at a time: board, command, option, value
+New: /undo puts back the last setting, and /txall shows everything in one go
+New: Commands, a page with every command and its options. It's in Help, and under the chat box
+
+None of this block has been tried on a board yet
 Fixed: a chat message shows as soon as you tap Send. It could take a few seconds, or say Not delivered when the board was only busy sending
 Changed: shorter words and calmer colours in chat
 Fixed, on simulated boards: a first lock took over 11 minutes, as the boards chased a false tone. Both boards need firmware 0.1.46

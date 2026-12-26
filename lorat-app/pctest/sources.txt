@@ -28,3 +28,4 @@ LoRatText.java
 PilotArt.java
 LinkReport.java
 ChatText.java
+ChatCommands.java
