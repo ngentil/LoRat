@@ -626,13 +626,13 @@ It also helps with a dropped lock ([28](#28-a-dropped-lock-took-14-minutes-to-co
 
 **Still open.** Not tried on a board. Real Wi-Fi could hide the tone, which leaves the ordinary scan. A 0.1.44 board with an older one hasn't been tried either.
 
-Commit: THISONE
+Commit: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09)
 
 ### 12. App and build faults
 
 | Problem | Fix | Commit |
 |---|---|---|
-| An update of the RX stopped when the board didn't answer in time. The app then only offered a full install, which wiped the board's settings | It offers to try the update again first, which keeps them. Why the board didn't answer isn't known. The app's checks pass on a PC, not tried on a phone | This commit |
+| An update of the RX stopped when the board didn't answer in time. The app then only offered a full install, which wiped the board's settings | It offers to try the update again first, which keeps them. Why the board didn't answer isn't known. The app's checks pass on a PC, not tried on a phone | [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09) |
 | Core 0's stack got down to 432 bytes spare on both real boards. Each message read made a 4 KB copy of its reply there | The reply is written straight to where it's sent from. Checked by the compiler's own figures, not on a board | [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65) |
 | A first lock couldn't be timed again without setting a board up from new, and a peer could only be restarted by hand | Restart and [start from scratch](PROTOCOL.md#restarting-a-peer), here or over LoRat. Both boards did it over LoRat on 26 December. The lock after it took nearly 11 minutes: see [30](#30-a-first-lock-took-nearly-11-minutes) | [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65) |
 | "Lock took" said 254 seconds for a lock that took under 90. It added on the earlier lock | A lock held for 20 seconds in slow mode, or 5 in normal, starts the count again | [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65) |
