@@ -42,8 +42,8 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 27 | [The chip's clock jumped](#27-the-chips-clock-jumped) | Seen on a board. Fix simulated |
 | 28 | [A dropped lock took 14 minutes to come back](#28-a-dropped-lock-took-14-minutes-to-come-back) | Seen on two boards. Fix simulated |
 | 29 | [Too loud, not too quiet](#29-too-loud-not-too-quiet) | Settings that work found on two boards. Cause not proven |
-| 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Seen on two boards. Fix simulated |
-| 31 | [Long messages kept failing](#31-long-messages-kept-failing) | Simulated |
+| 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Seen on two boards, twice. The second fix is simulated |
+| 31 | [Long messages kept failing](#31-long-messages-kept-failing) | Board, for one long message |
 
 ## The radio
 
@@ -593,7 +593,7 @@ Commits: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070), then [`8d
 
 - **The dBm reading can't be trusted.** It said about -95 whether the TX sent 0 or 20 dBm. Earlier RSSI figures in this log came from the same reading.
 - The usual gain, 60, was above the 50 that failed here, so a new pair might never have locked. It's 40 now ([`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65)).
-- Automatic power and gain takes an unclear signal to mean a weak one. Here it meant the opposite, so leave it off.
+- Automatic power and gain takes an unclear signal to mean a weak one. Here it meant the opposite, so leave it off. On 26 December, with it on at the RX, the lock dropped once, and of two messages to the RX one took 3 tries and one got no answer. With it off, the next 8 were all answered first try. That's a short test, not proof. A peer can turn it off over LoRat from 0.1.46, which is only simulated so far.
 
 **Still open.** One pair of boards, one place, one morning. The cause, a first lock with these settings, how long a lock holds, and how far it reaches.
 
@@ -627,7 +627,17 @@ It also helps with a dropped lock ([28](#28-a-dropped-lock-took-14-minutes-to-co
 
 **On real boards so far,** by the TX's log, with 0.1.44 on the TX only and 0.1.43 on the RX: after the TX restarted, they locked in 89, 59, 79, 79 and 153 seconds. That isn't a first lock, as both still knew the other's frequency. Then 50 of 50 messages were answered, 48 of them first try, and the lock held for at least 1 hour 14 minutes with no drops. Before the update, on 0.1.43, a lock held for 1 hour 12 minutes until it was ended on purpose.
 
-**Still open.** A first lock with 0.1.44 on both boards. Why one restart took 153 seconds isn't known. Real Wi-Fi could hide the tone, which leaves the ordinary scan.
+**Then a first lock took even longer: 694 seconds.** That was the first one tried with the pilot carrier on real boards, on 26 December, with 0.1.45 on both. The search for a tone runs for 10 minutes. By the TX's log it followed 132 tones in that time, and every one the log shows was at exactly its own frequency, 9 to 14 dB above the noise. The RX's is about 17 kHz away. They locked soon after the search gave up.
+
+- **Cause.** The step that changes the sample rate rounds down. Heard as sound, that's a tiny steady tone right in the middle. A real radio's signals are only a few steps high in its numbers, so the tone stood well clear of the noise. Each time, the TX stopped its search to wait there.
+- **Why the tests missed it.** The simulated noise was about 200 steps high. At 3 to 5 steps, with nothing sending, the simulation shows the same false tone, 11 to 15 dB above the noise.
+- **Fix.** The search leaves out the 1.4 kHz either side of the middle. A partner that close is heard without its tone.
+- **What the simulation says,** at 4 steps, 17.4 kHz apart, slow mode: with both boards from scratch: 704 and 708 seconds without the fix, close to the real 694, and 34 and 36 with it. Three more, with weaker signals or 30 kHz apart, took 36 to 44. Three tests at this level now run with the rest. Not tried on a board yet.
+- **A wrong turn.** The first check of this restarted only one board from scratch. The other still knew where to look, so it locked in 23 to 41 seconds even with the false tones, and the cause looked wrong.
+
+The signal report still counts that false tone, so its reading with nothing sending is too high on a quiet radio.
+
+**Still open.** A first lock on real boards with this fix. Why one restart took 153 seconds isn't known. Real Wi-Fi could hide the tone, which leaves the ordinary scan.
 
 Commit: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09)
 
@@ -649,7 +659,9 @@ Commit: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09)
 
 **How well it works,** on simulated boards: a 140-character message took 143 to 145 seconds in slow mode, with every part through first time in 4 tries, and about 30 in normal. With both sides sending one at the same moment, all of them arrived, once each and word for word, but the slowest took nearly 7 minutes in slow mode, and just over 1 in normal.
 
-**Still open.** Not tried on a board. Other messages longer than about 20 bytes, such as raw data, still keep one slot for every try, so their later tries can fail the same way. Nothing in the app sends those now.
+**On real boards,** by the TX's log, 26 December, 0.1.45 on both, slow mode: three short messages, one of 52 characters in 3 parts (54 seconds, all first try) and one of 140 all arrived, word for word. The 140 took about 4 minutes, with automatic power and gain on at the RX. The app could say "Not delivered" when its board was only busy sending, and took a few seconds to show a message. Both are fixed in the app, not tried on a phone yet.
+
+**Still open.** Full-length messages from the TX, and both sides at once, on real boards. Other messages longer than about 20 bytes, such as raw data, still keep one slot for every try, so their later tries can fail the same way. Nothing in the app sends those now.
 
 Commit: [`d361e64`](https://github.com/ngentil/LoRat/commit/d361e64)
 

@@ -120,10 +120,12 @@ static void radio(int who, int16_t (*iq)[2]) {
       re[i] += t->amp * cos(ph); im[i] -= t->amp * sin(ph);
     }
   }
+  // how high the noise comes out in the radio's own numbers. A real board's is only a few steps, so TB_LSB=4 shows what rounding does
+  static double lsb; if (!lsb) lsb = getenv("TB_LSB") ? atof(getenv("TB_LSB")) : 300;
   const double g = gain_of(who);
   for (int i = 0; i < CHUNK; i++) {
     if (auto_on) { re[i] = re[i] * g + gauss() * RX_NOISE * .3; im[i] = im[i] * g + gauss() * RX_NOISE * .3; }
-    double x = re[i] * 300, y = im[i] * 300;
+    double x = re[i] * lsb, y = im[i] * lsb;
     iq[i][0] = x > 32767 ? 32767 : x < -32768 ? -32768 : (int16_t)lrint(x);
     iq[i][1] = y > 32767 ? 32767 : y < -32768 ? -32768 : (int16_t)lrint(y);
   }

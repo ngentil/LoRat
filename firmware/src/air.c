@@ -288,10 +288,10 @@ static void quarter(void *ctx) {
   if (level > a->loudest) a->loudest = level;
   a->loud_quarters++;
   a->dwell += 137;
-  if (a->meter_end && !a->tuned && !r->reading && !(a->loud_quarters & 3)) rx_tone(r, &a->tone);
+  if (a->meter_end && !a->tuned && !r->reading && !(a->loud_quarters & 3)) rx_tone(r, &a->tone, 0);
   if (a->pilot_end && !a->meter_end && !a->hint_until && !a->tuned && !r->reading && !a->expecting && !(a->loud_quarters & 3) && a->listen >= 0 && looking(a, a->listen)) {
     tone_t t = {0};
-    rx_tone(r, &t);
+    rx_tone(r, &t, 1);
     if (t.noise10 && t.db10 - t.noise10 >= (a->slow ? HINT_DB10_SLOW : HINT_DB10)) {
       a->hint_spot = t.halves >= 0 ? (t.halves + 1) / 2 : -((1 - t.halves) / 2);
       // long enough for the rest of the tone and the "lost" listen-up behind it

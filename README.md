@@ -84,7 +84,7 @@ The right-hand column is only filled in from a board's own log.
 | Messages answered, two rooms apart | | 750 of 750, 94% first try, at gain 35 to 40. The link was lost at 50 |
 | Lock after a restart, frequency roughly known | | Under 2 minutes, 8 times out of 9. The other took 153 seconds |
 | Longest a lock has been watched | | 1 hour 14 minutes, no drops |
-| A 140-character chat message | About 145 seconds. Up to 7 minutes if both sides send one at once | Not yet |
+| A 140-character chat message | About 145 seconds. Up to 7 minutes if both sides send one at once | About 4 minutes, once |
 | Lowest TX power that works, two rooms apart | | 0 dBm, the least there is, either way |
 | Work for the busiest core | About 48%, down from 92% | 38% |
 | Samples lost | None | None in 40 minutes, with several locks |
@@ -96,7 +96,8 @@ The right-hand column is only filled in from a board's own log.
 | Samples lost | None, down from 52% | None in 4 minutes. No messages read yet |
 | Finding a peer by scanning | Up to 48 kHz off, usually in 76 seconds | Slow mode only: about 17 kHz off, in 7 minutes |
 | First lock in slow mode, 17.4 kHz apart, before the fix | 105 to 396 seconds | 645 seconds, once |
-| The same, with the fix in 0.1.44 | 26 to 76 seconds | Not yet |
+| The same, with the fix in 0.1.44 | 26 to 76 seconds | 694 seconds, once |
+| The same, ignoring the false tone | 34 to 44 seconds | Not yet |
 | **Either mode** | | |
 | Pings answered after the chip's clock jumps | All 16, up from none | An RX's clock jumped twice, before the fix |
 | Automatic power and gain | Settles, and holds the lock | Not yet |
@@ -108,10 +109,10 @@ The main things that have gone wrong up to now. The causes, fixes and commits ar
 | Problem | Where it's at |
 |---|---|
 | **Too loud:** a high RX gain lost the link, and turning the power down made it clearer | Gain 35 to 40 works on real boards. The cause isn't proven |
-| **A first lock:** two real boards took nearly 11 minutes to find each other | Under 2 minutes on simulated boards. Next to be tried |
+| **A first lock:** two real boards took over 11 minutes to find each other. They were chasing a false tone made by rounding | Under 45 seconds on simulated boards. Next to be tried |
 | **Tone strength:** the chip's test tone may be too weak to beat ESP-NOW | Strong enough for two rooms at the lowest power. Not measured yet |
 | **Keeping a lock:** real boards locked and answered pings, but not for long | Much better at the right gain: over an hour with no drops, until it was ended. Longer is next |
-| **Long messages:** parts of a long chat message kept failing | Fixed on simulated boards. Not tried on real ones yet |
+| **Long messages:** parts of a long chat message kept failing | Fixed. One full 140-character message got through on real boards |
 | **Getting a lock back:** it took two real boards 14 minutes | Much quicker on simulated boards |
 | **A clock that jumps:** a real RX's clock jumped back 14 minutes, then forwards 35 | Put right on simulated boards. The cause isn't known |
 | **Starting up:** boards often wait in the chip's installer when they get power | Press RST. No fix yet |

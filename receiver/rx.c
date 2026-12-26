@@ -165,7 +165,7 @@ static int tenths_db(float v) {
 #ifdef __XTENSA__
 __attribute__((section(".slow_code"), noinline))
 #endif
-void rx_tone(rx_t *r, tone_t *best) {
+void rx_tone(rx_t *r, tone_t *best, int skip) {
   enum { ALL = TONE_ALL, MID = 2 * TONE_SIDE + 1 };
   if (!r->mem.tone) return;
   float *sum = (float *)r->mem.tone;
@@ -199,8 +199,10 @@ void rx_tone(rx_t *r, tone_t *best) {
   int b = 0;
   float noise = 0;
   int m = 0;
-  for (int i = 1; i < ALL - 1; i++) if (up_for[i] >= most && sum[i] >= sum[i - 1] && sum[i] >= sum[i + 1] && (!b || sum[i] > sum[b])) b = i;
-  for (int i = 0; i < ALL; i++) if (!b || i < b - 6 || i > b + 6) { noise += sum[i]; m++; }
+  const int lo = skip ? MID - TONE_SKIP : ALL, hi = skip ? MID + TONE_SKIP : -1;     // left out: lo to hi
+#define OUT_(i) ((i) >= lo && (i) <= hi)
+  for (int i = 1; i < ALL - 1; i++) if (!OUT_(i) && up_for[i] >= most && sum[i] >= sum[i - 1] && sum[i] >= sum[i + 1] && (!b || sum[i] > sum[b])) b = i;
+  for (int i = 0; i < ALL; i++) if (!OUT_(i) && (!b || i < b - 6 || i > b + 6)) { noise += sum[i]; m++; }
   noise = noise / m + 1e-20f;             // the noise is one spot's worth
   const int nd = tenths_db(noise / pips), db = b ? tenths_db(sum[b] / pips + 1e-20f) : nd;
   if (!best->noise10 || db - nd > best->db10 - best->noise10) { best->halves = b ? b - MID : 0; best->db10 = db; best->noise10 = nd; }

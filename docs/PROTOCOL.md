@@ -147,6 +147,7 @@ A bad setting could cut the link with nobody near the board. So the board that's
 2. It pings the board that asked, about every 10 seconds. An answer shows both directions still work, so it keeps the setting and saves it.
 3. If none is answered in **300 seconds**, it goes back to the old setting. A restart before then brings the old one back too.
 
+- With three bytes more, it sets [automatic](#automatic-power-and-gain): 255, 0, then 1 for off, 2 for watch or 3 for on. It's on trial the same way: automatic waits while the board's own power and gain are proven. Boards before 0.1.46 refuse it.
 - Power still goes up only 2 dB at a time. Anything more is refused, and the answer says what the board has now.
 - A second change during a trial gets "busy". A change made over USB ends the trial.
 - Setting the power turns boost off. Boost can't be set over LoRat.
@@ -199,7 +200,7 @@ It averages four readings, then makes one change at most:
 | Still no lock | Every other turn it tries a different RX gain |
 
 - **It never goes above the TX power you've set.** Your settings are where it starts, and what it picks isn't saved.
-- While it's on, a peer can read its power and gain but not set them.
+- While it's on, a peer can read its power and gain but not set them. A peer can turn it off, or on.
 - **All the numbers are in one list,** `auto_set`, and can be changed over USB without new firmware. The first ones are guesses. `{"cmd":"lorat","do":"auto"}` shows them, and the last 24 changes with the reason for each.
 - It doesn't tune its own numbers. That's done by hand, from logs.
 

@@ -200,6 +200,25 @@ static void levels_test(void) {
   CHECK(saved("\"gain\":40") && saved("\"dbm\":2"));
   loops(310000);
   CHECK(fake_gain == 40 && lorat_tx_dbm() == 2);
+  // automatic, set by a peer: on trial like the rest, and back to what it was if nothing gets through
+  uint8_t aOn[4] = {B_LEVELS, 255, 0, 3}, aOff[4] = {B_LEVELS, 255, 0, 1}, aBad[4] = {B_LEVELS, 255, 0, 4};
+  peer_t *z = &p->peer[0]; const int had = z->has_sess, hadr = z->reached; z->has_sess = z->reached = 1;
+  CHECK(p->act(p, 0, aBad, 4, a) == 5 && a[0] == ANS_REFUSED);
+  p->busy = 0; CHECK(p->act(p, 0, aOn, 4, a) == 5 && a[0] == ANS_DONE && a[4] == 1);
+  CHECK(p->act(p, 0, aOff, 4, a) == 5 && a[0] == ANS_BUSY);
+  loops(9000); CHECK(!saved("\"auto\":2"));
+  p->done.result = R_ANSWERED; p->done.peer = 0; p->have_done = 1; p->busy = 0; loops(200);
+  CHECK(saved("\"auto\":2") && p->act(p, 0, ask, 1, a) == 5 && a[4] == 3);
+  p->busy = 0; CHECK(p->act(p, 0, aOff, 4, a) == 5 && a[0] == ANS_DONE && a[4] == 1);
+  loops(9000); CHECK(p->act(p, 0, ask, 1, a) == 5 && a[4] == 1 && saved("\"auto\":2"));      // off, but not saved yet
+  p->busy = 0; loops(310000);
+  CHECK(p->act(p, 0, ask, 1, a) == 5 && a[4] == 3);                           // never proven: automatic again
+  p->busy = 0; p->act(p, 0, aOff, 4, a); loops(9000);
+  p->done.result = R_ANSWERED; p->have_done = 1; p->busy = 0; loops(200);
+  CHECK(!saved("\"auto\":2") && fake_gain == 40 && lorat_tx_dbm() == 2 && p->act(p, 0, ask, 1, a) == 5 && a[4] == 0);
+  z->has_sess = had; z->reached = hadr; p->busy = 0;
+  cmd("{\"cmd\":\"lorat\",\"do\":\"levels\",\"auto\":3}"); CHECK(has("auto is 0 off"));
+  cmd("{\"cmd\":\"lorat\",\"do\":\"levels\",\"auto\":0,\"gain\":40}"); CHECK(has("on its own"));
   // someone at the board ends a trial
   p->act(p, 0, up, 3, a);
   CHECK(a[0] == ANS_REFUSED);                                                 // 2 to 6 is two steps
