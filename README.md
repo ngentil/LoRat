@@ -6,7 +6,7 @@
 
 One board says "on". The other checks it, answers, and switches a light, a pump or a gate. It's slow on purpose, trading speed for range and security. The name is short for **Low Rate Authenticated Tones**, and it's an experiment. The target is two to three times the range of ESP-NOW.
 
-> **Status: early board testing.** By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked. A first lock, with neither knowing the other's frequency, took under 2 minutes in 7 of 10 tries. With one board in a parked car they reached about 60 metres, but driving off drops the lock. Too much RX gain can lose the link, and nobody has shown a lock lasting for days. Don't use it to control anything real.
+> **Status: early board testing.** By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked. A first lock, with neither knowing the other's frequency, took under 2 minutes in 9 of 16 tries. With one board in a parked car they reached about 60 metres, but driving off drops the lock. Too much RX gain can lose the link, and nobody has shown a lock lasting for days. Don't use it to control anything real.
 
 | | |
 |---|---|
@@ -100,7 +100,8 @@ The right-hand column is only filled in from a board's own log.
 | First lock in slow mode, 17.4 kHz apart, before the fix | 105 to 396 seconds | 645 seconds, once |
 | The same, with the fix in 0.1.44 | 26 to 76 seconds | 694 seconds, once |
 | The same, ignoring the false tone | 34 to 44 seconds | 89 to 172 seconds, 7 of 10 under 2 minutes, with the fix on the TX only |
-| The same, no longer getting in its own way | 26 to 54 seconds | Not yet |
+| The same, no longer getting in its own way | 26 to 54 seconds | 95 to 165 seconds, 2 of 6 under 2 minutes, with the fix on the TX only |
+| The same, with a steady tone near the TX and an older RX | 32 to 52 seconds with a fix, 32 to 350 without | Not yet |
 | **Either mode** | | |
 | Pings answered after the chip's clock jumps | All 16, up from none | An RX's clock jumped twice, before the fix |
 | Automatic power and gain | Settles, and holds the lock | Not yet |
@@ -112,7 +113,7 @@ The main things that have gone wrong up to now. The causes, fixes and commits ar
 | Problem | Where it's at |
 |---|---|
 | **Too loud:** a high RX gain lost the link, and turning the power down made it clearer | Gain 35 to 40 works on real boards. The cause isn't proven |
-| **A first lock:** two real boards took over 11 minutes to find each other. They were chasing a false tone made by rounding | Under 2 minutes in 7 of 10 tries on real boards. A further fix is simulated |
+| **A first lock:** two real boards took over 11 minutes to find each other. They were chasing a false tone made by rounding | Under 2 minutes in 9 of 16 tries on real boards. Interference from a clock nearby slows it too. A fix for that is simulated |
 | **Tone strength:** the chip's test tone may be too weak to beat ESP-NOW | Strong enough for two rooms at the lowest power. Not measured yet |
 | **Keeping a lock:** real boards locked and answered pings, but not for long | Much better at the right gain: over an hour with no drops, until it was ended. Longer is next |
 | **Range, and moving:** about 60 metres from inside a parked car. The lock drops when the car drives off | Open. The cause isn't known |
@@ -133,6 +134,7 @@ In order. A failed step means stopping to rethink, so this can change.
 6. **Range,** side by side with ESP-NOW. The target is three times as far outside and twice as far indoors.
 7. **The high water mark: updating a board's firmware over LoRat.** Only an idea so far. Sending just the changes would take hours, so it needs all of the above first.
 8. **After a stable public release:** a board that reports its own battery use over LoRat, with a small current sensor wired to it, and one that can tell whether a pump or gate motor is really running. Only ideas so far.
+9. **A commands-only mesh:** boards that pass a command on to one that's out of reach. Slow is fine. Only commands and their answers, never chat, with a strict limit on hops and on how often. A board in the middle must not be able to fake or replay one. Only an idea so far. The first step is one repeater, which needs a third board.
 
 A second radio, the Semtech LR2021 at 915 MHz, is being looked into alongside this. The pass marks are in [the plan](docs/PLAN.md). Tried it yourself? [Tell us what you got](https://github.com/ngentil/LoRat/issues/new?template=experiment-result.yml), good or bad.
 

@@ -122,6 +122,12 @@ static void radio(int who, int16_t (*iq)[2]) {
       re[i] += t->amp * cos(ph); im[i] -= t->amp * sin(ph);
     }
   }
+  // TB_STEADY=<Hz>: a steady tone near the TX, that far off its channel, as a clock in something nearby makes. A real TX had one at -19.7 kHz
+  static const char *steady; static int asked; if (!asked) { steady = getenv("TB_STEADY"); asked = 1; }
+  if (steady && !who) for (int i = 0; i < CHUNK; i++) {
+    const double ph = 2 * M_PI * fmod((62500 + atof(steady) - B[0].a.tuned * SPOT_HZ) * ((now + i) / FS), 1);
+    re[i] += amp_for(8.5) * cos(ph); im[i] -= amp_for(8.5) * sin(ph);
+  }
   // how high the noise comes out in the radio's own numbers. A real board's is only a few steps, so TB_LSB=4 shows what rounding does
   static double lsb; if (!lsb) lsb = getenv("TB_LSB") ? atof(getenv("TB_LSB")) : 300;
   const double g = gain_of(who);
@@ -162,6 +168,7 @@ static void boot(int who, const char *name, const char *other, int tx) {
   proto_add_peer(&b->p, other, GROUP);
   b->p.peer[0].xtal_hz = xtal; b->p.peer[0].has_xtal = has;
   air_init(&b->a, &b->p, &b->mem);
+  if (getenv("TB_DEAF") && who) b->a.ch.rx.mem.tone = 0;       // an RX that can't find tones, so the TX has to do the finding
   air_set_slow(&b->a, slow_mode);
   b->a.seek = getenv("TB_NOSEEK") == NULL;
   b->timer_shift = 0; memset(&b->keep, 0, sizeof b->keep);
@@ -426,6 +433,7 @@ static int find(double hz, double db) {
   proto_send(&B[0].p, 0, m, 1, raw_ms(now));
   int r = wait_done(0, slow_mode ? 160 : 40);
   if (r != R_ANSWERED) printf("  and then a ping wasn't answered\n");
+  if (getenv("TB_MAX") && t > atof(getenv("TB_MAX"))) { printf("  too slow: it has to be under %s s\n", getenv("TB_MAX")); return 1; }
   if (over) printf("  a board sent over the message it was waiting for, %d time(s)\n", over);
   return r != R_ANSWERED || over;
 }

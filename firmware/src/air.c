@@ -291,9 +291,16 @@ static void quarter(void *ctx) {
   if (a->meter_end && !a->tuned && !r->reading && !(a->loud_quarters & 3)) rx_tone(r, &a->tone, 0);
   if (a->pilot_end && !a->meter_end && !a->hint_until && !a->tuned && !r->reading && !a->expecting && !(a->loud_quarters & 3) && a->listen >= 0 && looking(a, a->listen)) {
     tone_t t = {0};
+    const uint32_t ms = raw_ms(a->ch.raw);
+    if (r->tone_not && (int32_t)(ms - a->steady_until) >= 0) r->tone_not = 0;
     rx_tone(r, &t, 1);
     if (t.noise10 && t.db10 - t.noise10 >= (a->slow ? HINT_DB10_SLOW : HINT_DB10)) {
-      a->hint_spot = t.halves >= 0 ? (t.halves + 1) / 2 : -((1 - t.halves) / 2);
+      const int was = a->hint_spot, spot = t.halves >= 0 ? (t.halves + 1) / 2 : -((1 - t.halves) / 2);
+      if (a->hints && spot - was <= 2 && was - spot <= 2 && ms - a->hint_ms < (a->slow ? STEADY_MS_SLOW : STEADY_MS)) {
+        r->tone_not = (int16_t)(2 * spot); a->steady_until = ms + STEADY_REST_MS;      // still there: not a peer. Look at the others
+        return;
+      }
+      a->hint_spot = spot;
       // long enough for the rest of the tone and the "lost" listen-up behind it
       a->hint_until = a->ch.raw + (uint64_t)(((a->slow ? PILOT_SYMS_SLOW : PILOT_SYMS) + 1) * 140 * (a->slow ? SLOW : 1) + 200) * (RAW_HZ / 1000);
       a->hints++; a->hint_db10 = t.db10 - t.noise10; a->hint_ms = raw_ms(a->ch.raw);
