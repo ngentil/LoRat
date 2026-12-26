@@ -1112,7 +1112,7 @@ public class MainActivity extends Activity {
     void settingsPage() {
         stopLive();
         page.removeAllViews();
-        title("Settings");
+        title(Screens.SETTINGS);
         sub("Discretion");
         LinearLayout c = card();
         final CheckBox dis = check(c, "Discreet mode", settings.getBoolean("discreet", true));

@@ -43,6 +43,10 @@ class BoardHome extends LivePage {
         final GroupLive live = set ? new GroupLive(a) : null;
         if (live != null) live.askRssi = true;
         if (live != null) live.missingCard();
+        final LoRat link = new LoRat(a);
+        link.owner = this;
+        final boolean chat = ChatText.on(info);
+        final TextView[] big = set ? statusCard(link) : null;
         final String ghost = ComboPage.ghostName(ComboPage.isVehicle(stored));
 
         // Older firmware than the app carries: said first, with the way to update it.
@@ -102,6 +106,13 @@ class BoardHome extends LivePage {
         if (g != null && info.has("has_key") && !set)
             warn("This board is blank. The phone remembers it in " + g.optString("name") + " as " + SetupWizard.shownRole(stored.optString("role"))
                     + ", but the board has no settings.");
+        if (g != null && info.has("has_key") && !set && a.port != null && stored.optJSONObject("conf") != null) {
+            final JSONObject gg = g, sb = stored;
+            LinearLayout c = a.card();
+            a.text(c, "Put its settings back?", 15, true);
+            a.text(c, "This phone kept a copy. TX power goes back to low and LoRat can't switch outputs until you allow it again.", 14, false);
+            a.mainButton(c, "Restore its settings", v -> a.askLive(() -> restore(gg, sb)));
+        }
         if (g != null && set && Setup.stale(g, stored)) warn("The TX has changed since this board was saved. Open its setup and save it again.");
         boolean vehicle = stored != null && "Vehicle".equals(stored.optString("role"));   // older one-board vehicles
         if (vehicle && !ComboPage.hasPair(info)) warn("No pairing sequence yet. Record one under Security, Pairing lock and sequences, to finish setting up this vehicle.");
@@ -153,7 +164,7 @@ class BoardHome extends LivePage {
             LinearLayout c = a.card();
             a.text(c, g != null ? "Not set up any more" : "Not set up yet", 15, true);
         }
-        if (set && g == null) warn("Set up by another phone: it isn't in your groups here.");
+        if (set && g == null && !chat) warn("Set up by another phone: it isn't in your groups here.");
 
         final boolean gateway = GatewayPage.here(a);
         final Boards.Board hw = Boards.byId(info.optString("board"));
@@ -172,11 +183,10 @@ class BoardHome extends LivePage {
             a.mainButton(a.page, Screens.REWIRE, v -> a.askLive(() -> new SetupWizard(a).start()));
             a.text(a.page, Screens.rewireLine(tx), 13, false).setTextColor(Cine.DIM);
             a.button(a.page, "Start again with the new setup", v -> a.askLive(() -> new Setup(a).start()));
+        } else if (chat) {
+            a.mainButton(a.page, "Open chat", v -> new ChatPage(a).show());
         } else if (stored == null || !set) {
             a.mainButton(a.page, "Set up this board", v -> a.askLive(() -> new Setup(a).start()));
-        } else {
-            a.mainButton(a.page, Screens.REWIRE, v -> a.askLive(() -> new Setup(a).start()));
-            a.text(a.page, Screens.rewireLine(tx), 13, false).setTextColor(Cine.DIM);
         }
 
         final JSONObject grp = g;
@@ -194,7 +204,9 @@ class BoardHome extends LivePage {
                 case Screens.RADIO: a.row(l, r, "Bluetooth, channel, long range" + (useLora(cfg) ? ", LoRa" : "") + " and signal, for every board", v -> new RadioPage(a, null).show()); break;
                 case Screens.GROUPS: a.groupsSection(); break;
                 case Screens.LINK_TEST: a.row(l, r, LinkCheck.LINE, v -> LinkCheck.open(a)); break;
-                case Screens.LORAT: a.row(l, r, LoRat.line(info), v -> new LoRat(a).show()); break;
+                case Screens.CHAT: if (!chat) a.row(l, r, "Short messages to whoever has the other board", v -> new ChatPage(a).show()); break;   // its own big button on a messaging board
+                case Screens.LINK: a.row(l, r, LoRat.line(info), v -> new LoRat(a).show()); break;
+                case Screens.SETUP: a.row(l, r, "Power, gain, mode, firmware and backup", v -> new LoRat(a).settings()); break;
                 default:
                     if (m == null) m = a.list();
                     if (r.equals(Screens.SECURITY)) a.row(m, r, glance(cfg, stored), v -> go(SECURITY));
@@ -212,14 +224,75 @@ class BoardHome extends LivePage {
         }
 
         if (live == null) return;
-        work(() -> { while (running) { live.poll(); for (int i = 0, n = a.viaBle() ? 40 : 20; i < n && running; i++) sleep(50); } });   // every 2 s over Bluetooth, which is slower and shares the radio
+        final JSONObject g0 = g;
+        work(() -> {
+            LinkCheck.tellPeers(link);     // a TX that was set up before its RX is told about it as soon as it's plugged in
+            while (running) {
+                link.readLink();
+                remember(g0, link.link);
+                live.poll(); for (int i = 0, n = a.viaBle() ? 40 : 20; i < n && running; i++) sleep(50);
+            }
+        });
         every(250, () -> {
             live.draw();
+            if (big != null) {
+                Object[] h = LoRatText.home(link.link);
+                big[0].setText("● " + h[0]);
+                big[0].setTextColor((Integer) h[2] == LoRatText.GOOD ? 0xFF7FD08A : (Integer) h[2] == LoRatText.LOOKING ? 0xFF7DB2FF : MainActivity.AMBER_TEXT);
+                big[1].setText((String) h[1]);
+            }
             if (lightSays[0] == null) return;
             JSONObject me = live.meNow;
             Lights.Row r = me == null ? null : Lights.row(me.optString("light"));
             lightSays[0].setText(r == null ? (me == null ? "Asking the board…" : "Update this board's firmware to see it here.") : r.name + ". " + r.means);
         });
+    }
+
+    /** How it's going in one big line, with a ping to try it. Filled in by the page's refresh. */
+    private TextView[] statusCard(LoRat link) {
+        LinearLayout c = a.card();
+        TextView big = a.text(c, "Asking the board…", 24, true), line = a.text(c, "", 14, false);
+        final TextView got = a.text(c, "", 13, false);
+        got.setTextColor(Cine.DIM);
+        got.setVisibility(android.view.View.GONE);
+        final boolean[] busy = {false};
+        a.button(c, "Send a ping", v -> {
+            if (busy[0] || LinkCheck.inUse(a)) return;
+            busy[0] = true;
+            got.setVisibility(android.view.View.VISIBLE);
+            got.setText("Pinging…");
+            new Thread(() -> {
+                JSONObject r = link.tool("ping");
+                String s = LoRat.err(r).isEmpty() ? LoRatText.result(r) : LoRat.err(r);
+                ui.post(() -> { busy[0] = false; got.setText(s); });
+            }).start();
+        });
+        return new TextView[]{big, line};
+    }
+
+    /** The channel and mode this group's boards use, so the next one set up gets the same (Setup.config). Off the UI thread. */
+    private void remember(JSONObject g, JSONObject l) {
+        if (g == null || l == null || !l.optBoolean("set_up")) return;
+        try {
+            JSONObject was = a.store.group(g.optString("id"));
+            if (was == null || was.has("lorat_khz") && was.optLong("lorat_khz") == l.optLong("khz") && was.optBoolean("lorat_slow") == l.optBoolean("slow")) return;
+            a.store.putGroup(was.put("lorat_khz", l.optLong("khz")).put("lorat_slow", l.optBoolean("slow")));
+        } catch (Exception ignored) {}
+    }
+
+    /** A wiped board gets back the copy this phone kept. Nothing that could be unsafe: low power, no boost, outputs not allowed. */
+    private void restore(JSONObject g, JSONObject b) {
+        try {
+            JSONObject c = LoRatText.restorable(b.optJSONObject("conf")).put("group", g.optString("id")).put("key", a.store.key(g));
+            a.run("config", c, a::boardPage);
+        } catch (Exception e) { a.failed("Couldn't restore it: " + e.getMessage()); }
+    }
+
+    /** Opens a board's setup again, in the pages it was set up with. */
+    static void setUp(MainActivity a) {
+        JSONObject g = a.store.groupOf(a.info.optString("node")), b = g == null ? null : Store.boardIn(g, a.info.optString("node"));
+        if (b != null && !b.has("setup") && a.info.optBoolean("has_key")) new SetupWizard(a).start();
+        else new Setup(a).start();
     }
 
     /**
@@ -597,7 +670,7 @@ class BoardHome extends LivePage {
         w.setTextColor(0xFFF0A29B);
         w.setBackground(Cine.box(0, 0xFF8A3A35, 6 * a.dp, Math.max(1, a.dp)));
         a.text(a.page, "Clears everything on the board and takes it out of this phone's groups.", 13, false).setTextColor(Cine.DIM);
-        a.back(() -> go(HOME));
+        a.back(() -> new LoRat(a).settings());
     }
 
     /** Troubleshooting: what the board's status light means, and what it's showing right now. */

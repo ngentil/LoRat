@@ -176,6 +176,42 @@ final class LoRatText {
         return before.has("dropped_s") && locked(p) ? 1 : 0;
     }
 
+    /** A wiped board's settings from the phone's copy: everything but what should start low or off. */
+    static JSONObject restorable(JSONObject conf) throws Exception {
+        JSONObject c = new JSONObject(conf.toString()), l = c.optJSONObject("lorat");
+        c.remove("had_cards"); c.remove("had_codes");
+        if (l != null) for (String k : new String[]{"dbm", "boost", "switch", "auto", "auto_set"}) l.remove(k);
+        return c;
+    }
+
+    static final int GOOD = 0, LOOKING = 1, PROBLEM = 2;
+
+    /** The home page's big line, the one under it, and how to colour it (GOOD, LOOKING or PROBLEM). From the board's "lorat" object. */
+    static Object[] home(JSONObject l) {
+        if (l == null) return new Object[]{"Asking the board…", "", LOOKING};
+        if (!l.optBoolean("psram", true)) return new Object[]{"This board won't work", "It has no PSRAM. LoRat needs an ESP32-S3 N16R8", PROBLEM};
+        if (!l.optBoolean("radio")) return new Object[]{"The radio didn't start", "Unplug the board, wait a few seconds and plug it back in", PROBLEM};
+        if (l.optBoolean("too_hot")) return new Object[]{"Too hot to send", "Give it some air. It carries on once it has cooled down", PROBLEM};
+        org.json.JSONArray ps = l.optJSONArray("partners");
+        int n = ps == null ? 0 : ps.length(), up = 0, first = 0, all = 0, ago = -1;
+        boolean dropped = false;
+        for (int i = 0; i < n; i++) {
+            JSONObject p = ps.optJSONObject(i);
+            if (locked(p)) up++;
+            dropped |= p.has("dropped_s");
+            first += p.optInt("first_try");
+            all += p.optInt("after_5") + p.optInt("no_answer");
+            int h = p.optInt("heard_s_ago", -1);
+            if (h >= 0 && (ago < 0 || h < ago)) ago = h;
+        }
+        if (n == 0) return new Object[]{"No other board yet", "Set up the other board, then plug this one back in so it can be told about it", LOOKING};
+        String heard = ago < 0 ? "" : "Heard " + took(ago) + " ago";
+        if (up == n) return new Object[]{"Locked", heard + (all < 10 ? "" : ". " + pct(first, all) + "% of messages got through first try"), GOOD};
+        if (up > 0) return new Object[]{up + " of " + n + " boards locked", "Still looking for the rest", LOOKING};
+        if (dropped) return new Object[]{"Lock dropped", "Trying to get it back. Check the other board has power", PROBLEM};
+        return new Object[]{"Looking for the other board", "This can take a couple of minutes. Check the other board has power", LOOKING};
+    }
+
     /** How strong a locked peer is here, and how strong this board is there, on a line of its own. Empty if it isn't locked. */
     static String rssi(JSONObject p) {
         if (!locked(p) || p.optInt("dbm") == 0) return "";

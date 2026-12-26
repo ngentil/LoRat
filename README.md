@@ -36,12 +36,16 @@ These are always the newest versions. To start a zip, unpack it and open its `RE
 1. Get two **ESP32-S3 N16R8** boards, and a USB cable that carries data.
 2. Install the **LoRat app** on an Android phone.
 3. Plug in the first board, and let the app install the firmware. **This wipes the board.**
-4. Do the same with the second. Set one up as the TX and the other as the RX.
+4. Tap **Set up this board**, and pick **Messaging** or **Automation**. Then do the same with the second board, and plug the first one back in for a moment.
 5. Power both. The light turns **steady green** when they've locked, which can take several minutes.
 
 No light on a board? Press its RST button. The app has a page for [what each light means](firmware/README.md).
 
 **Built-in limits:** a board doesn't transmit until it has a peer, and starts at low power. An RX won't switch an output until you turn on "Let LoRat switch outputs" for it.
+
+### Messaging
+
+Two people with a board and a phone each can chat with no phone signal. A message can be up to 140 characters. In slow mode, 20 characters or fewer arrive soonest, and a full one takes over two minutes. Type `/` for commands, such as `/ping`, `/rssi` and `/temp`, which ask the other board how it's doing. **Chat is new, and has only been tried on simulated boards.**
 
 ## How it works
 
@@ -78,7 +82,9 @@ The right-hand column is only filled in from a board's own log.
 |---|---|---|
 | **Slow mode** | | |
 | Messages answered, two rooms apart | | 750 of 750, 94% first try, at gain 35 to 40. The link was lost at 50 |
-| Lock after a restart, frequency roughly known | | Under 2 minutes, 4 times out of 4 |
+| Lock after a restart, frequency roughly known | | Under 2 minutes, 8 times out of 9. The other took 153 seconds |
+| Longest a lock has been watched | | 1 hour 14 minutes, no drops |
+| A 140-character chat message | About 145 seconds. Up to 7 minutes if both sides send one at once | Not yet |
 | Lowest TX power that works, two rooms apart | | 0 dBm, the least there is, either way |
 | Work for the busiest core | About 48%, down from 92% | 38% |
 | Samples lost | None | None in 40 minutes, with several locks |
@@ -104,7 +110,8 @@ The main things that have gone wrong up to now. The causes, fixes and commits ar
 | **Too loud:** a high RX gain lost the link, and turning the power down made it clearer | Gain 35 to 40 works on real boards. The cause isn't proven |
 | **A first lock:** two real boards took nearly 11 minutes to find each other | Under 2 minutes on simulated boards. Next to be tried |
 | **Tone strength:** the chip's test tone may be too weak to beat ESP-NOW | Strong enough for two rooms at the lowest power. Not measured yet |
-| **Keeping a lock:** real boards locked and answered pings, but not for long | Much better at the right gain. How long it holds is being tested |
+| **Keeping a lock:** real boards locked and answered pings, but not for long | Much better at the right gain: over an hour with no drops, until it was ended. Longer is next |
+| **Long messages:** parts of a long chat message kept failing | Fixed on simulated boards. Not tried on real ones yet |
 | **Getting a lock back:** it took two real boards 14 minutes | Much quicker on simulated boards |
 | **A clock that jumps:** a real RX's clock jumped back 14 minutes, then forwards 35 | Put right on simulated boards. The cause isn't known |
 | **Starting up:** boards often wait in the chip's installer when they get power | Press RST. No fix yet |
@@ -121,6 +128,7 @@ In order. A failed step means stopping to rethink, so this can change.
 5. **Security on air:** the right key works, and wrong keys, old recordings and flooding never do.
 6. **Range,** side by side with ESP-NOW. The target is three times as far outside and twice as far indoors.
 7. **The high water mark: updating a board's firmware over LoRat.** Only an idea so far. Sending just the changes would take hours, so it needs all of the above first.
+8. **After a stable public release:** a board that reports its own battery use over LoRat, with a small current sensor wired to it, and one that can tell whether a pump or gate motor is really running. Only ideas so far.
 
 A second radio, the Semtech LR2021 at 915 MHz, is being looked into alongside this. The pass marks are in [the plan](docs/PLAN.md). Tried it yourself? [Tell us what you got](https://github.com/ngentil/LoRat/issues/new?template=experiment-result.yml), good or bad.
 

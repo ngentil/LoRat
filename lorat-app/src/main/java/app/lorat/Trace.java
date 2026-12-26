@@ -34,6 +34,12 @@ final class Trace {
     /** A gateway's keys (item 53): its page's, and the ones for a server, GitHub or an alarm receiver. */
     private static final Pattern GW = Pattern.compile("(\\\\?)\"(secret|k|salt|token)(?:\\\\?)\"\\s*:\\s*(?:\\\\?)\"[^\"\\\\]*(?:\\\\?)\"");
 
+    /** What people say in chat, on its way to a board or back: never in a log. */
+    private static final Pattern SAID = Pattern.compile("(\\\\?\"text\\\\?\"\\s*:\\s*\\\\?\")((?:[^\"\\\\]|\\\\.)*)");
+    static String chat(String s) {
+        return s.contains("said") || s.contains("chat") ? SAID.matcher(s).replaceAll("$1••••") : s;
+    }
+
     /** Firmware on its way to a board is thousands of characters a line, and says nothing in a log: only how long it was. */
     static String brief(String s) {
         int i = s.indexOf("b64");
@@ -52,7 +58,7 @@ final class Trace {
     }
 
     static String mask(String s) {
-        s = brief(s);
+        s = chat(brief(s));
         s = GW.matcher(s).replaceAll("$1\"$2$1\":$1\"••••$1\"");
         s = KEY.matcher(s).replaceAll("\"$1\":\"••••\"");
         s = ESC_KEY.matcher(s).replaceAll("\\\\\"$1\\\\\":\\\\\"••••\\\\\"");

@@ -92,7 +92,7 @@ class Setup extends LivePage {
         if (!firmwareOk(a.info)) { cur = this::oldFirmware; show(); return; }
         JSONObject g = a.store.groupOf(nodeId), rec = g == null ? null : Store.boardIn(g, nodeId);
         JSONObject st = rec == null ? null : rec.optJSONObject("setup");
-        cur = this::kinds;
+        cur = this::use;
         if (Front.type() != null) { setType(Front.type()); cur = this::sides; }   // picked on the start screen
         if (st != null && a.info.optBoolean("has_key") && Job.known(st.optString("type"))) {
             type = st.optString("type");
@@ -108,7 +108,7 @@ class Setup extends LivePage {
                 lora = !g.optString("link", "espnow").equals("espnow");
                 place = st.optString("place");
                 joined = !place.isEmpty();
-                cur = this::pickIns;
+                cur = chat() ? this::chatName : this::pickIns;
             } else {
                 JSONObject tx = Store.boardIn(g, st.optString("tx"));
                 if (tx == null) {   // its first TX has left the job: carry on with the next one it answers, if there is one
@@ -128,7 +128,7 @@ class Setup extends LivePage {
                     suggested = true;
                     editingRx = true;
                     rxSide = true;
-                    cur = toWire ? this::wire : this::pickOuts;
+                    cur = chat() ? this::chatName : toWire ? this::wire : this::pickOuts;
                 }
             }
         }
@@ -260,9 +260,65 @@ class Setup extends LivePage {
         return r;
     }
 
+    private boolean chat() { return ChatText.JOB.equals(type); }
+
+    /** The first question: what the two boards are for (the owner, 26 Dec 2026). */
+    private void use() {
+        a.title("What's this for?");
+        choice("Messaging", "Send short messages to someone with the other board. No phone signal needed", v -> { setType(ChatText.JOB); go(this::chatStart); });
+        choice("Automation", "Buttons and sensors on one board switch things on the other", v -> go(this::kinds));
+        dim(a.page, "You need two boards. This is board " + (txBoards(null).isEmpty() ? "1" : "1, or the next one for a pair you've started") + ".");
+    }
+
+    /** A new pair, or the second board of one that's been started. */
+    private void chatStart() {
+        List<JSONObject[]> open = new ArrayList<>();
+        for (JSONObject[] t : txBoards(ChatText.JOB)) if (t[0].optJSONArray("boards").length() < 2) open.add(t);
+        if (open.isEmpty()) { isTx = true; txNode = nodeId; chatName(); return; }
+        a.title("Which board is this?");
+        for (JSONObject[] t : open) choice("The other one for " + t[1].optString("name"), "They'll be able to message each other", v -> startRx(t[0], t[1]));
+        choice("The first of a new pair", "Then set up its other board", v -> { isTx = true; txNode = nodeId; group = null; place = ""; go(this::chatName); });
+    }
+
+    private void chatName() {
+        a.title(isTx ? "Step 1 of 2" : "Step 2 of 2");
+        LinearLayout c = a.card();
+        a.text(c, "Who's this board for?", 17, true);
+        dim(c, "It's how this phone tells your boards apart.");
+        final EditText e = a.edit(c, place, isTx ? "Like Me, or House" : "Like Sam, or Shed");
+        e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(24)});
+        primary(a.page, "Save", v -> {
+            String n = e.getText().toString().trim();
+            if (n.isEmpty()) { a.toastPage("Type a name first."); return; }
+            place = n;
+            if (isTx && group == null) jobName = "Chat";
+            save();
+        });
+        if (!isTx) dim(a.page, "It gets the same channel and mode as " + txName() + ".");
+    }
+
+    private void chatDone() {
+        final JSONObject other = isTx ? null : Store.boardIn(group, txNode);
+        a.guide = null;
+        a.title(isTx ? "Half way" : "Nearly there");
+        LinearLayout c = a.card();
+        if (isTx && !otherRx().isEmpty()) { a.text(c, "Saved.", 17, true); primary(a.page, "Done", v -> leave()); a.back(this::leave); return; }
+        if (isTx) {
+            a.text(c, "Now the other board", 17, true);
+            a.text(c, "1. Unplug this one.\n2. Plug in the other board. LoRat gets installed on it if it's new.\n3. Tap Set up this board, then Messaging.", 15, false);
+        } else {
+            a.text(c, "Plug " + (other == null ? "the first board" : other.optString("name")) + " back in for a moment", 17, true);
+            a.text(c, "It was set up first, so it doesn't know about this one yet. This app tells it as soon as it's plugged in.\n\n"
+                    + "Then give each board to its person. They plug it into their own phone, open LoRat and tap Open chat. The first time, the boards can take a couple of minutes to find each other.", 15, false);
+        }
+        primary(a.page, "Done", v -> leave());
+        a.back(this::leave);
+    }
+
     private void kinds() {
         a.title(Product.VEHICLES ? "What's it going in?" : "What are you setting up?");
         List<JSONObject[]> known = txBoards(null);
+        known.removeIf(t -> ChatText.JOB.equals(t[1].optJSONObject("setup").optString("type")));   // under Messaging
         if (!known.isEmpty()) {
             LinearLayout c = a.card();
             a.text(c, "Adding an RX to a job you've started?", 15, true);
@@ -385,7 +441,7 @@ class Setup extends LivePage {
         outs.clear();
         link = null;
         suggested = false;
-        go(this::place);
+        go(chat() ? this::chatName : this::place);
     }
 
     private boolean sameGroup(JSONObject g) {
@@ -1560,8 +1616,8 @@ class Setup extends LivePage {
         try {
             if (!isTx) {
                 TxSet.tidy(outs, ins);
-                String p = Job.problem(outs, ins, link);
-                if (p == null) p = TxSet.problem(outs, ins, link, a.info.optString("fw"));
+                String p = chat() ? null : Job.problem(outs, ins, link);
+                if (p == null && !chat()) p = TxSet.problem(outs, ins, link, a.info.optString("fw"));
                 if (p != null) { a.toastPage(p); return; }
             }
             if (a.viaBle() && !a.node.claiming() && (group == null || !sameGroup(group))) {
@@ -1584,7 +1640,7 @@ class Setup extends LivePage {
                     group = a.store.newGroup(jobName, true);
                     sq.done("256-bit key made and locked in this phone");
                 }
-                if (isTx && !joined) {
+                if (isTx && !joined && !(chat() && !place.isEmpty() && Store.boardIn(group, nodeId) != null)) {   // a new name for a messaging board leaves its group's alone
                     group.put("name", Groups.uniqueName(a.store.groups(), jobName, group.optString("id")));
                     group.put("link", lora ? "both" : "espnow");
                     if (lora && group.optJSONObject("lora") == null) group.put("lora", SetupWizard.loraSettings(region, range));
@@ -1635,15 +1691,17 @@ class Setup extends LivePage {
                 backs.clear();
                 if (afterSave != null) { Runnable r = afterSave; afterSave = null; r.run(); return; }
                 for (Job.In i : ins) oldCh.add(i.ch);
-                cur = isTx ? this::txDone : "bt".equals(link) ? this::btDone : this::rxDone;
+                cur = chat() ? this::chatDone : isTx ? this::txDone : "bt".equals(link) ? this::btDone : this::rxDone;
                 show();
             });
         });
     }
 
+    private String boardName() { return chat() ? place : isTx ? (joined ? place : jobName) + " TX" : place + " RX"; }
+
     private JSONObject config(boolean signed) throws Exception {
         JSONObject c = new JSONObject();
-        c.put("name", isTx ? (joined ? place : jobName) + " TX" : place + " RX").put("role", isTx ? "TX" : "RX");
+        c.put("name", boardName()).put("role", isTx ? "TX" : "RX");
         if (type != null && type.matches("[a-z0-9]{1,16}")) c.put("job", type);   // the board says it at power-up (firmware 0.23)
         if (!signed) c.put("group", group.getString("id")).put("key", a.store.key(group));
         c.put("channel", group.optInt("channel", 1)).put("encrypt", group.optBoolean("encrypt", true));
@@ -1657,7 +1715,10 @@ class Setup extends LivePage {
             JSONArray peers = new JSONArray();
             if (isTx) { for (JSONObject b : otherRx()) if (peers.length() < 4) peers.put(b.optString("node")); }
             else if (txNode != null) peers.put(txNode);
-            c.put("lorat", new JSONObject().put("peers", peers));
+            JSONObject lo = new JSONObject().put("peers", peers);
+            // The same channel and mode as the group's other boards, or they'd never hear each other (BoardHome.remember)
+            if (group.has("lorat_khz")) lo.put("khz", group.optLong("lorat_khz")).put("slow", group.optBoolean("lorat_slow"));
+            c.put("lorat", lo);
             c.put("inputs", isTx ? Job.inputsJson(ins, type) : new JSONArray());
             c.put("outputs", isTx ? new JSONArray() : Job.outputsJson(outs, ins, type, link, txNode));
             c.put("map", isTx ? new JSONArray() : Job.mapJson(txNode, outs, ins));
@@ -1705,7 +1766,7 @@ class Setup extends LivePage {
             JSONArray told = new JSONArray();       // the RXs its settings name (config() above)
             for (JSONObject b : otherRx()) if (told.length() < 4) told.put(b.optString("node"));
             st.put("told", told);
-            if (joined) st.put("place", place);
+            if (joined || chat()) st.put("place", place);
             int[] cable = Job.cable(bd);
             if (cable != null) st.put("cable", new JSONObject().put("tx", cable[0]).put("rx", cable[1]));
         } else {
@@ -1720,7 +1781,7 @@ class Setup extends LivePage {
             JSONArray others = TxSet.used(group, outs, ins);
             if (others != null) st.put("txs", others);
         }
-        return new JSONObject().put("node", nodeId).put("name", isTx ? (joined ? place : jobName) + " TX" : place + " RX").put("role", isTx ? "Sender" : "Receiver")
+        return new JSONObject().put("node", nodeId).put("name", boardName()).put("role", isTx ? "Sender" : "Receiver")
                 .put("board", bd.id).put("inputs", si).put("outputs", so).put("setup", st).put("updated", System.currentTimeMillis());
     }
 

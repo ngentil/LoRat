@@ -27,3 +27,4 @@ Link.java
 LoRatText.java
 PilotArt.java
 LinkReport.java
+ChatText.java

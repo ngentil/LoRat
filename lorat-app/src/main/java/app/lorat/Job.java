@@ -93,6 +93,7 @@ final class Job {
             throw new IllegalStateException("presets.json: " + e.getMessage(), e);
         }
         Library.load();
+        list(ChatText.JOB, "", "");   // messaging: nothing is wired to it
     }
 
     /**
@@ -230,6 +231,7 @@ final class Job {
     static String outName(String id) { O x = OUT.get(id); return x == null ? id : x.name; }
 
     static String typeName(String type) {
+        if (ChatText.JOB.equals(type)) return "Messaging";
         for (int i = 0; i < VEHICLES.length; i++) if (VEHICLES[i].equals(type)) return i == 4 ? "Vehicle" : VEHICLE_NAMES[i];
         for (int i = 0; i < KINDS.length; i++) if (KINDS[i].equals(type)) return i == 4 ? "Custom" : KIND_NAMES[i];
         return type;

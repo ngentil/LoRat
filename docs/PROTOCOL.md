@@ -80,6 +80,8 @@ The first byte says what kind of message it is. This list is public and still a 
 | 64 | text | Up to 63 bytes of UTF-8. An emoji is 4 |
 | 128 to 239 | **Yours**: 112 names set in the app | Nothing, or up to 63 bytes |
 | 240 to 244 | ping, signal, status, time, dummy | See [built-in tools](#built-in-tools) |
+| 245 to 247 | health, levels, restart | See below |
+| 248 | chat | Part of a longer text, see [chat](#chat) |
 | The rest | Spare, for later | |
 
 - **A board that doesn't know a byte answers "unknown"** and does nothing. So old boards cope when new names are added.
@@ -159,6 +161,23 @@ The message is byte 247 and one more: 0 to restart, 1 to start from scratch, 2 f
 - It says no in its first minute, so it can't be kept restarting, and while it's holding an output on.
 - The other board doesn't count this as a dropped lock, and calls it as soon as it's gone.
 - It only works while the two are locked. A board that can't hear needs its RST button.
+
+### Chat
+
+A chat message is up to 280 bytes of UTF-8, which is 140 letters, or fewer if they're emoji. It goes in parts: up to 60 bytes each, or 20 in slow mode. Each part is a message of its own, with its own answer:
+
+| Byte | What it is |
+|---|---|
+| 0 | 248 |
+| 1 and 2 | The message's number. It goes up by one each time, from a random start |
+| 3 | Which part this is, from 0, times 16. Plus how many parts there are, minus 1 |
+| 4 on | The text |
+
+- **Parts go in order.** A part the board already has gets "done" and nothing else happens. One that doesn't follow on gets "refused", and the sender starts that message again.
+- **Each try is in the slot it's sent in,** unlike every other message, because a long part can outlast its slot. This is only safe because of the number in bytes 1 and 2.
+- **They take turns.** A board waits 4 seconds after hearing its peer before it sends a part, or 2.2 in normal mode. After sending one it waits 2.5 seconds more, or 0.9, so the other board can go first. After a clash, the RX does the extra waiting.
+- A message waits until the two are locked, and is given up after 10 minutes with nothing getting through.
+- "Delivered" means the other board has all of it, not that anyone has read it. A board remembers the last 16 messages, in memory only, and a restart forgets them.
 
 ### Automatic power and gain
 

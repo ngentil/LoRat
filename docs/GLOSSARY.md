@@ -68,6 +68,8 @@ One word for each thing. New things get the standard radio term where there is o
 | **Automatic power and gain** | A board picking its own TX power and RX gain, from how well the two hear each other. **Watch** logs what it would do and changes nothing | |
 | **Start from scratch** | A restart where a board also forgets its peers' frequencies and its RX gain, as if new. The key, peers, TX power and mode stay | factory reset |
 | **On trial** | A TX power or RX gain set by a peer over LoRat, and not proven yet. The board goes back to the old one if no ping is answered in 300 seconds. `trial_s` in the board's numbers is the time left | |
+| **Part** | A piece of a chat message that fits in one LoRat message: 20 bytes in slow mode, 60 in normal | chunk, packet |
+| **Delivered** | The other board has the whole chat message. It doesn't mean anyone has read it | read, seen |
 | **Clock jump** | The chip's timer suddenly showing a different time, forwards or back. LoRat notices, as the CPU's cycle counter doesn't agree, and puts it right. `clock_jumps` in the board's numbers | clock reset |
 
 The code still says `pip` for a tone and `xtal` for a CFO in places. Pages in [`experiments`](experiments/README.md) keep the words they were written with, because they aren't edited after a test.
