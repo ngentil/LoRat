@@ -662,7 +662,7 @@ At 18.5 kHz the old code followed 149 false tones in 18 runs, and the new code n
 
 **Still open.** The third fix on real boards. Even the old code is quicker in simulation than on the real boards, so something else may be slowing them too. Why one restart took 153 seconds isn't known. Real Wi-Fi could hide the tone, which leaves the ordinary scan.
 
-Commits: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09), [`db1dbd9`](https://github.com/ngentil/LoRat/commit/db1dbd9) for the false tone
+Commits: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09), [`db1dbd9`](https://github.com/ngentil/LoRat/commit/db1dbd9) for the false tone, [`20f4640`](https://github.com/ngentil/LoRat/commit/20f4640) for the third fix
 
 ### 31. Long messages kept failing
 
