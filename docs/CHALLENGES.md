@@ -4,7 +4,7 @@
 
 What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 26 December 2026, and each entry links to them.
 
-By their logs, two real boards have locked and answered 126 of 129 pings in slow mode, but the lock still drops now and then ([24](#24-the-first-message-between-two-real-boards), [27](#27-the-chips-clock-jumped)). Each entry says how far its fix has been checked:
+By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. Too much RX gain still loses the link, and nobody has shown a lock lasting for days ([29](#29-too-loud-not-too-quiet)). Each entry says how far its fix has been checked:
 
 - **Simulated:** tests on a computer, simulated boards or an emulator only.
 - **Board:** a real board's log shows it working.
@@ -41,6 +41,7 @@ By their logs, two real boards have locked and answered 126 of 129 pings in slow
 | 26 | [The link test gave up on a busy board](#26-the-link-test-gave-up-on-a-busy-board) | Tested on a PC |
 | 27 | [The chip's clock jumped](#27-the-chips-clock-jumped) | Seen on a board. Fix simulated |
 | 28 | [A dropped lock took 14 minutes to come back](#28-a-dropped-lock-took-14-minutes-to-come-back) | Seen on two boards. Fix simulated |
+| 29 | [Too loud, not too quiet](#29-too-loud-not-too-quiet) | Settings that work found on two boards. Cause not proven |
 
 ## The radio
 
@@ -553,6 +554,47 @@ The next ping was answered every time. Two mistakes were found on the way. The f
 
 Commits: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070), then [`8d31794`](https://github.com/ngentil/LoRat/commit/8d31794) for big jumps
 
+### 29. Too loud, not too quiet
+
+**Problem.** On 26 December, with firmware 0.1.42 on both boards and the boards two rooms apart, they went over half an hour without a lock. The RX was at gain 76, the most there is. The TX heard the RX clearly, but the RX hardly ever heard the TX. When they did lock, it lasted under a minute.
+
+**What fixed it.** The RX's gain was turned down from 76 to 40, with the TX already at 40. The RX's own log says it then locked 80 seconds after it restarted. Three more restarts took about 58, under 90 and under 98 seconds. The boards already roughly knew each other's frequency, so **this isn't a first lock**, which will take longer.
+
+**The link test.** A script then changed one setting at a time: the TX's by USB, the RX's over LoRat. Slow mode, 2425.019 MHz, boards not moved. Each message was a Signal, with up to five tries. "Clarity" is the SNR score, out of 128.
+
+| TX power, gain | RX power, gain | Answered | First try | Clarity at the RX | Clarity at the TX |
+|---|---|---|---|---|---|
+| 20 dBm, 40 | 20 dBm, 40 | 250 of 250 | 95% | 59 | 65 |
+| 20 dBm, 40 | 20 dBm, 35 | 125 of 125 | 95% | 63 | 63 |
+| 20 dBm, 35 | 20 dBm, 40 | 25 of 25 | 72% | 50 | 62 |
+| 20 dBm, **50** | 20 dBm, 40 | **Link lost** | | | |
+| 20 dBm, 40 | 20 dBm, **50** | **Link lost** | | | |
+| 16 dBm, 40 | 20 dBm, 40 | 25 of 25 | 92% | 54 | 62 |
+| 12 dBm, 40 | 20 dBm, 40 | 25 of 25 | 100% | 65 | 66 |
+| 8 dBm, 40 | 20 dBm, 40 | 25 of 25 | 88% | 69 | 65 |
+| 4 dBm, 40 | 20 dBm, 40 | 25 of 25 | 100% | 83 | 70 |
+| 0 dBm, 40 | 20 dBm, 40 | 25 of 25 | 92% | 93 | 75 |
+| 20 dBm, 40 | 16 dBm, 40 | 25 of 25 | 96% | 53 | 63 |
+| 20 dBm, 40 | 12 dBm, 40 | 25 of 25 | 88% | 57 | 74 |
+| 20 dBm, 40 | 8 dBm, 40 | 25 of 25 | 92% | 57 | 81 |
+| 20 dBm, 40 | 4 dBm, 40 | 25 of 25 | 92% | 54 | 93 |
+| 20 dBm, 40 | 0 dBm, 40 | 25 of 25 | 88% | 54 | 96 |
+| **4 dBm, 40** | **4 dBm, 35** | **100 of 100** | **99%** | **91** | **101** |
+
+- **All 750 messages were answered** in the runs that finished, 705 of them first try. The two that lost the link aren't in that count. Both boards came back by themselves.
+- **Turning a board down made it clearer at the other end,** both ways round. More gain broke the link.
+- **The lowest power still worked,** so there's at least 20 dB in hand over this distance, by the maker's scale.
+
+**What we think.** The receiver is being swamped, by LoRat's own signal or by Wi-Fi nearby. It isn't proven: nothing counts clipped samples yet.
+
+**What else it shows.**
+
+- **The dBm reading can't be trusted.** It said about -95 whether the TX sent 0 or 20 dBm. Earlier RSSI figures in this log came from the same reading.
+- The usual gain, 60, is above the 50 that failed here, so a new pair might never lock.
+- Automatic power and gain takes an unclear signal to mean a weak one. Here it meant the opposite, so leave it off.
+
+**Still open.** One pair of boards, one place, one morning. The cause, a first lock with these settings, how long a lock holds, and how far it reaches.
+
 ### 12. App and build faults
 
 | Problem | Fix | Commit |
@@ -576,6 +618,7 @@ Commits: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070), then [`8d
 
 ## What we've taken from it
 
+- **More isn't always better.** We chased a weak signal that looks to have been too strong ([29](#29-too-loud-not-too-quiet)).
 - **Simulated boards must be as awkward as real ones.** Ours didn't take breaks, and did hard sums in no time, so they hid two of the worst faults here.
 - **Borrowed code brings its own assumptions.** The gain, the cache and the output tuning were all fine where they came from.
 - **Make the board say what went wrong** before guessing at a fix. The failed-run counts found [25](#25-the-radio-kept-stopping-after-a-lock).
