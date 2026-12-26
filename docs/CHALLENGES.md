@@ -672,7 +672,7 @@ At 18.5 kHz the old code followed 149 false tones in 18 runs, and the new code n
 
 **Still open.** Both fixes on both boards, for real. A peer within 1.4 kHz of a steady tone is harder to find while that place is left out. Why one restart took 153 seconds isn't known. Real Wi-Fi could hide the tone, which leaves the ordinary scan.
 
-Commits: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09), [`db1dbd9`](https://github.com/ngentil/LoRat/commit/db1dbd9) for the false tone, [`20f4640`](https://github.com/ngentil/LoRat/commit/20f4640) for the third fix
+Commits: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09), [`db1dbd9`](https://github.com/ngentil/LoRat/commit/db1dbd9) for the false tone, [`20f4640`](https://github.com/ngentil/LoRat/commit/20f4640) for the third fix, [`ca62bd6`](https://github.com/ngentil/LoRat/commit/ca62bd6) for the fourth
 
 ### 31. Long messages kept failing
 
