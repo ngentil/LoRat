@@ -87,7 +87,7 @@ final class ChatPage extends LivePage {
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
         a.page.addView(row, new LinearLayout.LayoutParams(-1, -2));
-        EditText box = a.edit(row, "", "Message, or / for commands");
+        EditText box = a.edit(row, "", "Message or /");
         box.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         box.setSingleLine(false);
         box.setMaxLines(4);
@@ -106,7 +106,10 @@ final class ChatPage extends LivePage {
             List<String[]> m = ChatText.matching(t);
             menu.removeAllViews();
             menu.setVisibility(m.isEmpty() ? View.GONE : View.VISIBLE);
-            for (String[] c : m) a.row(menu, c[0], c[1], v -> { box.setText(""); command(c); });
+            for (String[] c : m) a.row(menu, c[0], c[1], v -> {
+                if (ChatText.number(c)) { box.setText(ChatText.stem(c)); box.setSelection(box.length()); }
+                else { box.setText(""); command(c); }
+            });
         };
         box.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int st, int c, int n) {}
@@ -146,6 +149,9 @@ final class ChatPage extends LivePage {
 
     // ================= talking to the board =================
 
+    /** How long a board can take to answer: it can't while it's sending, which is up to 14 seconds in slow mode. */
+    private int patience() { return slow() ? 20000 : 6000; }
+
     /** What's new on the board, and how the ones on their way are going. Off the UI thread. */
     private void read() {
         try {
@@ -155,14 +161,14 @@ final class ChatPage extends LivePage {
                 after = ChatText.after(kept, boot);
             }
             for (int i = 0; i < 20 && running; i++) {              // a few at a time: only so many fit in an answer
-                JSONObject r = l.ask(l.cmd("cmd", "lorat", "do", "chat").put("after", after), 3000);
+                JSONObject r = l.ask(l.cmd("cmd", "lorat", "do", "chat").put("after", after), patience());
                 if (r == null || !r.optBoolean("ok")) return;
                 if (r.optLong("boot") != boot) {                   // it has restarted, so its counts have too
                     boot = r.optLong("boot");
                     prefs().edit().putLong(me + " boot", boot).apply();
                     if (after != 0) { after = 0; continue; }
                 }
-                synchronized (lock) { if (ChatText.merge(kept, r, System.currentTimeMillis())) keep(); }
+                synchronized (lock) { if (ChatText.merge(kept, r, System.currentTimeMillis()) | (!r.optBoolean("more") && ChatText.lost(kept, System.currentTimeMillis()))) keep(); }
                 JSONArray s = r.optJSONArray("said");
                 if (!r.optBoolean("more") || s == null || s.length() == 0) return;
                 after = s.optJSONObject(s.length() - 1).optLong("seq");
@@ -181,12 +187,16 @@ final class ChatPage extends LivePage {
         }
         if (!ChatText.fits(t)) { a.toastPage(ChatText.note(t, slow())); return false; }
         if (peer.isEmpty()) { a.toastPage("Your board hasn't been told about the other one yet"); return false; }
+        final JSONObject m;
+        try { m = ChatText.written(t, System.currentTimeMillis()); } catch (Exception e) { return false; }
+        synchronized (lock) { kept.put(m); keep(); }
         go(() -> {
-            JSONObject r = l.ask(l.cmd("cmd", "lorat", "do", "chat", "node", peer, "text", t).put("after", Integer.MAX_VALUE), 4000);
-            String e = LoRat.err(r);
-            if (e.isEmpty()) read();
-            else add("not delivered", t);
-            if (!e.isEmpty()) ui.post(() -> a.toastPage(e.contains("lorat: do is") ? "Update your board's firmware for chat" : e));
+            JSONObject r = l.ask(l.cmd("cmd", "lorat", "do", "chat", "node", peer, "text", t).put("after", Integer.MAX_VALUE), patience());
+            if (r != null && r.has("ok") && !r.optBoolean("ok")) {      // it said no. With no answer at all it may still have it: read() finds out
+                synchronized (lock) { m.remove("local"); m.put("state", "not delivered"); keep(); }
+                String e = LoRat.err(r);
+                ui.post(() -> a.toastPage(e.contains("lorat: do is") ? "Update your board's firmware for chat" : e));
+            }
         });
         return true;
     }
@@ -200,7 +210,7 @@ final class ChatPage extends LivePage {
     private void command(String[] c) {
         if (c[2].equals("clear")) {
             a.confirm("Clear this chat?", "It goes from this phone and from your board, with anything still waiting to be sent. The other phone keeps its own.", () -> go(() -> {
-                l.ask(l.cmd("cmd", "lorat", "do", "chat").put("clear", true).put("after", Integer.MAX_VALUE), 3000);
+                l.ask(l.cmd("cmd", "lorat", "do", "chat").put("clear", true).put("after", Integer.MAX_VALUE), patience());
                 synchronized (lock) { kept = new JSONArray(); keep(); }
             }));
             return;
@@ -208,10 +218,65 @@ final class ChatPage extends LivePage {
         if (LinkCheck.inUse(a)) return;
         if (busy) { a.toastPage("Wait for the last command to finish"); return; }
         if (c[2].equals("restart")) {
-            a.confirm("Restart the other board?", LoRatText.restartSays(false, 1), () -> run(c, "restart", "who", "peer"));
+            boolean scratch = c[4].equals("1");
+            String title = scratch ? "Start from scratch?" : "Restart?";
+            a.confirm(title, LoRatText.restartSays(scratch, c[3].equals("both") ? 0 : c[3].equals("peer") ? 1 : 2),
+                    () -> { if (scratch) run(c, "restart", "who", c[3], "scratch", "1"); else run(c, "restart", "who", c[3]); });
+            return;
+        }
+        if (c[2].equals("set")) {
+            set(c);
             return;
         }
         run(c, c[2]);
+    }
+
+    /** One that changes a setting. Up and down need to know what it is now, so the other board is asked first. */
+    private void set(String[] c) {
+        boolean theirs = ChatText.theirs(c), ask = theirs && !c[3].equals("auto");
+        busy = true;
+        add("command", c[0]);
+        go(() -> {
+            try {
+                JSONObject r = null;
+                if (ask) {
+                    r = told("levels");
+                    if (!r.has("their_gain")) { add("answer", ChatText.answer(c[0], r)); return; }
+                } else l.readLink();
+                JSONObject k = l.link == null ? new JSONObject() : l.link;
+                int now = c[3].equals("dbm") ? (ask ? r.optInt("their_power_dbm") : k.optInt("dbm")) : c[3].equals("gain") ? (ask ? r.optInt("their_gain") : k.optInt("gain", LoRatText.USUAL_GAIN)) : 0;
+                int to = ChatText.value(c, now);
+                if (ask && to == now) { add("answer", "It's " + now + " already"); return; }
+                String sure = ChatText.sure(c, now, to);
+                if (sure.isEmpty()) change(c, theirs, to);
+                else ui.post(() -> { if (running) a.confirm(c[0] + "?", sure, () -> {
+                    if (busy) { a.toastPage("Wait for the last command to finish"); return; }
+                    busy = true;
+                    go(() -> { try { change(c, theirs, to); } finally { busy = false; } });
+                }); });
+            } catch (IllegalArgumentException e) {
+                add("answer", e.getMessage());
+            } finally { busy = false; }
+        });
+    }
+
+    private void change(String[] c, boolean theirs, int to) throws Exception {
+        if (theirs) { add("answer", ChatText.answer(c[0], told("levels", c[3], String.valueOf(to)))); return; }
+        Object v = c[3].equals("slow") || c[3].equals("switch") ? (Object) Boolean.valueOf(to == 1) : Integer.valueOf(to);
+        JSONObject r = l.ask(new JSONObject().put("cmd", "set").put("lorat", new JSONObject().put(c[3], v)), patience());
+        add("answer", LoRat.err(r).isEmpty() ? ChatText.done(c[3], to) : LoRat.err(r));
+        l.readLink();
+    }
+
+    /** Asks the other board. If part of a message is on its way, there's a gap after it. */
+    private JSONObject told(String what, String... extra) throws Exception {
+        if (!peer.isEmpty()) l.aim(peer);
+        JSONObject r = l.tool(what, extra);
+        for (long until = System.currentTimeMillis() + 90000; running && LoRat.err(r).contains("still going out") && System.currentTimeMillis() < until; ) {
+            sleep(400);
+            r = l.tool(what, extra);
+        }
+        return r == null ? new JSONObject().put("error", "No answer from your board") : r;
     }
 
     private void run(String[] c, String what, String... extra) {
@@ -221,22 +286,16 @@ final class ChatPage extends LivePage {
             try {
                 if (what.equals("link")) { l.readLink(); add("answer", ChatText.mine(c[0], l.link)); return; }
                 if (c[0].equals("/myuptime")) {
-                    JSONObject st = l.ask(l.cmd("cmd", "status"), 3000);
+                    JSONObject st = l.ask(l.cmd("cmd", "status"), patience());
                     add("answer", !LoRat.err(st).isEmpty() ? LoRat.err(st) : "Up for " + LoRatText.took(st.optLong("uptime_s")));
                     return;
                 }
                 if (what.equals("me")) {
-                    JSONObject st = l.ask(l.cmd("cmd", "status"), 3000), s = l.ask(l.cmd("cmd", "stats"), 3000);
+                    JSONObject st = l.ask(l.cmd("cmd", "status"), patience()), s = l.ask(l.cmd("cmd", "stats"), patience());
                     add("answer", !LoRat.err(s).isEmpty() ? LoRat.err(s) : LoRatText.statsHealth(s, st == null ? -1 : st.optLong("uptime_s", -1)));
                     return;
                 }
-                if (!peer.isEmpty()) l.aim(peer);
-                JSONObject r = l.tool(what, extra);
-                // a part of a message is on its way: there's a gap after it
-                for (long until = System.currentTimeMillis() + 90000; running && LoRat.err(r).contains("still going out") && System.currentTimeMillis() < until; ) {
-                    sleep(400);
-                    r = l.tool(what, extra);
-                }
+                JSONObject r = told(what, extra);
                 l.readLink();
                 add("answer", ChatText.answer(c[0], r) + ChatText.here(c[0], r, l.link));
             } finally { busy = false; }
@@ -270,7 +329,7 @@ final class ChatPage extends LivePage {
         LinearLayout b = new LinearLayout(a);
         b.setOrientation(LinearLayout.VERTICAL);
         b.setPadding(12 * a.dp, 7 * a.dp, 12 * a.dp, 7 * a.dp);
-        b.setBackground(Cine.box(note ? 0xFF17171A : mine ? 0xFF33260F : 0xFF1E2126, note ? Cine.LINE : 0, 12 * a.dp, note ? Math.max(1, a.dp / 2) : 0));
+        b.setBackground(Cine.box(note ? 0xFF17171A : mine ? 0xFF12332D : 0xFF1E2126, note ? Cine.LINE : 0, 12 * a.dp, note ? Math.max(1, a.dp / 2) : 0));
         TextView t = a.text(b, text, note ? 13 : 15, !note);
         if (note) t.setTypeface(Cine.MONO);
         String u = ChatText.under(m, locked);

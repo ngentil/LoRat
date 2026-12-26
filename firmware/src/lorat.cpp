@@ -398,17 +398,17 @@ static void configTo(jw_t *w, const Cfg &c, bool withKey) {
 #define TRIAL_PING_MS 10000u
 enum { LV_KEPT = 0, LV_TRIAL = 1, LV_WENT_BACK = 2, LV_AUTO = 3 };
 static struct { int on;                    // 0 no, 1 waiting until the answer has gone, 2 on trial
-  int peer, dbm, gain, oldDbm, oldBoost, oldGain, state; bool pinged; uint32_t at, pingAt; } trial;
+  int peer, dbm, gain, oldDbm, oldBoost, oldGain, autoTo, oldAuto, state; bool pinged; uint32_t at, pingAt; } trial;
 static void levelsBack() {
   if (trial.on == 2) {
-    cfg.dbm = trial.oldDbm; cfg.boost = trial.oldBoost; cfg.gain = trial.oldGain;
+    cfg.dbm = trial.oldDbm; cfg.boost = trial.oldBoost; cfg.gain = trial.oldGain; cfg.autoMode = trial.oldAuto;
     if (radioUp) hw_set_gain(cfg.gain ? cfg.gain : GAIN_USUAL);
   }
   if (trial.on) trial.state = LV_WENT_BACK;
   trial.on = 0;
 }
 static int levelsAnswer(int first, uint8_t *ans) {
-  if (AU.mode == AUTO_ON) {
+  if (AU.mode == AUTO_ON && !trial.on) {
     ans[0] = (uint8_t)first; ans[1] = (uint8_t)lorat_tx_dbm(); ans[2] = (uint8_t)lorat_tx_boost(); ans[3] = (uint8_t)AU.gain; ans[4] = LV_AUTO;
     return 5;
   }
@@ -420,12 +420,20 @@ static int levelsAnswer(int first, uint8_t *ans) {
 // From a peer: nothing changes yet, as the answer has to go out first.
 static int levelsAct(int peer, const uint8_t *msg, int len, uint8_t *ans) {
   if (len == 1) return levelsAnswer(ANS_DONE, ans);
+  if (len == 4) {                                    // automatic off, watch or on, as 1 to 3. The user's own power and gain are what goes on trial
+    if (msg[1] != 255 || msg[2] || msg[3] < 1 || msg[3] > 3 || (msg[3] > 1 && cfg.nPeers != 1)) return levelsAnswer(ANS_REFUSED, ans);
+    if (trial.on) return levelsAnswer(ANS_BUSY, ans);
+    if (msg[3] - 1 == cfg.autoMode) return levelsAnswer(ANS_DONE, ans);
+    trial.on = 1; trial.peer = peer; trial.dbm = cfg.dbm; trial.gain = cfg.gain ? cfg.gain : GAIN_USUAL; trial.autoTo = msg[3] - 1; trial.pinged = false;
+    trial.at = hw_ms() + (cfg.slow ? 8000 : 2000);
+    return levelsAnswer(ANS_DONE, ans);
+  }
   if (len != 3 || AU.mode == AUTO_ON) return levelsAnswer(ANS_REFUSED, ans);   // it sets its own when it's automatic
   if (trial.on) return levelsAnswer(ANS_BUSY, ans);
   const int was = cfg.gain ? cfg.gain : GAIN_USUAL, dbm = msg[1] == 255 ? cfg.dbm : msg[1], gain = msg[2] ? msg[2] : was;
   if (dbm > 20 || gain < GAIN_LOW || gain > 76 || (dbm > cfg.dbm + 2 && dbm > triedDbm)) return levelsAnswer(ANS_REFUSED, ans);   // up one step at a time here too
   if (dbm == cfg.dbm && gain == was) { trial.state = LV_KEPT; return levelsAnswer(ANS_DONE, ans); }
-  trial.on = 1; trial.peer = peer; trial.dbm = dbm; trial.gain = gain; trial.pinged = false;
+  trial.on = 1; trial.peer = peer; trial.dbm = dbm; trial.gain = gain; trial.autoTo = cfg.autoMode; trial.pinged = false;
   trial.at = hw_ms() + (cfg.slow ? 8000 : 2000);
   return levelsAnswer(ANS_DONE, ans);
 }
@@ -463,11 +471,11 @@ static void byePoll(uint32_t now) {
 
 static bool saveConfig() {
   // one on trial isn't saved
-  const int dbm = cfg.dbm, boost = cfg.boost, gain = cfg.gain;
-  if (trial.on == 2) { cfg.dbm = trial.oldDbm; cfg.boost = trial.oldBoost; cfg.gain = trial.oldGain; }
+  const int dbm = cfg.dbm, boost = cfg.boost, gain = cfg.gain, autoMode = cfg.autoMode;
+  if (trial.on == 2) { cfg.dbm = trial.oldDbm; cfg.boost = trial.oldBoost; cfg.gain = trial.oldGain; cfg.autoMode = trial.oldAuto; }
   jw_t w; jw_init(&w, scratch, sizeof scratch);
   jw_obj(&w); configTo(&w, cfg, true); jw_end_obj(&w);
-  cfg.dbm = dbm; cfg.boost = boost; cfg.gain = gain;
+  cfg.dbm = dbm; cfg.boost = boost; cfg.gain = gain; cfg.autoMode = autoMode;
   bool ok = !w.err && hw_settings_save(scratch, w.n);
   memset(scratch, 0, sizeof scratch);   // it had the key in it
   return ok;
@@ -1105,9 +1113,15 @@ static void handleLine(const char *line, int n) {
       }
       startOk(&w); linkJson(&w, now); jw_end_obj(&w); return send(&w);
     }
-    if (!strcmp(what, "levels")) {        // the peer's TX power and RX gain. With dbm or gain (or both) in it, it sets them
-      const int db = json_get(&d, 0, "dbm"), g = json_get(&d, 0, "gain");
+    if (!strcmp(what, "levels")) {        // the peer's TX power and RX gain. With dbm or gain (or both) in it, it sets them. With auto, it sets that
+      const int db = json_get(&d, 0, "dbm"), g = json_get(&d, 0, "gain"), au = json_get(&d, 0, "auto");
       m[0] = B_LEVELS;
+      if (au >= 0) {
+        const long v = json_int(&d, au, -1);
+        if (v < AUTO_OFF || v > AUTO_ON) return replyError("auto is 0 off, 1 watch or 2 on");
+        if (db >= 0 || g >= 0) return replyError("Set automatic on its own, without power or gain");
+        m[1] = 255; m[2] = 0; m[3] = (uint8_t)(v + 1); len = 4;
+      }
       if (db >= 0 || g >= 0) {
         const long dv = db >= 0 ? json_int(&d, db, -1) : 255, gv = g >= 0 ? json_int(&d, g, -1) : 0;
         if (db >= 0 && (dv < 0 || dv > 20)) return replyError("power is 0 to 20 dBm by the maker's scale");
@@ -1329,9 +1343,9 @@ static void levelsPoll(uint32_t now) {
       if (now - trial.at > 60000) levelsBack();
       return;
     }
-    trial.oldDbm = cfg.dbm; trial.oldBoost = cfg.boost; trial.oldGain = cfg.gain;
+    trial.oldDbm = cfg.dbm; trial.oldBoost = cfg.boost; trial.oldGain = cfg.gain; trial.oldAuto = cfg.autoMode;
     if (trial.dbm != cfg.dbm) { cfg.dbm = trial.dbm; cfg.boost = 0; }     // boost only goes with the power it was set at
-    cfg.gain = trial.gain;
+    cfg.gain = trial.gain; cfg.autoMode = trial.autoTo;
     if (radioUp) hw_set_gain(cfg.gain);
     trial.on = 2; trial.at = now + TRIAL_MS; trial.pingAt = now;
     return;

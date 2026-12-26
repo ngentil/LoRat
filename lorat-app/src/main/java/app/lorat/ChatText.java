@@ -56,23 +56,55 @@ final class ChatText {
             {"/uptime", "How long it's been running", "health"},
             {"/drops", "How many times it has lost the lock", "health"},
             {"/power", "Its TX power", "levels"},
+            {"/power up", "Its TX power up 2 dB", "set", "dbm", "+2"},
+            {"/power down", "Its TX power down 2 dB", "set", "dbm", "-2"},
+            {"/power N", "Sets its TX power, 0 to 20 dBm", "set", "dbm", "N"},
             {"/gain", "Its RX gain", "levels"},
+            {"/gain up", "Its RX gain up 2", "set", "gain", "+2"},
+            {"/gain down", "Its RX gain down 2", "set", "gain", "-2"},
+            {"/gain N", "Sets its RX gain, 20 to 76", "set", "gain", "N"},
+            {"/auto", "Does it pick its own power and gain?", "levels"},
+            {"/auto on", "It picks its own power and gain. Best left off for now", "set", "auto", "2"},
+            {"/auto off", "It keeps to the power and gain you set", "set", "auto", "0"},
             {"/status", "Its battery, outputs and faults", "status"},
             {"/battery", "Its battery, if it has one it can read", "status"},
             {"/output", "Is its first output on?", "status"},
             {"/time", "Its clock against yours", "time"},
-            {"/restart", "Restarts the other board. Asks first", "restart"},
+            {"/restart", "Restarts the other board. Asks first", "restart", "peer", "0"},
+            {"/restart me", "Restarts your board. Asks first", "restart", "me", "0"},
+            {"/restart both", "Restarts both boards. Asks first", "restart", "both", "0"},
+            {"/scratch", "The other board forgets the frequencies and restarts", "restart", "peer", "1"},
+            {"/scratch me", "Your board forgets the frequencies and restarts", "restart", "me", "1"},
+            {"/scratch both", "Both do, to time a first lock", "restart", "both", "1"},
             {"/stats", "Your board's own numbers", "me"},
             {"/mytemp", "How hot your board's chip is", "link"},
             {"/mypower", "Your board's TX power", "link"},
+            {"/mypower up", "Your TX power up 2 dB", "set", "dbm", "+2"},
+            {"/mypower down", "Your TX power down 2 dB", "set", "dbm", "-2"},
+            {"/mypower N", "Sets your TX power, 0 to 20 dBm", "set", "dbm", "N"},
             {"/mygain", "Your board's RX gain", "link"},
+            {"/mygain up", "Your RX gain up 2", "set", "gain", "+2"},
+            {"/mygain down", "Your RX gain down 2", "set", "gain", "-2"},
+            {"/mygain N", "Sets your RX gain, 20 to 76", "set", "gain", "N"},
+            {"/myauto", "Does your board pick its own power and gain?", "link"},
+            {"/myauto on", "It picks its own power and gain. Best left off for now", "set", "auto", "2"},
+            {"/myauto watch", "It changes nothing, and logs what it would do", "set", "auto", "1"},
+            {"/myauto off", "It keeps to the power and gain you set", "set", "auto", "0"},
             {"/myuptime", "How long your board's been running", "me"},
             {"/lock", "Is it locked, and how long that took", "link"},
             {"/heard", "When your board last heard the other one", "link"},
             {"/firsttry", "How many messages were answered first try", "link"},
             {"/offset", "How far apart the two boards' frequencies are", "link"},
             {"/channel", "The frequency your board uses", "link"},
+            {"/channel N", "Sets it in MHz, like 2425. Your board only", "set", "khz", "N"},
             {"/mode", "Normal or slow", "link"},
+            {"/mode slow", "Reaches further, takes longer. Your board only", "set", "slow", "1"},
+            {"/mode normal", "Quicker. Your board only", "set", "slow", "0"},
+            {"/dummy", "Does your board send dummy messages?", "link"},
+            {"/dummy off", "No dummy messages", "set", "dummy_s", "0"},
+            {"/dummy N", "One about every N seconds, so quiet times don't stand out", "set", "dummy_s", "N"},
+            {"/switch", "Can LoRat switch your board's outputs?", "link"},
+            {"/switch off", "Your board's outputs go off and stay off", "set", "switch", "0"},
             {"/clear", "Clears this chat, here and on your board", "clear"},
     };
 
@@ -86,6 +118,9 @@ final class ChatText {
             case "/mytemp": return "Your chip is at " + l.optInt("temp_x10") / 10.0 + " °C";
             case "/mypower": return "TX power " + (l.has("now_dbm") ? l.optInt("now_dbm") : l.optInt("dbm")) + " dBm";
             case "/mygain": return "RX gain " + (l.has("now_gain") ? l.optInt("now_gain") : l.optInt("gain"));
+            case "/myauto": return l.optInt("auto") == 2 ? "On: using " + l.optInt("now_dbm") + " dBm and RX gain " + l.optInt("now_gain") : l.optInt("auto") == 1 ? "Watching: it changes nothing" : "Off";
+            case "/dummy": return l.optInt("dummy_s") == 0 ? "Off" : "One about every " + l.optInt("dummy_s") + " seconds";
+            case "/switch": return l.optBoolean("switch") ? "Yes. /switch off stops it" : "No. Turning it on needs the 3-second hold on the Settings page";
             case "/lock": return LoRatText.brief(p);
             case "/heard": return ago < 0 ? "Not heard since power-up" : "Heard " + LoRatText.took(ago) + " ago";
             case "/firsttry": return ok + none == 0 ? "Nothing sent yet" : p.optInt("first_try") + " of " + (ok + none) + " answered first try, " + none + " not answered";
@@ -100,13 +135,67 @@ final class ChatText {
     static List<String[]> matching(String typed) {
         List<String[]> l = new ArrayList<>();
         String t = typed.trim().toLowerCase(java.util.Locale.ROOT);
-        if (t.startsWith("/")) for (String[] c : COMMANDS) if (c[0].startsWith(t)) l.add(c);
+        if (t.startsWith("/")) for (String[] c : COMMANDS) if (number(c) ? stem(c).startsWith(t) || t.startsWith(stem(c)) && digits(t.substring(stem(c).length())) : c[0].startsWith(t)) l.add(c);
         return l;
     }
 
     static String[] command(String typed) {
-        for (String[] c : COMMANDS) if (c[0].equalsIgnoreCase(typed.trim())) return c;
+        String t = typed.trim().toLowerCase(java.util.Locale.ROOT).replaceAll(" +", " ");
+        for (String[] c : COMMANDS) {
+            if (!number(c)) { if (c[0].equals(t)) return c; }
+            else if (t.startsWith(stem(c)) && digits(t.substring(stem(c).length()))) return new String[]{t, c[1], c[2], c[3], t.substring(stem(c).length())};
+        }
         return null;
+    }
+
+    /** One that needs a number typed after it: "/gain N". */
+    static boolean number(String[] c) { return c[0].endsWith(" N"); }
+    static String stem(String[] c) { return c[0].substring(0, c[0].length() - 1); }
+    private static boolean digits(String s) { return s.matches("[0-9]{1,4}([.][0-9]{1,3})?"); }
+
+    /** Is this about the other board? The rest are your own board's. */
+    static boolean theirs(String[] c) { return c[0].matches("/(power|gain|auto)( .*)?"); }
+
+    /** What "set" should send, from the setting now. Throws the reason if it can't be. */
+    static int value(String[] c, int now) {
+        String key = c[3], v = c[4];
+        if (key.equals("khz")) {
+            long khz = Math.round(Double.parseDouble(v) * 1000);
+            String why = LoRatText.freqWhy(khz);
+            if (why != null) throw new IllegalArgumentException(why);
+            return (int) khz;
+        }
+        if (v.contains(".")) throw new IllegalArgumentException("Whole numbers only");
+        int n = v.startsWith("+") || v.startsWith("-") ? now + Integer.parseInt(v) : Integer.parseInt(v);
+        int low = key.equals("gain") ? LoRatText.MIN_GAIN : 0, high = key.equals("gain") ? LoRatText.MAX_GAIN : key.equals("dbm") ? LoRatText.MAX_DBM : key.equals("dummy_s") ? 3600 : 2;
+        if (v.startsWith("+") || v.startsWith("-")) n = Math.max(low, Math.min(high, n));
+        if (n < low || n > high) throw new IllegalArgumentException("That goes from " + low + " to " + high);
+        if (key.equals("dbm") && n > now + LoRatText.STEP_DBM) throw new IllegalArgumentException("Power goes up " + LoRatText.STEP_DBM + " dB at a time. It's " + now + " dBm now, so " + (now + LoRatText.STEP_DBM) + " is next");
+        return n;
+    }
+
+    /** What to ask before a change that can cut the link or turn the power up. Empty: just do it. */
+    static String sure(String[] c, int now, int to) {
+        switch (c[3]) {
+            case "dbm": return to > now ? LoRatText.powerUp(now, to) : "";
+            case "khz": case "slow": return "This changes your board only. The two can't hear each other until the other board is changed to match, over USB.";
+            case "auto": return to == 2 ? "It can take a signal that's too loud for one that's too quiet, and lose the lock." : "";
+            case "switch": return "Its outputs go off and stay off.";
+            default: return "";
+        }
+    }
+
+    /** What a change to your own board came to. */
+    static String done(String key, int to) {
+        switch (key) {
+            case "dbm": return "Your TX power is " + to + " dBm";
+            case "gain": return "Your RX gain is " + to;
+            case "auto": return to == 2 ? "Your board picks its own power and gain" : to == 1 ? "Your board watches, and changes nothing" : "Your board keeps to the power and gain you set";
+            case "khz": return "Your board is on " + to / 1000.0 + " MHz. Change the other one to match";
+            case "slow": return (to == 1 ? "Slow" : "Normal") + " mode. Change the other board to match";
+            case "dummy_s": return to == 0 ? "No dummy messages" : "A dummy message about every " + to + " seconds";
+            default: return "LoRat can't switch your board's outputs now";
+        }
     }
 
     /** The other half of /rssi and /snr: how your own board heard the answer. */
@@ -131,6 +220,9 @@ final class ChatText {
         if (r.optBoolean("answered") && r.has("their_power_dbm")) {
             if (name.equals("/power")) return "TX power " + r.optInt("their_power_dbm") + " dBm";
             if (name.equals("/gain")) return "RX gain " + r.optInt("their_gain");
+            if (name.equals("/auto")) return r.optString("their_levels").equals("automatic") ? "On: using " + r.optInt("their_power_dbm") + " dBm and RX gain " + r.optInt("their_gain") : "Off";
+            if (r.optString("answer").equals("refused") && name.startsWith("/auto ")) return "It said no. It needs firmware 0.1.46 or newer for that";
+            if (r.optString("answer").equals("refused") && r.optString("their_levels").equals("automatic")) return "It said no: it's picking its own. Send /auto off first";
         }
         if (r.optBoolean("answered") && r.has("health")) {
             if (name.equals("/battery")) return "Battery: " + (r.optInt("battery") == 0 ? "it can't read one" : r.optInt("battery") == 1 ? "low" : "OK");
@@ -170,6 +262,16 @@ final class ChatText {
                 JSONObject m = kept.getJSONObject(i);
                 if (m.has("seq") && m.optLong("boot") == boot && m.optLong("seq") == s.optLong("seq")) have = m;
             }
+            // One this phone has just shown, before the board could say it had it
+            if (!s.optString("state").equals("got")) for (int i = 0; i < kept.length() && have == null; i++) {
+                JSONObject m = kept.getJSONObject(i);
+                if (m.optBoolean("local") && m.optString("text").equals(s.optString("text"))) {
+                    have = m;
+                    m.remove("local");
+                    m.put("boot", boot).put("seq", s.optLong("seq")).put("node", s.optString("node"));
+                    any = true;
+                }
+            }
             if (have == null) {
                 have = new JSONObject().put("boot", boot).put("seq", s.optLong("seq")).put("text", s.optString("text"))
                         .put("node", s.optString("node")).put("at", now - s.optLong("s_ago") * 1000).put("state", "");
@@ -180,6 +282,21 @@ final class ChatText {
                 have.put("state", s.optString("state")).put("part", s.optInt("part")).put("parts", s.optInt("parts"));
                 any = true;
             }
+        }
+        return any;
+    }
+
+    /** A message this phone has just been asked to send. It shows at once: in slow mode a board can be too busy sending to answer for 14 seconds. */
+    static JSONObject written(String text, long now) throws Exception {
+        return new JSONObject().put("local", true).put("state", "waiting").put("text", text).put("at", now);
+    }
+
+    /** The board has answered since, and it doesn't have this one: it never got there. True if any changed. */
+    static boolean lost(JSONArray kept, long now) throws Exception {
+        boolean any = false;
+        for (int i = 0; i < kept.length(); i++) {
+            JSONObject m = kept.getJSONObject(i);
+            if (m.optBoolean("local") && now - m.optLong("at") > 60000) { m.remove("local"); m.put("state", "not delivered"); any = true; }
         }
         return any;
     }
@@ -201,9 +318,9 @@ final class ChatText {
     /** The small words under a message. */
     static String under(JSONObject m, boolean locked) {
         switch (m.optString("state")) {
-            case "waiting": return !locked ? "Waiting for the other board" : m.optInt("parts") > 0 ? "Sending" : "Waiting to go";
+            case "waiting": return m.optBoolean("local") ? "Going to your board" : !locked ? "Waiting for the other board" : m.optInt("parts") > 0 ? "Sending" : "Waiting to go";
             case "sending": return "Sending, " + percent(m) + "%";
-            case "delivered": return "Delivered to the other board";
+            case "delivered": return "Delivered";
             case "not delivered": return "Not delivered. Tap to send it again";
             case "old firmware": return "The other board needs newer firmware for chat";
             default: return "";

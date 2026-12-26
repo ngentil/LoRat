@@ -69,6 +69,9 @@ test: all ratcomms_tests
 	TB_SLOW=1 ./twoboards find 17400 10 3
 	TB_NOSEEK=1 ./twoboards find -30000 6 5
 	TB_GAP=-17400 TB_SLOW=1 ./twoboards restarts 1
+	TB_LSB=4 TB_SLOW=1 ./twoboards find -17400 10 3
+	TB_LSB=4 TB_GAP=-17400 TB_SLOW=1 ./twoboards restarts 1
+	TB_LSB=4 TB_GAP=17400 ./twoboards restarts
 	./twoboards pilot 48000 6 1
 	./twoboards handover -36000 6 1
 	./twoboards pilot -30000 6 2 fake

@@ -142,7 +142,10 @@ void rank_all(rx_t *r, int half);
 #define TONE_PIPS 32
 #define TONE_PIPS_SLOW 256
 typedef struct { int halves, db10, noise10; } tone_t;    // half spots from the middle; tone and noise in tenths of a dB below full scale. noise10 0: nothing yet
-void rx_tone(rx_t *r, tone_t *best);
+// The resampler rounds down, which on a quiet radio, a few steps high, shows as a steady tone right in the middle. With skip set, anything within
+// TONE_SKIP half spots (1.4 kHz) of the middle is left out. A partner that close is heard without looking for its tone.
+#define TONE_SKIP 6
+void rx_tone(rx_t *r, tone_t *best, int skip);
 void rank_spots(rx_t *r, int shift);
 void add_listen(rx_t *r, int step, int pip);
 void add_bytes(uint16_t *sum, const uint8_t *row, const uint16_t *points, int n);

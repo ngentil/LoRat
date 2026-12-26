@@ -20,7 +20,7 @@ public class ChatTextTest {
         assert ChatText.seconds(s140, false) > 20 && ChatText.seconds(s140, false) < 40 : ChatText.seconds(s140, false);
 
         assert ChatText.matching("/").size() == ChatText.COMMANDS.length && ChatText.matching("hello").isEmpty() && ChatText.matching("").isEmpty();
-        assert ChatText.matching("/my").size() == 4 && ChatText.matching("/T").size() == 2;
+        assert ChatText.matching("/my").size() == 14 && ChatText.matching("/T").size() == 2;
         assert ChatText.command("/RSSI ")[2].equals("signal") && ChatText.command("/nope") == null;
         java.util.Set<String> names = new java.util.HashSet<>();
         for (String[] c : ChatText.COMMANDS) assert names.add(c[0]) && c[0].startsWith("/") && !c[1].isEmpty() : c[0];
@@ -50,6 +50,28 @@ public class ChatTextTest {
         assert k.length() == 3 && k.getJSONObject(2).optString("state").equals("not delivered");
         for (int i = 0; i < 300; i++) k.put(new JSONObject());
         assert ChatText.trim(k).length() == ChatText.KEEP;
+
+        // shown before the board has it, then matched up, never twice. One the board never got is said so
+        JSONArray q = new JSONArray().put(ChatText.written("yo", 1000)).put(ChatText.written("yo", 2000));
+        assert ChatText.under(q.getJSONObject(0), true).equals("Going to your board") && ChatText.after(q, 7) == 0;
+        JSONObject b = new JSONObject().put("boot", 7).put("said", new JSONArray().put(new JSONObject().put("seq", 5).put("state", "waiting").put("text", "yo")));
+        assert ChatText.merge(q, b, 3000) && q.length() == 2 && q.getJSONObject(0).optLong("seq") == 5 && !q.getJSONObject(1).has("seq") && !ChatText.merge(q, b, 4000);
+        assert !ChatText.lost(q, 5000) && ChatText.lost(q, 63000) && q.getJSONObject(1).optString("state").equals("not delivered") && q.getJSONObject(0).optString("state").equals("waiting");
+
+        // settings: up, down and to a number, inside the limits and 2 dB up at a time
+        String[] g = ChatText.command("/gain 44"), pu = ChatText.command("/POWER  up"), ch = ChatText.command("/channel 2425.5");
+        assert g[3].equals("gain") && ChatText.value(g, 40) == 44 && ChatText.theirs(g) && !ChatText.theirs(ChatText.command("/mygain 44"));
+        assert ChatText.value(pu, 4) == 6 && ChatText.value(pu, 19) == 20 && ChatText.value(ChatText.command("/power down"), 1) == 0 && ChatText.value(ch, 0) == 2425500;
+        assert !ChatText.sure(pu, 4, 6).isEmpty() && ChatText.sure(g, 40, 44).isEmpty() && !ChatText.sure(ch, 0, 1).isEmpty();
+        for (String[] w : new String[][]{ChatText.command("/power 20"), ChatText.command("/gain 90"), ChatText.command("/gain 40.5"), ChatText.command("/channel 2440"), ChatText.command("/channel 9")}) {
+            boolean no = false;
+            try { ChatText.value(w, 4); } catch (IllegalArgumentException x) { no = true; }
+            assert no : w[0];
+        }
+        assert ChatText.command("/gain") != null && ChatText.command("/gain N") == null && ChatText.command("/gain x") == null && ChatText.command("/switch on") == null;
+        assert ChatText.matching("/gain").size() == 4 && ChatText.matching("/gain 4").size() == 1 && ChatText.matching("/auto").size() == 3;
+        for (String[] c0 : ChatText.COMMANDS) assert ChatText.number(c0) || ChatText.command(c0[0]) == c0 : c0[0];
+        assert ChatText.answer("/auto off", new JSONObject().put("answered", true).put("answer", "refused").put("their_power_dbm", 4).put("their_gain", 40)).contains("0.1.46");
 
         // never in a log
         String cmd = Trace.mask("{\"cmd\":\"lorat\",\"do\":\"chat\",\"text\":\"meet at \\\"the shed\\\" at 5\",\"after\":3}");
