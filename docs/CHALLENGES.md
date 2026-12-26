@@ -651,6 +651,8 @@ Commit: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09)
 
 **Still open.** Not tried on a board. Other messages longer than about 20 bytes, such as raw data, still keep one slot for every try, so their later tries can fail the same way. Nothing in the app sends those now.
 
+Commit: [`d361e64`](https://github.com/ngentil/LoRat/commit/d361e64)
+
 ### 12. App and build faults
 
 | Problem | Fix | Commit |
