@@ -45,7 +45,7 @@ No light on a board? Press its RST button. The app has a page for [what each lig
 
 ### Messaging
 
-Two people with a board and a phone each can chat with no phone signal. A message can be up to 140 characters. In slow mode, 20 characters or fewer arrive soonest, and a full one takes over two minutes. Type `/` for commands, such as `/ping`, `/rssi` and `/temp`, which ask the other board how it's doing. **Chat is new, and has only been tried on simulated boards.**
+Two people with a board and a phone each can chat with no phone signal. A message can be up to 140 characters. In slow mode, 20 characters or fewer arrive soonest, and a full one takes over two minutes. Type `/` for commands: `/rxtemp` asks the RX how hot it is, and `/txpower --s 6` sets the TX to 6 dBm. The app lists them all under Help. **Chat is new. A few messages have got through both ways on two real boards.**
 
 ## How it works
 

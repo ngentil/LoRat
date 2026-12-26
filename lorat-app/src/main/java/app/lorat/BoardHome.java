@@ -212,7 +212,7 @@ class BoardHome extends LivePage {
                     if (r.equals(Screens.SECURITY)) a.row(m, r, glance(cfg, stored), v -> go(SECURITY));
                     else if (r.equals(Screens.TOOLS)) a.row(m, r, Screens.toolsLine(linkTest), v -> go(TOOLS));
                     else if (r.equals(Screens.BOARD)) a.row(m, r, "Firmware, details, copy setup, backup, settings, wipe", v -> go(BOARD));
-                    else if (r.equals(Screens.TROUBLE)) a.row(m, r, "What the light means", v -> go(TROUBLE));
+                    else if (r.equals(Screens.TROUBLE)) a.row(m, r, "What the light means, and every chat command", v -> go(TROUBLE));
                     else if (r.equals(Screens.SWITCH) && a.through()) a.row(m, "Back to " + a.blePages.nearName(), "The board you're going through", v -> a.backToNear());
                     else if (r.equals(Screens.SWITCH)) {
                         // The far board only has to be in range of this one, not of the phone (firmware 0.49.0).
@@ -679,6 +679,7 @@ class BoardHome extends LivePage {
         LinearLayout l = a.list();
         for (String r : Screens.trouble())
             if (r.equals(Screens.LIGHTS)) a.row(l, r, "Every light pattern, and the one this board's showing now", v -> a.lightsPage());
+        if (Product.LORAT) a.row(l, "Commands", "Every chat command and its options", v -> new CommandsPage(a, () -> go(TROUBLE)).show());
         a.back(() -> go(HOME));
     }
 }
