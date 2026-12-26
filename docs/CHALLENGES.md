@@ -639,7 +639,7 @@ The signal report still counts that false tone, so its reading with nothing send
 
 **Still open.** A first lock on real boards with this fix. Why one restart took 153 seconds isn't known. Real Wi-Fi could hide the tone, which leaves the ordinary scan.
 
-Commit: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09)
+Commits: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09), [`db1dbd9`](https://github.com/ngentil/LoRat/commit/db1dbd9) for the false tone
 
 ### 31. Long messages kept failing
 
