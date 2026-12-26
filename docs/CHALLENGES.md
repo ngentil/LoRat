@@ -4,7 +4,7 @@
 
 What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 26 December 2026, and each entry links to them.
 
-By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. Too much RX gain still loses the link, and nobody has shown a lock lasting for days ([29](#29-too-loud-not-too-quiet)). A first lock, with neither knowing where the other was, took nearly 11 minutes ([30](#30-a-first-lock-took-nearly-11-minutes)). Each entry says how far its fix has been checked:
+By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. Too much RX gain still loses the link, and nobody has shown a lock lasting for days ([29](#29-too-loud-not-too-quiet)). A first lock, with neither knowing where the other was, took nearly 11 minutes. With the TX on newer firmware it took under 2 in 7 of 10 tries ([30](#30-a-first-lock-took-nearly-11-minutes)). With one board in a parked car, they reached about 60 metres ([32](#32-the-lock-drops-when-the-car-drives-off)). Each entry says how far its fix has been checked:
 
 - **Simulated:** tests on a computer, simulated boards or an emulator only.
 - **Board:** a real board's log shows it working.
@@ -42,8 +42,9 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 27 | [The chip's clock jumped](#27-the-chips-clock-jumped) | Seen on a board. Fix simulated |
 | 28 | [A dropped lock took 14 minutes to come back](#28-a-dropped-lock-took-14-minutes-to-come-back) | Seen on two boards. Fix simulated |
 | 29 | [Too loud, not too quiet](#29-too-loud-not-too-quiet) | Settings that work found on two boards. Cause not proven |
-| 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Seen on two boards, twice. The second fix is simulated |
+| 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Board: under 2 minutes in 7 of 10 tries. The third fix is simulated |
 | 31 | [Long messages kept failing](#31-long-messages-kept-failing) | Board, for one long message |
+| 32 | [The lock drops when the car drives off](#32-the-lock-drops-when-the-car-drives-off) | Open |
 
 ## The radio
 
@@ -637,7 +638,29 @@ It also helps with a dropped lock ([28](#28-a-dropped-lock-took-14-minutes-to-co
 
 The signal report still counts that false tone, so its reading with nothing sending is too high on a quiet radio.
 
-**Still open.** A first lock on real boards with this fix. Why one restart took 153 seconds isn't known. Real Wi-Fi could hide the tone, which leaves the ordinary scan.
+**On real boards with that fix,** on the TX only: 0.1.46 there and 0.1.45 on the RX, in slow mode, on 26 December. The TX was indoors and the RX in a parked car about 20 metres away, both at 20 dBm and gain 40. Both were told to start from scratch, 10 times. By the TX's log they locked in 172, 99, 97, 89, 114, 156, 165, 151, 117 and 112 seconds. That's 7 of 10 under 2 minutes. In the last 7, the first contact took 65 to 135 seconds of it.
+
+**Third fix: the board got in its own way.** Those are still far slower than the simulation. The TX's log of what it followed showed three faults, and the simulation shows all three once its radio is as quiet as the real one:
+
+- **The false tone had ripples.** Leaving out the middle wasn't enough. The tone also shows about 1.6 kHz either side, just past the part left out. The real TX followed it there again and again, at 1.3 to 2.1 dB, while the RX's real tone was near 19 kHz at 5.5 to 9.4 dB. Each time cost 2 to 3 seconds. Now the average is taken off the samples before looking for a peer's tone, so there's nothing left to ripple.
+- **It talked over the message it was waiting for.** A tone comes just before a "lost". A board that heard the tone went to listen for the "lost", but its own next call could fall due in the meantime, and it sent that. Now it waits.
+- **Part of an old tone counted as a new one.** The adding up wasn't cleared after a break to send. Now it is.
+
+Simulated only, slow mode, both boards new, at the noise heights the real radio seems to have:
+
+| Offset, signal, noise height | Before | With the third fix |
+|---|---|---|
+| 18.5 kHz, 15 dB, 1 step | 34 to 68 s, average 48, 6 runs | 26 to 54 s, average 34, 8 runs |
+| 18.5 kHz, 15 dB, 2 steps | 34 to 90 s, average 46, 6 runs | 26 to 54 s, average 35, 8 runs |
+| 18.5 kHz, 1 dB, 2 steps | 37 to 102 s, average 73, 6 runs | 34 to 106 s, average 58, 6 runs |
+| 1.8 kHz, 15 dB, 2 steps | 33 to 53 s, average 40, 6 runs | 26 to 34 s, average 31, 6 runs |
+| 22 kHz, 10 dB, 4 steps | 32 to 46 s, average 36, 6 runs | 26 to 34 s, average 31, 6 runs |
+
+At 18.5 kHz the old code followed 149 false tones in 18 runs, and the new code none in 22. New tests cover all of this.
+
+**Tried, and left out: searching four places at once.** The receiver has the time for it: about 10% more listening work, counted on an emulator. Without the pilot carrier it was much faster, 38 seconds against 107 at 22 kHz and 10 dB. With the carrier, which real boards use, it was no faster, and slower for weak signals.
+
+**Still open.** The third fix on real boards. Even the old code is quicker in simulation than on the real boards, so something else may be slowing them too. Why one restart took 153 seconds isn't known. Real Wi-Fi could hide the tone, which leaves the ordinary scan.
 
 Commits: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09), [`db1dbd9`](https://github.com/ngentil/LoRat/commit/db1dbd9) for the false tone
 
@@ -664,6 +687,37 @@ Commits: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09), [`db1dbd9
 **Still open.** Full-length messages from the TX, and both sides at once, on real boards. Other messages longer than about 20 bytes, such as raw data, still keep one slot for every try, so their later tries can fail the same way. Nothing in the app sends those now.
 
 Commit: [`d361e64`](https://github.com/ngentil/LoRat/commit/d361e64)
+
+### 32. The lock drops when the car drives off
+
+**The test.** On 26 December, slow mode, 0.1.45 on both, 20 dBm on both. The TX was indoors at a desk. The RX was inside a car on a battery bank, with houses in between. The TX sent it a check every few seconds. Distances are straight lines off a map, so they're rough.
+
+| Distance | Result |
+|---|---|
+| About 20 metres | 47 of 47 answered, 43 first try |
+| About 50 to 60 metres | 32 of 33, 31 first try |
+| About 60 metres, second time | 30 of 31, 24 first try |
+| About 90 metres | No lock in about 2½ minutes |
+| About 100 metres | Can't say: the RX was restarted too often to tell |
+| About 180 metres | No lock. The TX heard the RX several times, but the RX never heard the TX |
+
+So **about 60 metres, from inside a parked car.** It's one evening, one pair of boards and their own small antennas. It isn't a range test against ESP-NOW.
+
+**Problem.** The lock dropped nearly every time the car drove off, four times in all. It went straight from clear to silent, with no fading first. The cause isn't known. After the drive home it took 308 seconds to lock again.
+
+**The frequencies wander.** The offset between the boards went from about 16.7 to 22.4 kHz during the evening, as they warmed up and cooled down. After a restart it could be up to 5 kHz from where it was saved, which makes a lock slow to come back: 34 to 312 seconds.
+
+**Standing still it's solid.** Afterwards, with the car parked about 20 metres away, 0.1.46 on the TX and 0.1.45 on the RX, 900 of 900 messages were answered in 29 rounds at different settings, 877 of them first try, with no drops:
+
+- 0 dBm still worked, 25 of 25, either way round. So there's at least 20 dB in hand over that distance, by the maker's scale.
+- Every gain from 35 to 70 worked there, though above 40 it was less clear. Two rooms apart, 50 lost the link ([29](#29-too-loud-not-too-quiet)).
+
+**Seen on the way, and still open.**
+
+- The RX's self test at start-up once said its message patterns didn't match the test vectors. It worked normally after that.
+- On the RX's second USB socket, replies arrived with the start cut off.
+
+**Next.** Find why moving drops the lock, follow the offset as it wanders, and try an external antenna.
 
 ### 12. App and build faults
 

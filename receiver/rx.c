@@ -170,15 +170,25 @@ void rx_tone(rx_t *r, tone_t *best, int skip) {
   if (!r->mem.tone) return;
   float *sum = (float *)r->mem.tone;
   uint8_t *up_for = r->mem.tone + ALL * sizeof *sum;   // how many of the pips each place was louder than that pip's average in, up to 255
-  static int n;
   const int pips = r->slow ? TONE_PIPS_SLOW : TONE_PIPS;
   int top = 1, up = 0;
   for (int i = 0; i < 4; i++) if (r->peak[i] > top) top = r->peak[i];
   while (top << (up + 1) < 16384) up++;
   v_window(x, (const int16_t (*)[2])r->ring + r->at, 1 << up);
+  // The resampler rounds down, so its samples sit a little below zero. On a quiet radio that's a steady tone in the middle, with ripples
+  // either side that look like a partner's. When looking for a partner, take the average off first, and both go. Not for the loudness
+  // test: a real tone in the middle would go too.
+  if (skip) {
+    int mi = 0, mq = 0;
+    for (int i = 0; i < 256; i++) { mi += x[i][0]; mq += x[i][1]; }
+    mi = (mi + 128) >> 8; mq = (mq + 128) >> 8;
+    for (int i = 0; i < 512; i++) { x[i][0] = (int16_t)(x[i][0] - mi); x[i][1] = (int16_t)(x[i][1] - mq); }
+  }
   v_fft512(x, (const int16_t (*)[2])TW);
-  if (n >= pips) n = 0;
-  if (!n) { memset(r->mem.tone, 0, TONESIZE); }
+  // After a while away (sending, or tuned somewhere else) start again: what's left of an old tone would look like a new one
+  if (r->tone_n >= pips || r->tick - r->tone_tick > TONE_GAP) r->tone_n = 0;
+  r->tone_tick = r->tick;
+  if (!r->tone_n) { memset(r->mem.tone, 0, TONESIZE); }
   const float back = 4.0f / (float)(1u << 2 * up) / (32768.0f * 32768.0f);      // to a share of full scale
   static const uint8_t R[8] = {0, 4, 2, 6, 1, 5, 3, 7};      // the FFT leaves its answers in bit-reversed order
 #define WHERE(i) (R[((i) - MID) & 7] << 6 | R[((i) - MID) >> 3 & 7] << 3 | R[((i) - MID) >> 6 & 7])
@@ -193,7 +203,7 @@ void rx_tone(rx_t *r, tone_t *best, int skip) {
     sum[i] += now * back;
     if (now > all && up_for[i] < 255) up_for[i]++;
   }
-  if (++n < pips) return;
+  if (++r->tone_n < pips) return;
   // Noise alone beats the average in 37 pips of 100. A steady tone does it in most of them, and one hop of a message in hardly any
   const int most = r->slow ? pips * 46 / 100 : pips * 60 / 100;
   int b = 0;

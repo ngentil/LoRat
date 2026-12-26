@@ -66,6 +66,7 @@ typedef struct {
   int at;                             // where the next sample goes
   int tick;                           // quarter pips since the start
   int slow;                           // slow mode: every pip is held four times as long, and so is everything counted in ticks
+  int tone_n, tone_tick;              // rx_tone: how many pips are added up, and when the last one was
   int sub;                            // slow mode: quarters of a normal pip taken towards the next tick
   int16_t usual[2][BINS] ALIGNED;             // how loud each bin usually is, x16. [0]: on the spots, [1]: half way between
   uint8_t loud[2][BINS] ALIGNED;              // how loud it is now, against that
@@ -145,6 +146,7 @@ typedef struct { int halves, db10, noise10; } tone_t;    // half spots from the 
 // The resampler rounds down, which on a quiet radio, a few steps high, shows as a steady tone right in the middle. With skip set, anything within
 // TONE_SKIP half spots (1.4 kHz) of the middle is left out. A partner that close is heard without looking for its tone.
 #define TONE_SKIP 6
+#define TONE_GAP 64                     // ticks: longer than a break or a change of frequency, shorter than sending anything
 void rx_tone(rx_t *r, tone_t *best, int skip);
 void rank_spots(rx_t *r, int shift);
 void add_listen(rx_t *r, int step, int pip);
