@@ -61,6 +61,8 @@ test: all ratcomms_tests
 	TB_SLOW=1 ./twoboards relock 2800 10 4
 	./twoboards relock 5000 10 1
 	TB_SLOW=1 ./twoboards relock 5000 10 8
+	./twoboards settles
+	TB_SLOW=1 ./twoboards settles
 	./twoboards tone
 	TB_LSB=1 ./twoboards alone
 	TB_LSB=1 TB_SLOW=1 ./twoboards alone

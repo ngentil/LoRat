@@ -69,6 +69,7 @@ typedef struct {
   int16_t tone_n, tone_not;           // rx_tone: how many pips are added up, and with skip, a place to leave out too, in half spots (0: none)
   int tone_tick;                      // when the last pip was added
   int sub;                            // slow mode: quarters of a normal pip taken towards the next tick
+  int spectra;                        // worked out since the start, up to 2000: is "usual" settled?
   int16_t usual[2][BINS] ALIGNED;             // how loud each bin usually is, x16. [0]: on the spots, [1]: half way between
   uint8_t loud[2][BINS] ALIGNED;              // how loud it is now, against that
   uint16_t points[SPOTS];             // score for each spot, for the row being added up

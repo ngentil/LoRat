@@ -175,6 +175,8 @@ static void boot(int who, const char *name, const char *other, int tx) {
   b->timer_shift = 0; memset(&b->keep, 0, sizeof b->keep);
   b->a.ch.raw = b->a.ch.tick_raw = b->a.ch.phase = now;   // the board's timeline is the same clock as everyone's
   b->alive = 1; b->deaf = b->idle = 0; b->run_from = now;
+  // TB_LATE: the radio starts this many ms after the board's clock does, as on a real board
+  if (getenv("TB_LATE")) { b->idle = 1; b->idle_until = now + (uint64_t)atoi(getenv("TB_LATE")) * (RAW_HZ / 1000); }
 }
 // The work of reading, in the time a real board has left in slow mode: about a tenth of core 0 and four tenths of core 1, by the load
 // it measured. At normal speed a real board can't keep up yet, so there it's done at once and only the protocol is tested.
@@ -776,6 +778,22 @@ static int checkins(void) {
 }
 #endif
 
+// The radio starts 1.2 s after the board's clock, as on a real board. 3 s later, does the receiver know how loud the noise usually is? If not,
+// everything looks as loud as can be, nothing stands out, and it's deaf to every message until it has crept there.
+static int settles(void) {
+  setenv("TB_LATE", "1200", 1);
+  quiet[0] = quiet[1] = 1;
+  boot(0, "1a2b3c4d", "5e6f7081", 1);
+  boot(1, "5e6f7081", "1a2b3c4d", 0);
+  run_for(4.2);
+  int full = 0;
+  for (int i = 0; i < BINS; i++) full += B[0].a.ch.rx.loud[0][i] == 255;
+  double t = 4.2;
+  for (; full > BINS / 2 && t < 120; t += 1) { run_for(1); full = 0; for (int i = 0; i < BINS; i++) full += B[0].a.ch.rx.loud[0][i] == 255; }
+  printf("late start: knows the usual noise %.1f s after the clock started\n", t);
+  return t > 5;
+}
+
 int main(int argc, char **argv) {
   if (argc < 2) { fprintf(stderr, "usage: twoboards messages <n> <dB> | attacks | powercut\n"); return 2; }
   slow_mode = getenv("TB_SLOW") != 0;
@@ -795,6 +813,7 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "clockjump")) { keep_off = argc > 2 && !strcmp(argv[2], "nofix"); return clockjump(); }
   if (!strcmp(argv[1], "find")) return find(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10);
   if (!strcmp(argv[1], "tone")) return tone();
+  if (!strcmp(argv[1], "settles")) return settles();
   if (!strcmp(argv[1], "alone")) return alone();
   if (!strcmp(argv[1], "handover")) return handover(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10);
   if (!strcmp(argv[1], "pilot")) return pilot(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10, argc > 5);

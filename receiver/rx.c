@@ -150,9 +150,11 @@ void spectrum(rx_t *r) {
       int a = o[0], b = o[1];
       *d++ = log16(a * a + b * b) - less;
     }
-    if (r->tick < 8) for (int i = 0; i < BINS; i++) r->usual[h][i] = db[i] * 16;
+    // Not by the tick: a board's clock has been going for a second by the time its radio starts, so its first tick isn't near 0
+    if (r->spectra < 8) for (int i = 0; i < BINS; i++) r->usual[h][i] = db[i] * 16;
     v_levels(db, r->usual[h], r->loud[h]);
   }
+  if (r->spectra < 2000) r->spectra++;
 }
 // Tenths of a dB, within 0.03 dB. The board's build has no room for the library's log.
 static int tenths_db(float v) {
@@ -521,7 +523,7 @@ void rx_quarter(rx_t *r, const int16_t (*x)[2]) {
   }
   if (!r->reading) {
     if (!r->slow) spectrum(r);
-    if (r->tick < (r->slow ? 500 : 2000)) return;                           // let "usual" settle after power-up
+    if (r->spectra < (r->slow ? 500 : 2000)) return;                         // let "usual" settle after power-up
     rank_all(r, 0); rank_all(r, 1);
     add_listen(r, r->tick & 3, r->tick >> 2);
     if (r->wait && !--r->wait) {                          // looked a little further for a better fit
