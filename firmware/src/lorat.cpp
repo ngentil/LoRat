@@ -54,6 +54,7 @@ struct Cfg {
   int gain;                      // how hard the radio listens, GAIN_LOW to 76. 0 = GAIN_USUAL
   bool sw;                       // Let LoRat switch outputs
   uint32_t dummyS;               // dummy messages: average gap in seconds, 0 = off
+  int reportMin;                 // ask every peer for a full report this often, in minutes. 0 = off
   int missingMin;
   int32_t xtal[PROTO_PEERS]; bool hasXtal[PROTO_PEERS];   // each partner's crystal, found when pairing
 };
@@ -270,6 +271,7 @@ static const char *configFrom(const jdoc_t *d, int o, Cfg &c, bool wipeLists) {
     if ((t = json_get(d, lo, "khz")) >= 0) c.khz = (uint32_t)json_int(d, t, 0);
     if ((t = json_get(d, lo, "switch")) >= 0) c.sw = json_bool(d, t, 0);
     if ((t = json_get(d, lo, "dummy_s")) >= 0) c.dummyS = (uint32_t)json_int(d, t, 0);
+    if ((t = json_get(d, lo, "report_min")) >= 0) c.reportMin = (int)json_int(d, t, 0);
     if ((t = json_get(d, lo, "dbm")) >= 0) c.dbm = (int)json_int(d, t, 0);
     if ((t = json_get(d, lo, "boost")) >= 0) c.boost = (int)json_int(d, t, 0);
     if ((t = json_get(d, lo, "slow")) >= 0) c.slow = json_bool(d, t, 0);
@@ -301,6 +303,7 @@ static const char *configFrom(const jdoc_t *d, int o, Cfg &c, bool wipeLists) {
   if (c.dbm < 0 || c.dbm > 20) return "power is 0 to 20 dBm by the maker's scale";
   if (c.boost < 0 || c.boost > 14) return "boost is 0 to 14";
   if (c.gain && (c.gain < GAIN_LOW || c.gain > 76)) return "RX gain is 20 to 76";
+  if (c.reportMin && (c.reportMin < 5 || c.reportMin > 1440)) return "report_min is 0 for off, or 5 to 1440 minutes";
   if (c.autoMode < AUTO_OFF || c.autoMode > AUTO_ON) return "auto is 0 off, 1 watch or 2 on";
   if (c.autoMode && c.nPeers > 1) return "Automatic power and gain only works with one peer so far";
   if (c.hasAutoSet) { const char *e = auto_check((const auto_set_t *)c.autoSet); if (e) return e; }
@@ -382,6 +385,7 @@ static void configTo(jw_t *w, const Cfg &c, bool withKey) {
   if (c.hasAutoSet) { jw_arr(w, "auto_set"); for (int i = 0; i < AUTO_NUMBERS; i++) jw_int(w, 0, c.autoSet[i]); jw_end_arr(w); }
   jw_bool(w, "switch", c.sw);
   jw_uint(w, "dummy_s", c.dummyS);
+  if (c.reportMin) jw_int(w, "report_min", c.reportMin);
   if (withKey) {
     jw_arr(w, "xtal");
     for (int i = 0; i < c.nPeers; i++) { if (c.hasXtal[i]) jw_int(w, 0, c.xtal[i]); else jw_raw(w, 0, "null", 4); }
@@ -554,6 +558,7 @@ static void settle() { settleFrom = hw_ms(); A.settle_until = (settleFrom + SETT
 // ---- what comes in over the air ------------------------------------------------------------------------------------
 static int peerOfNode(uint32_t id) { for (int i = 0; i < P.npeer; i++) if (idOf(P.peer[i].name) == id) return i; return -1; }
 
+static int reportAct(int peer, const uint8_t *msg, int len, uint32_t now, uint8_t *ans);
 static int act(proto_t *p, int peer, const uint8_t *msg, int len, uint8_t *ans) {
   (void)p;
   uint32_t now = hw_ms();
@@ -578,9 +583,76 @@ static int act(proto_t *p, int peer, const uint8_t *msg, int len, uint8_t *ans) 
   case B_CHAT: ans[0] = chat ? (uint8_t)chat_heard(chat, peer, msg, len, hw_ms()) : (uint8_t)ANS_REFUSED; return 1;
   case B_LEVELS: return levelsAct(peer, msg, len, ans);
   case B_RESTART: return byeAct(peer, msg, len, now, ans);
+  case B_REPORT: return reportAct(peer, msg, len, now, ans);
   default:
     return 0;                                                       // unknown: "unknown", and nothing is done
   }
+}
+
+// ---- full reports ---------------------------------------------------------------------------------------------------
+// A board asks each of its peers for everything it can say, every so often, and keeps the last day of answers. Slow mode takes 24 bytes at
+// most, so it's two pages. The question carries how well the asker hears the peer, like a signal message. docs/PROTOCOL.md has the bytes.
+#define REPORT_PAGES 2
+#define REPORT_BYTES 24
+#define REPORT_KEEP 96                  // a day, at one every 15 minutes
+struct ReportRow { uint32_t ms; uint8_t got, snr, dbm, page[REPORT_PAGES][REPORT_BYTES]; };   // got: a bit for each page. snr, dbm: how we heard it
+struct Reports {
+  ReportRow row[PROTO_PEERS][REPORT_KEEP]; int n[PROTO_PEERS], at[PROTO_PEERS];   // at: the newest
+  uint32_t asked[PROTO_PEERS], answered[PROTO_PEERS];                             // pages
+  bool old[PROTO_PEERS];                // its firmware doesn't know the question
+  char forNode[PROTO_PEERS][9];         // whose rows they are
+  uint8_t low[PROTO_PEERS], high[PROTO_PEERS]; uint32_t seen[PROTO_PEERS];        // the worst and best we've heard each peer since it last asked
+  int hot, cold;                        // chip temperature since power-up, x10
+  hw_stats_t hw;                        // kept ready: an answer has to go out quickly
+  bool on; int peer, page; uint32_t next;
+};
+static Reports *reports;                // in PSRAM, after the chat (0 without PSRAM)
+static void put16(uint8_t *b, uint32_t v) { if (v > 65535) v = 65535; b[0] = (uint8_t)(v >> 8); b[1] = (uint8_t)v; }
+static uint8_t cap8(long v) { return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
+static uint32_t lockedMs(const peer_t &q, uint32_t now) { return q.lock_state == 2 ? now - q.lock_from_ms - q.lock_took_ms : 0; }
+static uint32_t versionEnd() {              // 0.1.48: 48
+  uint32_t n = 0;
+  const char *v = strrchr(FW_VERSION, '.');
+  for (v = v ? v + 1 : ""; *v >= '0' && *v <= '9'; v++) n = n * 10 + (uint32_t)(*v - '0');
+  return n;
+}
+static void reportsJson(jw_t *w, uint32_t now);
+static void reportDay(jw_t *w, int i, uint32_t now);
+static int reportAct(int peer, const uint8_t *msg, int len, uint32_t now, uint8_t *ans) {
+  if (!reports || len < 2 || msg[1] >= REPORT_PAGES) { ans[0] = ANS_REFUSED; return 1; }
+  peer_t &q = P.peer[peer];
+  Reports &r = *reports;
+  if (len >= 4 && msg[3]) { q.dbm_tx = (int16_t)(msg[2] - 150); q.snr2_tx = msg[3]; }
+  memset(ans, 0, REPORT_BYTES);
+  ans[0] = ANS_DONE; ans[1] = msg[1];
+  if (msg[1] == 0) {
+    uint32_t drops = 0;
+    for (int i = 0; i < P.npeer; i++) drops += P.peer[i].drops;
+    const uint32_t up = now / 60000;
+    ans[2] = cap8(lastTemp / 10 + 40); ans[3] = cap8(r.hot / 10 + 40); ans[4] = cap8(r.cold / 10 + 40);
+    ans[5] = (uint8_t)(up >> 16); ans[6] = (uint8_t)(up >> 8); ans[7] = (uint8_t)up;
+    ans[8] = cap8((long)drops);
+    ans[9] = (uint8_t)((P.has_clock ? 1 : 0) | (cfg.slow ? 2 : 0) | (cfg.sw ? 4 : 0) | (tooHot ? 8 : 0) | AU.mode << 4);
+    ans[10] = cap8(lorat_tx_dbm()); ans[11] = cap8(gainNow());
+    ans[12] = cap8(q.dbm_rx + 150); ans[13] = cap8(q.snr2_rx);
+    ans[14] = r.seen[peer] ? r.low[peer] : ans[13]; ans[15] = r.seen[peer] ? r.high[peer] : ans[13];
+    const int off = q.has_xtal ? (int)(q.xtal_hz / 10) : 0;
+    ans[16] = (uint8_t)((unsigned)off >> 8); ans[17] = (uint8_t)off;
+    put16(ans + 18, lockedMs(q, now) / 60000);
+    put16(ans + 20, (q.lock_took_ms + 500) / 1000);
+    put16(ans + 22, versionEnd());
+    r.seen[peer] = 0;                                      // the next report's worst and best start here
+    return REPORT_BYTES;
+  }
+  put16(ans + 2, q.first_try); put16(ans + 4, q.after5); put16(ans + 6, q.no_answer);
+  put16(ans + 8, P.acted); put16(ans + 10, P.repeats);
+  ans[12] = cap8(r.hw.core0_busy_pct); ans[13] = cap8(r.hw.core1_busy_pct); ans[14] = cap8(r.hw.heard_pct);
+  put16(ans + 15, r.hw.run_fails); put16(ans + 17, r.hw.late_sends);
+  ans[19] = cap8(r.hw.clock_jumps);
+  for (int i = 0; i < cfg.nIn && i < 8; i++) ans[20] |= (uint8_t)(inState[i] << i);
+  for (int i = 0; i < cfg.nOut && i < 8; i++) ans[21] |= (uint8_t)(outDriven[i] << i);
+  put16(ans + 22, wouldCount);
+  return REPORT_BYTES;
 }
 
 // ---- inputs, outputs, the router ------------------------------------------------------------------------------------
@@ -1149,6 +1221,23 @@ static void handleLine(const char *line, int n) {
       if (err) return replyError(err);
       return replyOk();
     }
+    // Full reports. Alone: the last one from each peer. "now":true asks for one from each of them. "day" with a node: what it said all day
+    if (!strcmp(what, "reports")) {
+      if (!reports) return replyError("This board has no PSRAM: LoRat needs an ESP32-S3 N16R8");
+      if (!linkUp) return replyError("This board isn't set up with a peer yet");
+      if (json_bool(&d, json_get(&d, 0, "now"), 0) && !reports->on) {
+        if (!radioUp) return replyError("The radio didn't start");
+        if (tooHot) return replyError("The chip is too hot to send. Let it cool down");
+        reports->on = true; reports->peer = reports->page = 0;
+        if (cfg.reportMin) reports->next = (now + cfg.reportMin * 60000u) | 1;
+      }
+      startOk(&w);
+      if (json_bool(&d, json_get(&d, 0, "day"), 0)) {
+        if (peer < 0) return replyError("That board isn't one of this board's peers");
+        reportDay(&w, peer, now);
+      } else reportsJson(&w, now);
+      jw_end_obj(&w); return send(&w);
+    }
     if (!strcmp(what, "chat")) {                       // with text: queues it. Without: what's been said since "after", as much as fits
       if (!chat) return replyError("This board has no PSRAM: LoRat needs an ESP32-S3 N16R8");
       if (json_bool(&d, json_get(&d, 0, "clear"), 0)) chat_clear(chat);
@@ -1230,6 +1319,18 @@ static void handleLine(const char *line, int n) {
       if (boost > triedBoost) triedBoost = boost;
       startOk(&w); jw_uint(&w, "ms", (unsigned long)ms); jw_int(&w, "dbm", cfg.dbm); jw_int(&w, "boost", boost); jw_int(&w, "sensor", sensor); jw_uint(&w, "khz", fcHz / 1000); jw_end_obj(&w); return send(&w);
     }
+    if (!strcmp(what, "receiver")) {
+      // For tests: the receive filter and the gain stages, until the next restart. With nothing in it, it says what they are
+      const int f = (int)json_int(&d, json_get(&d, 0, "filter"), -1), a = (int)json_int(&d, json_get(&d, 0, "coarse"), -2),
+                b = (int)json_int(&d, json_get(&d, 0, "fine"), -2);
+      if (f < -1 || f > 60) return replyError("filter is 0 to 60");
+      if (a < -2 || a > 127 || b < -2 || b > 511) return replyError("coarse is 0 to 127, fine 0 to 511, or -1 for the gain table");
+      if (!radioUp) return replyError("The radio didn't start");
+      int got[4];
+      if (!hw_receiver(f, a, b, got)) return replyError("The radio didn't take that");
+      startOk(&w); jw_int(&w, "filter", got[0]); jw_int(&w, "coarse", got[1]); jw_int(&w, "fine", got[2]); jw_int(&w, "filter_20mhz", got[3]);
+      jw_end_obj(&w); return send(&w);
+    }
     if (!strcmp(what, "strongest")) {
       // Every power step in turn, weakest first, 0.14 s each, with the chip's own power reading for each one
       if (!radioUp) return replyError("The radio didn't start");
@@ -1298,11 +1399,125 @@ void lorat_serial_byte(int c) {
 int lorat_line_waiting(void) { return lineN > 0; }
 
 #define JSON_WORK 6000
+#define CHAT_WORK ((JSON_WORK + sizeof(chat_t) + 7) & ~(size_t)7)
+static_assert(CHAT_WORK + sizeof(Reports) <= LORAT_WORK, "room for the reports");
+// What a report is made from, kept up to date between them
+static void reportKeep(uint32_t now) {
+  if (!reports) return;
+  Reports &r = *reports;
+  static uint32_t hwAt;
+  if (!hwAt || now - hwAt > 10000) {
+    hwAt = now | 1; hw_stats(&r.hw);
+    if (lastTemp > -1000) { if (lastTemp > r.hot) r.hot = lastTemp; if (lastTemp < r.cold) r.cold = lastTemp; }
+  }
+  for (int i = 0; i < P.npeer; i++) {
+    const peer_t &q = P.peer[i];
+    if (!q.heard_ms || q.heard_ms == r.seen[i] || !q.snr2_rx) continue;
+    const uint8_t s = cap8(q.snr2_rx);
+    if (!r.seen[i]) r.low[i] = r.high[i] = s;
+    if (s < r.low[i]) r.low[i] = s;
+    if (s > r.high[i]) r.high[i] = s;
+    r.seen[i] = q.heard_ms;
+  }
+}
+// Asks for the next page when nothing else wants the radio. A peer that isn't locked is passed over: its last report just gets older.
+static void reportPoll(uint32_t now) {
+  if (!reports) return;
+  Reports &r = *reports;
+  for (int i = 0; i < P.npeer; i++) if (strcmp(r.forNode[i], P.peer[i].name)) {     // a different board now
+    memcpy(r.forNode[i], P.peer[i].name, 9); r.n[i] = r.at[i] = 0; r.asked[i] = r.answered[i] = 0; r.old[i] = false; r.seen[i] = 0;
+  }
+  if (!r.on) {
+    if (!cfg.reportMin) { r.next = 0; return; }
+    if (!r.next) r.next = (now + 60000) | 1;               // the first one a minute after power-up
+    if ((int32_t)(now - r.next) < 0) return;
+    r.next = (now + cfg.reportMin * 60000u) | 1; r.on = true; r.peer = r.page = 0;
+  }
+  if (!linkUp || r.peer >= P.npeer) { r.on = false; return; }
+  if (!radioUp || tooHot || !proto_free(&P) || P.have_done || inQn || tool.waiting || range.on || lt.on || trial.on || bye.on) return;
+  const peer_t &q = P.peer[r.peer];
+  if (!q.has_sess || !q.reached) { r.peer++; r.page = 0; return; }
+  const uint8_t m[4] = {B_REPORT, (uint8_t)r.page, cap8(q.dbm_rx + 150), cap8(q.snr2_rx)};
+  if (proto_send(&P, r.peer, m, 4, now)) r.asked[r.peer]++;
+}
+static void reportDone(const proto_done_t &dn, uint32_t now) {
+  if (!reports || !reports->on || dn.peer != reports->peer) return;
+  Reports &r = *reports;
+  const int i = dn.peer, page = dn.msg[1];
+  const bool good = dn.result == R_ANSWERED && dn.ans_len == REPORT_BYTES && dn.ans[0] == ANS_DONE && dn.ans[1] == page;
+  if (dn.result == R_ANSWERED) r.old[i] = !good && dn.ans[0] == ANS_UNKNOWN;
+  if (good) {
+    r.answered[i]++;
+    if (page == 0 || !r.n[i]) {
+      r.at[i] = r.n[i] ? (r.at[i] + 1) % REPORT_KEEP : 0;
+      if (r.n[i] < REPORT_KEEP) r.n[i]++;
+      memset(&r.row[i][r.at[i]], 0, sizeof(ReportRow));
+      r.row[i][r.at[i]].ms = now;
+    }
+    ReportRow &w = r.row[i][r.at[i]];
+    memcpy(w.page[page], dn.ans, REPORT_BYTES); w.got |= (uint8_t)(1 << page);
+    w.snr = cap8(P.peer[i].snr2_rx); w.dbm = cap8(P.peer[i].dbm_rx + 150);
+  }
+  if (good && page + 1 < REPORT_PAGES) r.page++;
+  else { r.peer++; r.page = 0; }                           // no answer: leave the rest for next time
+}
+static int get16(const uint8_t *b) { return b[0] << 8 | b[1]; }
+static void reportsJson(jw_t *w, uint32_t now) {
+  Reports &r = *reports;
+  jw_int(w, "every_min", cfg.reportMin); jw_bool(w, "asking", r.on);
+  if (cfg.reportMin && r.next && !r.on) jw_int(w, "next_s", (int32_t)(r.next - now) > 0 ? (long)((r.next - now) / 1000) : 0);
+  jw_arr(w, "boards");
+  for (int i = 0; i < P.npeer; i++) {
+    jw_obj(w); jw_str(w, "node", P.peer[i].name); jw_bool(w, "locked", P.peer[i].has_sess && P.peer[i].reached);
+    jw_uint(w, "asked", r.asked[i]); jw_uint(w, "answered", r.answered[i]); jw_int(w, "kept", r.n[i]);
+    if (r.old[i]) jw_bool(w, "old", 1);
+    if (r.n[i]) {
+      const ReportRow &x = r.row[i][r.at[i]];
+      const uint8_t *a = x.page[0], *b = x.page[1];
+      jw_uint(w, "age_s", (now - x.ms) / 1000);
+      if (x.got & 1) {
+        jw_int(w, "temp_c", a[2] - 40); jw_int(w, "temp_max", a[3] - 40); jw_int(w, "temp_min", a[4] - 40);
+        jw_int(w, "up_min", a[5] << 16 | a[6] << 8 | a[7]); jw_int(w, "drops", a[8]);
+        jw_bool(w, "clock", a[9] & 1); jw_bool(w, "slow", a[9] >> 1 & 1); jw_bool(w, "switch", a[9] >> 2 & 1); jw_bool(w, "too_hot", a[9] >> 3 & 1); jw_int(w, "auto", a[9] >> 4 & 3);
+        jw_int(w, "power_dbm", a[10]); jw_int(w, "gain", a[11]);
+        jw_int(w, "rssi", a[12] - 150); jw_int(w, "snr_x2", a[13]); jw_int(w, "snr_min_x2", a[14]); jw_int(w, "snr_max_x2", a[15]);
+        jw_int(w, "offset_hz", (int16_t)get16(a + 16) * 10); jw_int(w, "locked_min", get16(a + 18)); jw_int(w, "lock_took_s", get16(a + 20)); jw_int(w, "build", get16(a + 22));
+        jw_int(w, "our_rssi", x.dbm - 150); jw_int(w, "our_snr_x2", x.snr);
+      }
+      if (x.got & 2) {
+        jw_int(w, "first_try", get16(b + 2)); jw_int(w, "after_5", get16(b + 4)); jw_int(w, "no_answer", get16(b + 6));
+        jw_int(w, "heard", get16(b + 8)); jw_int(w, "repeats", get16(b + 10));
+        jw_int(w, "core0_pct", b[12]); jw_int(w, "core1_pct", b[13]); jw_int(w, "duty_pct", b[14]);
+        jw_int(w, "run_fails", get16(b + 15)); jw_int(w, "late_sends", get16(b + 17)); jw_int(w, "clock_jumps", b[19]);
+        jw_int(w, "inputs", b[20]); jw_int(w, "outputs", b[21]); jw_int(w, "would", get16(b + 22));
+      }
+    }
+    jw_end_obj(w);
+  }
+  jw_end_arr(w);
+}
+// One peer's day, oldest first: [minutes ago, temperature, its clarity, our clarity, drops, offset in Hz]
+static void reportDay(jw_t *w, int i, uint32_t now) {
+  Reports &r = *reports;
+  jw_str(w, "node", P.peer[i].name);
+  jw_arr(w, "day");
+  for (int k = r.n[i] - 1; k >= 0; k--) {
+    const ReportRow &x = r.row[i][(r.at[i] - k + REPORT_KEEP) % REPORT_KEEP];
+    if (!(x.got & 1)) continue;
+    jw_arr(w, 0);
+    jw_uint(w, 0, (now - x.ms) / 60000); jw_int(w, 0, x.page[0][2] - 40); jw_int(w, 0, x.page[0][13]); jw_int(w, 0, x.snr); jw_int(w, 0, x.page[0][8]);
+    jw_int(w, 0, (int16_t)get16(x.page[0] + 16) * 10);
+    jw_end_arr(w);
+  }
+  jw_end_arr(w);
+}
 static_assert(sizeof(jtok_t) * 300 <= JSON_WORK && JSON_WORK + sizeof(chat_t) <= LORAT_WORK, "room for the JSON and the chat");
 void lorat_init(const rx_mem_t *mem, void *work) {
   toks = (jtok_t *)work;
   chat = mem && work ? (chat_t *)((char *)work + JSON_WORK) : nullptr;
   if (chat) chat_init(chat, hw_random());
+  reports = chat ? (Reports *)((char *)work + CHAT_WORK) : nullptr;
+  if (reports) { memset(reports, 0, sizeof *reports); reports->hot = -1000; reports->cold = 10000; }
   if (mem) MEM = *mem;
   uint8_t mac[6]; hw_mac(mac);
   nodeId = (uint32_t)mac[2] << 24 | mac[3] << 16 | mac[4] << 8 | mac[5];
@@ -1455,11 +1670,13 @@ void lorat_loop(void) {
       if (++next >= P.npeer) { next = 0; memmove(inQ, inQ + 1, (size_t)(--inQn) * 2); }
     }
   }
+  reportKeep(now);
   chatPoll(now);
   P.check_on = !tooHot;
   levelsPoll(now);
   autoPoll(now);
   if (!tooHot) levelsPing(now);
+  reportPoll(now);
   if (P.check_ok) { missingWatch.heard(idOf(P.peer[P.check_ok - 1].name), now); P.check_ok = 0; }
   // a message finished
   if (P.have_done) {
@@ -1470,6 +1687,7 @@ void lorat_loop(void) {
       saveConfig();
     }
     if (chat && dn.msg[0] == B_CHAT) chat_done(chat, &dn, now);
+    else if (dn.msg[0] == B_REPORT) reportDone(dn, now);
     else if (tool.waiting && dn.peer == tool.peer) {
       tool.waiting = false; tool.got = dn; tool.have = true;
       if (dn.msg[0] == B_RESTART) {

@@ -37,3 +37,4 @@ int lorat_send(const uint8_t (*spots)[64], int nsym, int dbm, int boost, int hol
 int lorat_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor);
 void lorat_turnround(uint32_t *prep_us, uint32_t *restore_us, uint32_t *prep_max_us, uint32_t *restore_max_us);
 int lorat_temp_x10(void);
+int lorat_filter_code(void);          /* the receive filter code the library worked out for a 20 MHz channel */

@@ -180,6 +180,7 @@ final class LoRat extends LivePage {
         LinearLayout l = a.list();
         if (a.store.groupOf(a.info.optString("node")) != null) a.row(l, Screens.LINK_TEST, LinkCheck.LINE, v -> LinkCheck.open(a));
         a.row(l, "Ask the other board", "Ping, signal, temperature, power, clock", v -> { mode = ASK; show(); });
+        a.row(l, "Reports", "Everything the other boards can say, by itself every 15 minutes if you like", v -> new ReportsPage(a).show());
         a.row(l, Screens.RANGE, "Walk away with one board and see how far it gets", v -> rangeTest());
         a.row(l, Screens.LONG, "A message every 30 seconds, for hours", v -> longTest());
         a.row(l, Screens.STATS, "Everything the board has counted", v -> new StatsPage(a).show());

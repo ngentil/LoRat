@@ -142,6 +142,22 @@ public class LoRatTextTest {
         slo.put("partners", new org.json.JSONArray());
         assert LoRatText.statsNow(sst, new String[0]).endsWith("No peers set up") && LoRatText.statsLink(sts, new String[0]).startsWith("No peers set up");
         assert LoRatText.statsNow(new JSONObject(), new String[0]).startsWith("The radio isn't running");
+        // Full reports
+        assert LoRatText.report(new JSONObject("{\"kept\":0,\"old\":true,\"locked\":true}"), 15).equals("It needs newer firmware to send reports");
+        assert LoRatText.report(new JSONObject("{\"kept\":0,\"locked\":false}"), 15).equals("No report yet. It isn't locked");
+        JSONObject rp = new JSONObject("{\"kept\":3,\"locked\":true,\"asked\":8,\"answered\":7,\"age_s\":70,\"temp_c\":42,\"temp_max\":69,\"temp_min\":40,\"up_min\":811,\"drops\":0,\"clock\":true,"
+                + "\"slow\":true,\"power_dbm\":20,\"gain\":40,\"rssi\":-98,\"snr_x2\":120,\"snr_min_x2\":81,\"snr_max_x2\":124,\"offset_hz\":-19680,\"locked_min\":809,\"lock_took_s\":102,\"build\":49,"
+                + "\"our_rssi\":-98,\"our_snr_x2\":103}");
+        s = LoRatText.report(rp, 15);
+        assert s.startsWith("Report from 1 min 10 s ago\n\nChip 42 °C, between 40 and 69 since power-up\nUp for 13 h 31 min") && s.contains("SNR 60.0 dB (40.5 dB to 62.0 dB since")
+                && s.contains("CFO -19.7 kHz") && s.contains("second half") && s.endsWith("7 of 8") : s;
+        rp.put("first_try", 5).put("after_5", 1).put("no_answer", 0).put("inputs", 5).put("outputs", 0).put("age_s", 2300);
+        s = LoRatText.report(rp, 15);
+        assert s.startsWith("⚠ Gone quiet") && s.contains("Inputs on: 1, 3. Outputs on: none") && !s.contains("second half") : s;
+        assert !LoRatText.reportLate(rp, 0) && !LoRatText.reportLate(rp, 60);
+        s = LoRatText.reportDay(new JSONObject("{\"day\":[[30,40,100,90,0,18990],[15,69,81,103,0,21510],[0,42,120,99,0,19680]]}"));
+        assert s.startsWith("3 reports over 30 min 0 s\nChip 40 to 69 °C") && s.endsWith("CFO +19.0 to +21.5 kHz") : s;
+        assert LoRatText.reportDay(null).isEmpty();
         System.out.println("LoRatText ok");
     }
 }

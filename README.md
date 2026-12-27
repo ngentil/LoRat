@@ -6,7 +6,7 @@
 
 One board says "on". The other checks it, answers, and switches a light, a pump or a gate. It's slow on purpose, trading speed for range and security. The name is short for **Low Rate Authenticated Tones**, and it's an experiment. The target is two to three times the range of ESP-NOW.
 
-> **Status: early board testing.** By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked. A first lock, with neither knowing the other's frequency, took under 2 minutes in 9 of 16 tries. With one board in a parked car they reached about 60 metres, but driving off drops the lock. Too much RX gain can lose the link, and nobody has shown a lock lasting for days. Don't use it to control anything real.
+> **Status: early board testing.** By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked. A first lock, with neither knowing the other's frequency, took under 2 minutes in 9 of the latest 12 tries, and 138 seconds at worst. With one board in a parked car they reached about 60 metres, but driving off drops the lock. Too much RX gain can lose the link, and the longest lock so far is about 15 hours. Don't use it to control anything real.
 
 | | |
 |---|---|
@@ -85,7 +85,10 @@ The right-hand column is only filled in from a board's own log.
 | Messages answered, desk to a parked car, about 20 metres | | 900 of 900, 97% first try, at gain 35 to 70 |
 | Furthest it has worked, from inside a parked car | | About 60 metres |
 | Lock after a restart, frequency roughly known | | Under 2 minutes, 8 times out of 9. The other took 153 seconds |
-| Longest a lock has been watched | | 1 hour 14 minutes, no drops |
+| Longest a lock has been watched | | About 15 hours, no drops |
+| Clarity with the receive filter narrowed, out of about 128 | | 125, up from 106, at the TX only |
+| TX power at the usual setting, by the chip's own reading | | 19.6 dBm. Not measured at the antenna |
+| Full reports answered | 4 of 4 | Not yet |
 | A 140-character chat message | About 145 seconds. Up to 7 minutes if both sides send one at once | About 4 minutes, once |
 | Lowest TX power that works, two rooms apart | | 0 dBm, the least there is, either way |
 | Work for the busiest core | About 48%, down from 92% | 38% |
@@ -101,7 +104,8 @@ The right-hand column is only filled in from a board's own log.
 | The same, with the fix in 0.1.44 | 26 to 76 seconds | 694 seconds, once |
 | The same, ignoring the false tone | 34 to 44 seconds | 89 to 172 seconds, 7 of 10 under 2 minutes, with the fix on the TX only |
 | The same, no longer getting in its own way | 26 to 54 seconds | 95 to 165 seconds, 2 of 6 under 2 minutes, with the fix on the TX only |
-| The same, with a steady tone near the TX and an older RX | 32 to 52 seconds with a fix, 32 to 350 without | Not yet |
+| The same, with a steady tone near the TX | 32 to 52 seconds with a fix, 32 to 350 without, and an older RX | No quicker with the fix: 8 of 12 under 2 minutes with it, 9 of 12 without |
+| First lock with the receive filter narrowed | | No quicker: 4 of 6 under 2 minutes, and 5 of 6 without |
 | **Either mode** | | |
 | Pings answered after the chip's clock jumps | All 16, up from none | An RX's clock jumped twice, before the fix |
 | Automatic power and gain | Settles, and holds the lock | Not yet |
@@ -113,11 +117,11 @@ The main things that have gone wrong up to now. The causes, fixes and commits ar
 | Problem | Where it's at |
 |---|---|
 | **Too loud:** a high RX gain lost the link, and turning the power down made it clearer | Gain 35 to 40 works on real boards. The cause isn't proven |
-| **A first lock:** two real boards took over 11 minutes to find each other. They were chasing a false tone made by rounding | Under 2 minutes in 9 of 16 tries on real boards. Interference from a clock nearby slows it too. A fix for that is simulated |
-| **Tone strength:** the chip's test tone may be too weak to beat ESP-NOW | Strong enough for two rooms at the lowest power. Not measured yet |
-| **Keeping a lock:** real boards locked and answered pings, but not for long | Much better at the right gain: over an hour with no drops, until it was ended. Longer is next |
+| **A first lock:** two real boards took over 11 minutes to find each other. They were chasing a false tone made by rounding | The latest: 9 of 12 under 2 minutes on real boards, and 138 seconds at worst. The TX hears the RX's tone early, but often misses the message behind it. Why isn't known yet |
+| **Tone strength:** the chip's test tone may be too weak to beat ESP-NOW | By the chip's own reading it's about 92 mW, close to its Wi-Fi. Not measured at the antenna |
+| **Hearing:** the radio's filter was wide open, so noise from the whole band got in | Fixed on one real board, which hears far more clearly. The other needs the new firmware |
+| **Keeping a lock:** real boards locked and answered pings, but not for long | About 15 hours with no drops, until it was ended for an update. Days are next |
 | **Range, and moving:** about 60 metres from inside a parked car. The lock drops when the car drives off | Open. The cause isn't known |
-| **Long messages:** parts of a long chat message kept failing | Fixed. One full 140-character message got through on real boards |
 | **Getting a lock back:** it took two real boards 14 minutes | Much quicker on simulated boards |
 | **A clock that jumps:** a real RX's clock jumped back 14 minutes, then forwards 35 | Put right on simulated boards. The cause isn't known |
 | **Picking the settings:** the right power and gain depend on the place | A peer can change them, which works on real boards. Picking its own needs a rethink |
@@ -126,8 +130,8 @@ The main things that have gone wrong up to now. The causes, fixes and commits ar
 
 In order. A failed step means stopping to rethink, so this can change.
 
-1. **Hold a lock in slow mode for days,** with safe settings from the start, and time a brand new pair. The target is under 2 minutes.
-2. **Measure the tone's strength** next to the chip's own Wi-Fi. If it's too weak, the plan changes. [How](docs/experiments/01-tone-power.md)
+1. **Hold a lock in slow mode for days,** with safe settings from the start, and time a brand new pair. The target is under 2 minutes. The high water mark is matching ESP-NOW's pairing.
+2. **Measure the tone's strength** next to the chip's own Wi-Fi, from outside the chip. If it's too weak, the plan changes. [How](docs/experiments/01-tone-power.md)
 3. **Find why a ping still fails** now and then, and time a first lock with the pilot carrier.
 4. **Normal mode** on real boards.
 5. **Security on air:** the right key works, and wrong keys, old recordings and flooding never do.

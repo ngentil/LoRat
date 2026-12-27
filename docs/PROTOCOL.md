@@ -82,6 +82,7 @@ The first byte says what kind of message it is. This list is public and still a 
 | 240 to 244 | ping, signal, status, time, dummy | See [built-in tools](#built-in-tools) |
 | 245 to 247 | health, levels, restart | See below |
 | 248 | chat | Part of a longer text, see [chat](#chat) |
+| 249 | report | See [full reports](#full-reports) |
 | The rest | Spare, for later | |
 
 - **A board that doesn't know a byte answers "unknown"** and does nothing. So old boards cope when new names are added.
@@ -117,6 +118,7 @@ Someone without the key can't read any of it. They can still see that something 
 | **Status** | 1 byte: battery (mains, good, low, nearly flat), health (fine, warning, fault), main output on or off, and whether it has restarted since last asked | 0.57 s |
 | **Health** | 5 bytes: the other board's chip temperature, minutes since power-up, locks dropped and clock jumps. Older firmware answers "unknown" | 1.13 s |
 | **Power and gain** | 4 bytes: the other board's TX power in dBm, boost, RX gain, and whether the last change was kept, is on trial or went back. The same message can [set them](#setting-a-peers-power-and-gain). Older firmware answers "unknown" | About 1 s |
+| **Report** | 23 bytes, in each of two halves: nearly everything the other board counts. See [full reports](#full-reports). Older firmware answers "unknown" | Not timed on a board |
 | **Restart** | 1 byte: how many seconds until it goes. It can also [start from scratch](#restarting-a-peer). Older firmware answers "unknown" | About 0.6 s |
 | **Time** | 2 bytes: the other board's clock, to about a thousandth of a second | 0.71 s |
 | **Dummy** | Nothing, and the board does nothing. Off to start with, see [below](#dummy-messages) | 0.43 s |
@@ -136,6 +138,28 @@ Someone without the key can't read any of it. They can still see that something 
 - It finds boards you've already paired, and says which ones are missing. It can't find strangers, and strangers can't use it to find you.
 - Ten boards take about 4 seconds if they all answer first time. Missing ones take longer, because each gets its five tries.
 - A board that's asleep doesn't answer.
+
+### Full reports
+
+A board can ask each of its peers for everything it can say, every so often, and keep the last day of answers. It's off to start with. `report_min` in the LoRat settings turns it on: 5 to 1440 minutes. A peer that isn't locked is passed over, and other messages go first.
+
+The question is byte 249, the half wanted (0 or 1), then the RSSI and SNR the asker hears the peer at, as in a Signal message. The answer is "done", the half, then 22 bytes. Numbers of two bytes or more have the big end first, and one that's too big stays at the most it can say.
+
+| Byte | First half (0) | Second half (1) |
+|---|---|---|
+| 2 to 4 | Chip temperature now, hottest and coldest since power-up, in °C plus 40 | 2 and 3: messages answered first try. 4 starts the next one |
+| 5 to 7 | Minutes since power-up | 4 and 5: answered after more tries. 6 and 7: not answered |
+| 8 | Locks dropped | 8 and 9: new messages heard |
+| 9 | Bits: 0 has a clock, 1 slow mode, 2 may switch outputs, 3 too hot. 4 up: automatic off, watch or on | 10 and 11: repeats heard |
+| 10, 11 | TX power in dBm, RX gain | |
+| 12, 13 | RSSI in dBm plus 150, and SNR times 2, as it hears the asker | 12 and 13: how busy cores 0 and 1 are, in percent |
+| 14, 15 | Lowest and highest SNR since the last report | 14: RX duty cycle in percent. 15 and 16: failed radio runs |
+| 16, 17 | CFO in tens of Hz, signed | 17 and 18: late sends |
+| 18, 19 | Minutes locked | 19: clock jumps |
+| 20, 21 | How long that lock took, in seconds | 20: inputs that are on, a bit each. 21: outputs that are on |
+| 22, 23 | The firmware's build number | 22 and 23: times it would have switched an output |
+
+Only tried on simulated boards. There, in slow mode, 4 of 4 were answered.
 
 ### Setting a peer's power and gain
 

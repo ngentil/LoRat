@@ -366,6 +366,8 @@ static unsigned reconfigure(bool retune)
     return ESP_RADIO_OK;
 }
 
+int lorat_filter_code(void);  /* LoRat: below */
+
 unsigned radio_init(void)
 {
     start_step(1); /* LoRat: how far it got, for the crash report */
@@ -375,6 +377,11 @@ unsigned radio_init(void)
         receiver.status = ESP_RADIO_PHY_FAILED;
     else {
         start_step(3);
+        /* LoRat: the filter the calibration worked out for a 20 MHz channel. esp32-sdr-trx leaves it at 0, its widest, about 90 MHz by the
+         * library's own sum, and all of that ends up in the samples. */
+        unsigned filter = (unsigned)lorat_filter_code();
+        if (filter >= 2 && filter <= 60)
+            settings.filter = filter | filter << 8;
         receiver.status = reconfigure(true);
         start_step(4);
     }
@@ -744,6 +751,10 @@ int lorat_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor)
     lt.steady = 0;
     return r;
 }
+
+/* LoRat: the start-up calibration (rc_cal) leaves the filter's codes at 0x167. A code of c passes about (code + 8) * 19 / (c + 8) MHz,
+ * as phy_rx_band_set() works it out. Read from libphy.a. */
+int lorat_filter_code(void) { return phy_param[0x167]; }
 
 void lorat_turnround(uint32_t *prep_us, uint32_t *restore_us, uint32_t *prep_max_us, uint32_t *restore_max_us)
 {

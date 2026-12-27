@@ -2,9 +2,9 @@
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
 
-What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 26 December 2026, and each entry links to them.
+What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 28 December 2026, and each entry links to them.
 
-By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. Too much RX gain still loses the link, and nobody has shown a lock lasting for days ([29](#29-too-loud-not-too-quiet)). A first lock, with neither knowing where the other was, took nearly 11 minutes. With the TX on newer firmware it took under 2 in 9 of 16 tries ([30](#30-a-first-lock-took-nearly-11-minutes)). With one board in a parked car, they reached about 60 metres ([32](#32-the-lock-drops-when-the-car-drives-off)). Each entry says how far its fix has been checked:
+By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. Too much RX gain still loses the link, and the longest lock so far is about 15 hours ([29](#29-too-loud-not-too-quiet)). The receiver's filter had been wide open all along, and narrowing it made one board hear much better ([33](#33-the-receive-filter-was-wide-open)). A first lock, with neither knowing where the other was, took nearly 11 minutes. With the TX on newer firmware it took under 2 in 9 of 16 tries ([30](#30-a-first-lock-took-nearly-11-minutes)). With one board in a parked car, they reached about 60 metres ([32](#32-the-lock-drops-when-the-car-drives-off)). Each entry says how far its fix has been checked:
 
 - **Simulated:** tests on a computer, simulated boards or an emulator only.
 - **Board:** a real board's log shows it working.
@@ -13,7 +13,7 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 
 | | Challenge | Where it stands |
 |---|---|---|
-| 1 | [Is the tone strong enough?](#1-is-the-tone-strong-enough) | Open |
+| 1 | [Is the tone strong enough?](#1-is-the-tone-strong-enough) | Looks like it, by the chip's own reading. Not measured at the antenna |
 | 2 | [Listening was too much work for the chip](#2-listening-was-too-much-work-for-the-chip) | Fits on paper |
 | 3 | [Core 0 can't keep up in normal mode](#3-core-0-cant-keep-up-in-normal-mode) | Simulated |
 | 4 | [Boards could never have heard each other](#4-boards-could-never-have-heard-each-other) | Simulated |
@@ -45,6 +45,7 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Board: under 2 minutes in 9 of 16 tries. The fourth fix is simulated |
 | 31 | [Long messages kept failing](#31-long-messages-kept-failing) | Board, for one long message |
 | 32 | [The lock drops when the car drives off](#32-the-lock-drops-when-the-car-drives-off) | Open |
+| 33 | [The receive filter was wide open](#33-the-receive-filter-was-wide-open) | Board, on one side of the link |
 
 ## The radio
 
@@ -65,7 +66,20 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 - Steps 11 to 14 leave the test mode and force the real transmitter on, with the gains it uses for Wi-Fi and Bluetooth packets.
 - "Find the strongest setting" tries 25 settings and reads the chip's power detector for each.
 
-**Still open.** On paper this adds up to about 2.6 mW, if nothing clips first. It hasn't been measured. [Test 1](experiments/01-tone-power.md) decides it: more than 30 dB below Wi-Fi, and the plain S3 is the wrong chip. The evidence is in [the radio test notes](FIRST-RADIO-TEST.md#getting-more-power).
+**The chip's own reading, 28 December 2026.** The chip has a power detector on its transmit side, and Espressif's library uses it at every start-up. It plays a tone like LoRat's and turns it down until the detector reads 14 dBm. We read that sum out of the library and the chip's ROM, so our detector readings can be turned into the same scale: 14 + 10 × log10(reading ÷ 131,072). On the TX, on firmware 0.1.46, set to 20 dBm, three 0.3 second tones at each step:
+
+| Boost | Reading | On Espressif's scale |
+|---|---|---|
+| 0, the usual | 479,522 | 19.6 dBm, about 92 mW |
+| 1 | 547,372 | 20.2 dBm |
+| 2 | 618,880 | 20.7 dBm |
+| 3 | 618,880 | 20.7 dBm |
+
+- **So LoRat may already be close to the chip's full Wi-Fi power.** The paper sum below was built on another project's rough reading, and looks far too low.
+- **Boost hardly helps.** Step 1 should add 5.75 dB, and the reading went up 0.6. The amplifier seems to be nearly flat out. Steps 2 and 3 read exactly the same, so the detector may be at its limit too.
+- **It isn't power at the antenna.** The detector is inside the chip, the scale is Espressif's, and it's one board. The other project's reading of about -26 dBm still doesn't fit.
+
+**Still open.** On paper the boosts added up to about 2.6 mW. Neither figure has been measured from outside. [Test 1](experiments/01-tone-power.md) decides it: more than 30 dB below Wi-Fi, and the plain S3 is the wrong chip. The evidence is in [the radio test notes](FIRST-RADIO-TEST.md#getting-more-power).
 
 Commits: [`9a40d6b`](https://github.com/ngentil/LoRat/commit/9a40d6b), [`0604828`](https://github.com/ngentil/LoRat/commit/0604828), [`a6c2d60`](https://github.com/ngentil/LoRat/commit/a6c2d60), [`fd1ca2d`](https://github.com/ngentil/LoRat/commit/fd1ca2d)
 
@@ -88,7 +102,7 @@ Commit: [`fd1ca2d`](https://github.com/ngentil/LoRat/commit/fd1ca2d)
 
 **Problem.** `RADIO_GAIN` was 24, left over from esp32-sdr-trx's bench settings. At 24 the noise is only about 2 counts, so the converter limits what can be heard, not the radio.
 
-**Fix.** It's now 60, which that project's own receiver uses. It can be set from 35 to 76. How much it helps hasn't been measured here.
+**Fix.** It went to 60, which that project's own receiver uses, and later to 40, as more lost the link: see [29](#29-too-loud-not-too-quiet). It can be set from 20 to 76. The bigger fault was the filter: see [33](#33-the-receive-filter-was-wide-open).
 
 Commit: [`ac3fcf0`](https://github.com/ngentil/LoRat/commit/ac3fcf0)
 
@@ -596,7 +610,9 @@ Commits: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070), then [`8d
 - The usual gain, 60, was above the 50 that failed here, so a new pair might never have locked. It's 40 now ([`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65)).
 - Automatic power and gain takes an unclear signal to mean a weak one. Here it meant the opposite, so leave it off. On 26 December, with it on at the RX, the lock dropped once, and of two messages to the RX one took 3 tries and one got no answer. With it off, the next 8 were all answered first try. That's a short test, not proof. A peer can turn it off over LoRat from 0.1.46, which is only simulated so far.
 
-**Still open.** One pair of boards, one place, one morning. The cause, a first lock with these settings, how long a lock holds, and how far it reaches.
+**A longer hold.** From 27 to 28 December, 0.1.46 on the TX indoors and 0.1.47 on the RX in a parked car about 20 metres away, both at 20 dBm and gain 40 in slow mode. The lock held for about 15 hours with no drops, by both boards' counts, until the TX was updated. In the last hour and a half, 180 of 180 checks were answered, 135 first try. The RX's chip went from 69 °C in the morning to 40 °C at night, and the offset between the boards stayed within about 19 to 21.5 kHz.
+
+**Still open.** One pair of boards. The cause, whether a lock holds for days, and how far it reaches.
 
 ### 30. A first lock took nearly 11 minutes
 
@@ -670,7 +686,14 @@ At 18.5 kHz the old code followed 149 false tones in 18 runs, and the new code n
 - **Simulated,** slow mode, with that steady tone at the TX and an RX that can't find tones, 8 runs each: 32 to 350 seconds before, average 141, and 32 to 52 with the fix, average 38. With an RX that can find tones it hardly matters: 34 seconds on average before, 32 after, 6 runs each.
 - **Nearly didn't fit.** The first version was 16 bytes too big for the chip's fast memory. The build for the chip caught it. There's none to spare there now.
 
-**Still open.** Both fixes on both boards, for real. A peer within 1.4 kHz of a steady tone is harder to find while that place is left out. Why one restart took 153 seconds isn't known. Real Wi-Fi could hide the tone, which leaves the ordinary scan.
+**On real boards: no quicker.** On 27 December, 0.1.46 and 0.1.48 took turns on the TX, with 0.1.47 on the RX, in the same places. 0.1.48, with the third and fourth fixes, locked in under 2 minutes 8 times out of 12, 122 seconds on average, 198 at worst. 0.1.46, without them, did it 9 times out of 12, 109 on average, 144 at worst. So those fixes help on simulated boards, and not here.
+
+- **What still goes wrong.** The TX often hears the RX's real tone early, once at 27 seconds, but misses the "lost" right behind it, and then follows noise. The simulation doesn't miss messages like that.
+- **Tried, and left out:** comparing a tone with its neighbours, and calling sooner after two misses. Six locks with them took 97 to 156 seconds, and four without took 96 to 130.
+- **The receive filter** ([33](#33-the-receive-filter-was-wide-open)) made it no quicker either. On 28 December, a test build of 0.1.49 took turns with the filter as it was and narrowed. Narrowed: 4 of 6 under 2 minutes, 111 seconds on average, 138 at worst. As before: 5 of 6, 100 on average, 124 at worst. Together, 9 of 12 took under 2 minutes, and all 12 under 2 and a half.
+- **A clue.** In those 12, the TX heard the RX's tone within the first minute in 11, but nothing was read before about 58 seconds in any of them.
+
+**Still open.** Why the message behind the tone is missed. A peer within 1.4 kHz of a steady tone is harder to find while that place is left out. Why one restart took 153 seconds isn't known. Real Wi-Fi could hide the tone, which leaves the ordinary scan.
 
 Commits: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09), [`db1dbd9`](https://github.com/ngentil/LoRat/commit/db1dbd9) for the false tone, [`20f4640`](https://github.com/ngentil/LoRat/commit/20f4640) for the third fix, [`ca62bd6`](https://github.com/ngentil/LoRat/commit/ca62bd6) for the fourth
 
@@ -728,6 +751,32 @@ So **about 60 metres, from inside a parked car.** It's one evening, one pair of 
 - On the RX's second USB socket, replies arrived with the start cut off.
 
 **Next.** Find why moving drops the lock, follow the offset as it wanders, and try an external antenna.
+
+### 33. The receive filter was wide open
+
+**Problem.** The chip has a filter that keeps out what's either side of the channel. Its setting is a code from 0 to 63, and a bigger code is narrower. esp32-sdr-trx leaves it at 0, and LoRat kept that. By the library's own sum, a code of 0 passes about 88 MHz on our TX. LoRat's signal is about 0.06 MHz wide. So noise and Wi-Fi from the whole band went into the samples.
+
+**How it was found.** By reading Espressif's compiled radio library. Its `phy_rx_band_set()` works the code out as (k + 8) × 19 ÷ MHz - 8, and never goes below 2. k is the code for a 19 MHz filter, which each chip works out for itself at start-up. On our TX it's 32.
+
+**Fix.** LoRat now uses the code the chip worked out. There's also a test command to change it on a running board: see [the firmware's page](../firmware/README.md).
+
+**On the TX,** on 28 December 2026: slow mode, both boards at 20 dBm and gain 40, the RX in a parked car about 20 metres away. The three settings took turns, four times over.
+
+| Code | Passes, by the library's sum | Noise, against full scale | Clarity at the TX | Answered |
+|---|---|---|---|---|
+| 0, as before | About 88 MHz | -108 dB | 106, from 101 to 109 | 12 of 12 |
+| **32, the chip's own** | About 19 MHz | -114 dB | 125, from 118 to 128 | 12 of 12 |
+| 60, the narrowest | About 10 MHz | -114 dB | 125, from 113 to 128 | 12 of 12 |
+
+Clarity is the SNR score, out of about 128. It isn't a measured SNR.
+
+**A wrong turn first.** The library's gain table has a coarse stage of 9 steps and a fine one. At gain 40 the coarse one is only on step 5, so turning it up looked like the way to hear better. It made things worse: clarity fell from about 103 at gain 40 to 77 at 49, and 52 at 67.
+
+**Still open.**
+
+- Only the TX has it so far, so only one direction has improved.
+- At gain 60 the filter made no difference to clarity: about 58 with any of the three. Why more gain hurts still isn't known ([29](#29-too-loud-not-too-quiet)).
+- Whether it adds range. That needs a walk.
 
 ### 12. App and build faults
 

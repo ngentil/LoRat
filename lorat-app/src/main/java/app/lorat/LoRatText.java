@@ -298,6 +298,61 @@ final class LoRatText {
                 .append("\nNew messages heard ").append(air.optLong("acted")).append(", repeats ").append(air.optLong("repeats")).toString();
     }
 
+    /** A board that should have sent a report by now, and hasn't: two of them missed. */
+    static boolean reportLate(JSONObject b, int everyMin) { return everyMin > 0 && b.optInt("kept") > 0 && b.optLong("age_s") > everyMin * 150L; }
+
+    /** One peer's last full report, from {"cmd":"lorat","do":"reports"}. The first line says if anything's wrong. */
+    static String report(JSONObject b, int everyMin) {
+        if (b.optInt("kept") == 0) return b.optBoolean("old") ? "It needs newer firmware to send reports"
+                : !b.optBoolean("locked") ? "No report yet. It isn't locked" : b.optLong("asked") > 0 ? "No report yet. It hasn't answered" : "No report yet";
+        StringBuilder s = new StringBuilder(reportLate(b, everyMin) ? "⚠ Gone quiet. Last report " : "Report from ").append(took(b.optLong("age_s"))).append(" ago");
+        if (!b.optBoolean("locked")) s.append("\nNot locked now");
+        if (b.optBoolean("old")) s.append("\nIts firmware is older now, and can't send reports");
+        if (b.has("temp_c")) {
+            s.append("\n\nChip ").append(b.optInt("temp_c")).append(" °C, between ").append(b.optInt("temp_min")).append(" and ").append(b.optInt("temp_max")).append(" since power-up")
+                    .append(b.optBoolean("too_hot") ? ". Too hot to send" : "")
+                    .append("\nUp for ").append(took(b.optLong("up_min") * 60)).append(", firmware build ").append(b.optInt("build"))
+                    .append("\nLocked for ").append(took(b.optLong("locked_min") * 60)).append(". That lock took ").append(took(b.optLong("lock_took_s")))
+                    .append("\nLock drops ").append(b.optInt("drops"))
+                    .append("\nIt hears this board: RSSI ").append(b.optInt("rssi")).append(" dBm, SNR ").append(snr(b.optInt("snr_x2")))
+                    .append(" (").append(snr(b.optInt("snr_min_x2"))).append(" to ").append(snr(b.optInt("snr_max_x2"))).append(" since the last report)")
+                    .append("\nThis board hears it: RSSI ").append(b.optInt("our_rssi")).append(" dBm, SNR ").append(snr(b.optInt("our_snr_x2")))
+                    .append(String.format(Locale.ROOT, "\nCFO %+.1f kHz", b.optInt("offset_hz") / 1000.0))
+                    .append("\nTX power ").append(b.optInt("power_dbm")).append(" dBm, RX gain ").append(b.optInt("gain")).append(b.optInt("auto") == 2 ? ", automatic" : "")
+                    .append(b.optBoolean("slow") ? ", slow mode" : ", normal mode").append(b.optBoolean("clock") ? "" : "\nIt has no clock yet")
+                    .append("\nLet LoRat switch outputs: ").append(b.optBoolean("switch") ? "on" : "off");
+        }
+        if (b.has("first_try")) {
+            s.append("\n\nMessages it sent: ").append(b.optInt("first_try")).append(" answered first try, ").append(b.optInt("after_5")).append(" after more, ").append(b.optInt("no_answer")).append(" not answered")
+                    .append("\nMessages it heard: ").append(b.optInt("heard")).append(", and ").append(b.optInt("repeats")).append(" repeats")
+                    .append("\nCore 0 and 1 busy: ").append(b.optInt("core0_pct")).append("%, ").append(b.optInt("core1_pct")).append("%. RX duty cycle ").append(b.optInt("duty_pct")).append("%")
+                    .append("\nFailed radio runs ").append(b.optInt("run_fails")).append(", late sends ").append(b.optInt("late_sends")).append(", clock jumps ").append(b.optInt("clock_jumps"))
+                    .append("\nInputs on: ").append(ons(b.optInt("inputs"))).append(". Outputs on: ").append(ons(b.optInt("outputs")));
+            if (b.optInt("would") > 0) s.append("\nWould have switched ").append(b.optInt("would")).append(" times");
+        } else s.append("\n\nThe second half of this report didn't get through");
+        return s.append("\n\nReport messages answered: ").append(b.optLong("answered")).append(" of ").append(b.optLong("asked")).toString();
+    }
+    private static String ons(int bits) {
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < 8; i++) if ((bits >> i & 1) != 0) s.append(s.length() > 0 ? ", " : "").append(i + 1);
+        return s.length() == 0 ? "none" : s.toString();
+    }
+
+    /** The day behind it: {"day":[[minutes ago, temperature, its SNR x2, ours x2, drops, CFO],...]}, oldest first. Empty with fewer than two. */
+    static String reportDay(JSONObject r) {
+        org.json.JSONArray l = r == null ? null : r.optJSONArray("day");
+        if (l == null || l.length() < 2) return "";
+        int[] lo = new int[6], hi = new int[6];
+        for (int i = 0; i < l.length(); i++) for (int k = 0; k < 6; k++) {
+            int v = l.optJSONArray(i).optInt(k);
+            if (i == 0 || v < lo[k]) lo[k] = v;
+            if (i == 0 || v > hi[k]) hi[k] = v;
+        }
+        return l.length() + " reports over " + took((hi[0] - lo[0]) * 60L) + "\nChip " + lo[1] + " to " + hi[1] + " °C\nIt heard this board at SNR " + snr(lo[2]) + " to " + snr(hi[2])
+                + "\nThis board heard it at SNR " + snr(lo[3]) + " to " + snr(hi[3])
+                + String.format(Locale.ROOT, "\nCFO %+.1f to %+.1f kHz", lo[5] / 1000.0, hi[5] / 1000.0);
+    }
+
     /** The radio's settings, from "stats". */
     static String statsRadio(JSONObject s) {
         JSONObject lo = part(s, "lorat");

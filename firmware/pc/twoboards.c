@@ -150,6 +150,7 @@ static int act(proto_t *p, int peer, const uint8_t *msg, int len, uint8_t *ans) 
     b->acted[id]++;
     ans[0] = ANS_DONE; return 1;
   }
+  if (msg[0] == B_REPORT) { ans[0] = ANS_DONE; ans[1] = msg[1]; for (int i = 2; i < 24; i++) ans[i] = (uint8_t)(i * 11); return 24; }   // as long as slow mode's get
   if (msg[0] == B_INPUT || (msg[0] >= B_OPEN && msg[0] <= B_OFF)) { ans[0] = ANS_REFUSED; return 1; }   // outputs not allowed yet
   if (msg[0] == B_TEXT || msg[0] == B_RAW || msg[0] == B_TEMP || msg[0] == B_HUMID || msg[0] == B_VIB) { ans[0] = ANS_DONE; return 1; }
   b->wrong += msg[0] >= B_YOURS && msg[0] <= B_YOURS_END;   // one of ours, but not the shape we sent
@@ -284,7 +285,7 @@ static int clocks(void) {
 static int sessions_up(void) { return B[0].p.peer[0].has_sess && B[1].p.peer[0].has_sess && B[1].p.has_clock; }
 
 static int messages(int n, double db) {
-  static const char *kinds[] = {"command", "input", "temperature", "text", "raw 16", "yours", "ping", "signal", "status", "time", "dummy", "health"};
+  static const char *kinds[] = {"command", "input", "temperature", "text", "raw 16", "yours", "ping", "signal", "status", "time", "dummy", "health", "report"};
   int bad = 0;
   db_now = 10;
   start(getenv("TB_XTAL") ? atof(getenv("TB_XTAL")) : -1700);
@@ -302,7 +303,7 @@ static int messages(int n, double db) {
   if (getenv("TB_DEBUG")) for (int w = 0; w < 2; w++) fprintf(stderr, "board %d xtal %d has %d bshift %d tuned %d\n", w, B[w].p.peer[0].xtal_hz, B[w].p.peer[0].has_xtal, B[w].a.ch.rx.bshift, B[w].a.tuned);
   int id = 0;
   printf("{\"db\": %.1f, \"per_kind\": %d, \"kinds\": {", db, n);
-  for (int k = 0; k < 12; k++) {
+  for (int k = 0; k < 13; k++) {
     int answered = 0, first = 0, none = 0, wrongans = 0;
     for (int i = 0; i < n; i++) {
       uint8_t m[20]; int len = 1;
@@ -314,6 +315,7 @@ static int messages(int n, double db) {
       case 4: m[0] = B_RAW; for (int j = 1; j <= 16; j++) m[j] = (uint8_t)(i * 7 + j); len = 17; break;
       case 5: m[0] = B_YOURS + (i % 112); m[1] = (uint8_t)(id >> 8); m[2] = (uint8_t)id; len = 3; id++; break;
       case 6: m[0] = B_PING; break;
+      case 12: m[0] = B_REPORT; m[1] = (uint8_t)(i & 1); m[2] = 60; m[3] = 90; len = 4; break;
       case 7: m[0] = B_SIGNAL; break;
       case 8: m[0] = B_STATUS; break;
       case 9: m[0] = B_TIME; break;

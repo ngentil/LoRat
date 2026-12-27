@@ -2,6 +2,10 @@
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
 # By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at RX gain 35 to 40. Only the owner marks something as tested.
 
+By the logs, the first line has worked on one real board. Reports haven't been tried on a board yet. Only the owner marks something as tested
+Better: a board hears its peer more clearly. The radio's filter was wide open, and let in noise from the whole band. Each board needs the new firmware for its own hearing to improve
+New: Reports, on the Link page. A board can ask every other board for all it can say, every 15 minutes if you like, and keeps a day of them. This needs the new firmware on both boards. Off until you turn it on
+
 None of this block has been tried on a board yet
 Fixed, on simulated boards: when looking for the other board, a board ignores a steady tone from something nearby, such as a computer. This needs the new firmware
 

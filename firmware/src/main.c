@@ -60,6 +60,16 @@ int hw_set_gain(int gain) {
   uint32_t eff;
   return radio_set(ESP_SET_GAIN, (uint32_t)gain, &eff) == CTL_OK;
 }
+int hw_receiver(int filter, int coarse, int fine, int got[4]) {
+  uint32_t eff; int ok = 1;
+  if (filter >= 0) ok = radio_set(ESP_SET_FILTER, (uint32_t)(filter | filter << 8), &eff) == CTL_OK;
+  // esp32-sdr-trx calls these BB and RF. By the library's own table it's the "BB" one that moves in big steps
+  if (ok && coarse != -2) ok = radio_set(ESP_SET_BB_GAIN, coarse < 0 ? ESP_AUTO : (uint32_t)coarse, &eff) == CTL_OK;
+  if (ok && fine != -2) ok = radio_set(ESP_SET_RF_GAIN, fine < 0 ? ESP_AUTO : (uint32_t)fine, &eff) == CTL_OK;
+  got[0] = (int)(radio_stat(ESP_STAT_FILTER) & 63); got[1] = (int)radio_stat(ESP_STAT_BB_GAIN); got[2] = (int)radio_stat(ESP_STAT_RF_GAIN);
+  got[3] = lorat_filter_code();
+  return ok;
+}
 int hw_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor) { return lorat_tone(spot, dbm, ms, boost, sensor); }
 uint32_t hw_clock_jumps(void) { uint64_t at; int64_t far; return timer_jumps(&at, &far); }
 int hw_temp_x10(void) { return lorat_temp_x10(); }

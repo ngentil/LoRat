@@ -32,6 +32,9 @@ const char *hw_listen_note(void);             // the listening test at start-up.
 const char *hw_start_note(void);              // where the last start stopped, if it did (start.h). "" if it didn't
 int hw_set_channel(uint32_t want_hz, uint32_t *fc_hz);   // 1 if it's allowed and set
 int hw_set_gain(int gain);             // how hard the radio listens: a table index, about 1 dB a step from 35 to 76
+// For tests: the receive filter's code (0 widest, 60 narrowest) and the two gain stages, -1 to leave one to the gain table, -2 for no change. Not saved.
+// got: the filter's code, the coarse stage, the fine stage, and the library's own filter code for a 20 MHz channel
+int hw_receiver(int filter, int coarse, int fine, int got[4]);
 int hw_tone(int spot, int dbm, uint32_t ms, int boost, int32_t *sensor);
 int hw_temp_x10(void);
 // numbers the board keeps about itself, for the app's stats page
