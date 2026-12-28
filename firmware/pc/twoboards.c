@@ -8,7 +8,8 @@
 //   twoboards find <Hz> <dB> <seed> two boards that have never met, with crystals this far apart. How long until they're in touch?
 //   twoboards pilot <Hz> <dB> <seed> [fake]   the same with the pilot carrier on both, and with someone else sending tones too
 //   twoboards handover <Hz> <dB> <seed>   the app's link test: the second board's pilot carrier is started a while after the first's
-//   twoboards alone                 nobody sends: does either board follow a tone of its own making? Set TB_LSB to 1 or 2
+//   twoboards alone                 nobody sends: does either board follow a tone of its own making? Set TB_LSB to 1 or 2, and TB_DC to 14 for
+//                                  a radio with a steady offset, as a real one has
 //   twoboards tone                  the loudness test finds a steady tone, and how far off it is
 //   twoboards clockjump [nofix]     the chip's timer jumps back, then forwards, on each board in turn, as a real RX's did
 //   twoboards drift <Hz> <dB> <seed>   the RX's crystal moves this far while they're locked and quiet. Are pings still answered?
@@ -73,6 +74,7 @@ typedef struct board {
 static board_t B[2];
 static int slow_mode;                   // every pip four times as long
 static int quiet[2];                    // debugging: this board never sends
+static int mute;                        // both quiet, and they carry on as if what they sent had gone
 static int over;                        // times a board began a "lost" while waiting for the one behind a tone it had heard
 
 static int keep_off;                    // clockjump nofix: the firmware as it was, taking the timer at its word
@@ -130,10 +132,12 @@ static void radio(int who, int16_t (*iq)[2]) {
   }
   // how high the noise comes out in the radio's own numbers. A real board's is only a few steps, so TB_LSB=4 shows what rounding does
   static double lsb; if (!lsb) lsb = getenv("TB_LSB") ? atof(getenv("TB_LSB")) : 300;
+  // and the radio's own steady offset, in the same numbers. A real board's was 2 to 15, and changed at each restart
+  static double dc = -1; if (dc < 0) dc = getenv("TB_DC") ? atof(getenv("TB_DC")) : 0;
   const double g = gain_of(who);
   for (int i = 0; i < CHUNK; i++) {
     if (auto_on) { re[i] = re[i] * g + gauss() * RX_NOISE * .3; im[i] = im[i] * g + gauss() * RX_NOISE * .3; }
-    double x = re[i] * lsb, y = im[i] * lsb;
+    double x = re[i] * lsb + dc, y = im[i] * lsb + dc * .3;
     iq[i][0] = x > 32767 ? 32767 : x < -32768 ? -32768 : (int16_t)lrint(x);
     iq[i][1] = y > 32767 ? 32767 : y < -32768 ? -32768 : (int16_t)lrint(y);
   }
@@ -229,6 +233,7 @@ static void step(int who) {
   int due = air_poll(a, t_now, budget);
   over += due && a->out.expect && a->hint_until;
   if ((due || a->tx_due) && a->tx_at <= t_now + PREP_RAW + 2500 && !quiet[who]) { transmit(b, who); return; }
+  if (mute && a->tx_due && a->tx_at <= t_now) air_sent(a, t_now, t_now + 1);      // as if it had gone, or the board would wait for ever and stop looking
   b->idle = 1; b->idle_until = now + BREAK_RAW + (budget && a->tables_next != before ? budget * GO_PATTERNS * PATTERN_RAW : 0);
 }
 // warm: a board's crystal slides towards this many Hz off while it sends, and back again while it listens. The other board hears a message
@@ -443,7 +448,7 @@ static int find(double hz, double db) {
 }
 // Two boards looking for each other and hearing nothing, on radios as quiet as TB_LSB says: any tone they follow is one they made themselves.
 static int alone(void) {
-  quiet[0] = quiet[1] = 1;
+  quiet[0] = quiet[1] = mute = 1;
   boot(0, "1a2b3c4d", "5e6f7081", 1); boot(1, "5e6f7081", "1a2b3c4d", 0);
   run_for(slow_mode ? 90 : 45);
   const int n = B[0].a.hints + B[1].a.hints;

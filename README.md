@@ -6,7 +6,7 @@
 
 One board says "on". The other checks it, answers, and switches a light, a pump or a gate. It's slow on purpose, trading speed for range and security. The name is short for **Low Rate Authenticated Tones**, and it's an experiment. The target is two to three times the range of ESP-NOW.
 
-> **Status: early board testing.** By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked. A first lock, with neither knowing the other's frequency, took under 2 minutes in 9 of the latest 12 tries, and 138 seconds at worst. With one board in a parked car they reached about 60 metres, but driving off drops the lock. Too much RX gain can lose the link, and the longest lock so far is about 15 hours. Don't use it to control anything real.
+> **Status: early board testing.** By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked. A first lock, with neither knowing the other's frequency, took under 2 minutes in all of the latest 18 tries, both indoors, and 73 seconds at worst. With one board in a parked car they reached about 60 metres, but driving off drops the lock. Too much RX gain can lose the link, and the longest lock so far is about 15 hours. Don't use it to control anything real.
 
 | | |
 |---|---|
@@ -108,6 +108,9 @@ The right-hand column is only filled in from a board's own log.
 | "Lost" read, once the peer's tone is heard | | 9 of 9 with the start-up fix, 5 of 14 without, at the TX only |
 | First lock with the start-up fix on the TX only | | 69 to 144 seconds, 102 on average. Without it, 81 to 124, 110 on average |
 | First lock with the receive filter narrowed | | No quicker: 4 of 6 under 2 minutes, and 5 of 6 without |
+| First lock with the start-up fix on both, indoors | 28 to 40 seconds | 48 to 83 seconds, 62 on average |
+| The same, with the first answer on time | | 29 to 73 seconds, 41 on average, with the fix on the TX only |
+| The same, and no false tones from the radio's own offset | False tones: none, down from 48 | 28 to 56 seconds, 38 on average, with both fixes on the TX only |
 | **Either mode** | | |
 | Pings answered after the chip's clock jumps | All 16, up from none | An RX's clock jumped twice, before the fix |
 | Automatic power and gain | Settles, and holds the lock | Not yet |
@@ -119,9 +122,9 @@ The main things that have gone wrong up to now. The causes, fixes and commits ar
 | Problem | Where it's at |
 |---|---|
 | **Too loud:** a high RX gain lost the link, and turning the power down made it clearer | Gain 35 to 40 works on real boards. The cause isn't proven |
-| **A first lock:** two real boards took over 11 minutes to find each other. They were chasing a false tone made by rounding | The latest: 9 of 12 under 2 minutes on real boards, and 138 seconds at worst. A fault that left each board deaf for most of a minute after a start is fixed on one board, and the other is next |
+| **A first lock:** two real boards took over 11 minutes to find each other. They were chasing a false tone made by rounding | The latest: all 18 under 2 minutes on real boards indoors, and 73 seconds at worst. The two newest fixes are on one board, and the other is next |
 | **Tone strength:** the chip's test tone may be too weak to beat ESP-NOW | By the chip's own reading it's about 92 mW, close to its Wi-Fi. Not measured at the antenna |
-| **Hearing:** the radio's filter was wide open, so noise from the whole band got in | Fixed on one real board, which hears far more clearly. The other needs the new firmware |
+| **Hearing:** the radio's filter was wide open, so noise from the whole band got in | Fixed. Measured on one real board, which hears far more clearly |
 | **Keeping a lock:** real boards locked and answered pings, but not for long | About 15 hours with no drops, until it was ended for an update. Days are next |
 | **Range, and moving:** about 60 metres from inside a parked car. The lock drops when the car drives off | Open. The cause isn't known |
 | **Getting a lock back:** it took two real boards 14 minutes | Much quicker on simulated boards |

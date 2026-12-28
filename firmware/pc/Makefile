@@ -66,6 +66,8 @@ test: all ratcomms_tests
 	./twoboards tone
 	TB_LSB=1 ./twoboards alone
 	TB_LSB=1 TB_SLOW=1 ./twoboards alone
+	TB_LSB=1 TB_DC=14 ./twoboards alone
+	TB_LSB=1 TB_DC=14 TB_SLOW=1 ./twoboards alone
 	TB_LSB=2 TB_SLOW=1 ./twoboards alone
 	TB_LSB=2 TB_SLOW=1 ./twoboards find 18500 15 4
 	TB_STEADY=-19680 TB_DEAF=1 TB_MAX=90 TB_LSB=2 TB_SLOW=1 ./twoboards find -18800 10 3

@@ -185,6 +185,23 @@ void rx_tone(rx_t *r, tone_t *best, int skip) {
     for (int i = 0; i < 256; i++) { mi += x[i][0]; mq += x[i][1]; }
     mi = (mi + 128) >> 8; mq = (mq + 128) >> 8;
     for (int i = 0; i < 512; i++) { x[i][0] = (int16_t)(x[i][0] - mi); x[i][1] = (int16_t)(x[i][1] - mq); }
+    // The radio's own DC sits 62.5 kHz below the middle, which at this sample rate folds round to 54.7 kHz above it: just past the top of the
+    // search, and strong enough to leak in there and look like a tone. That's 7 turns in 15 samples, so work out how much of it there is, and
+    // take it off too
+    float turn[15][2] = {{1, 0}};                            // no table kept: a board has no memory to spare for one
+    for (int k = 1; k < 15; k++) {
+      turn[k][0] = turn[k - 1][0] * -0.9781476f - turn[k - 1][1] * 0.20791169f;
+      turn[k][1] = turn[k - 1][0] * 0.20791169f + turn[k - 1][1] * -0.9781476f;
+    }
+    float di = 0, dq = 0;
+    for (int i = 0, k = 0; i < 255; i++) { di += x[i][0] * turn[k][0] + x[i][1] * turn[k][1]; dq += x[i][1] * turn[k][0] - x[i][0] * turn[k][1]; if (++k == 15) k = 0; }
+    di /= 255; dq /= 255;
+    int16_t off[15][2];
+    for (int k = 0; k < 15; k++) { off[k][0] = (int16_t)lrintf(di * turn[k][0] - dq * turn[k][1]); off[k][1] = (int16_t)lrintf(dq * turn[k][0] + di * turn[k][1]); }
+    for (int i = 0, k = 0; i < 256; i++) {
+      for (int c = 0; c < 2; c++) { const int v = x[i][c] - off[k][c]; x[i][c] = x[i + 256][c] = v > 32767 ? 32767 : v < -32768 ? -32768 : (int16_t)v; }
+      if (++k == 15) k = 0;
+    }
   }
   v_fft512(x, (const int16_t (*)[2])TW);
   // After a while away (sending, or tuned somewhere else) start again: what's left of an old tone would look like a new one
@@ -214,9 +231,24 @@ void rx_tone(rx_t *r, tone_t *best, int skip) {
   const int lo = skip ? MID - TONE_SKIP : ALL, hi = skip ? MID + TONE_SKIP : -1;     // left out: lo to hi
   const int no = skip && r->tone_not ? MID + r->tone_not : -TONE_SKIP - 1;             // and a tone that never stops
 #define OUT_(i) (((i) >= lo && (i) <= hi) || ((i) >= no - TONE_SKIP && (i) <= no + TONE_SKIP))
-  for (int i = 1; i < ALL - 1; i++) if (!OUT_(i) && up_for[i] >= most && sum[i] >= sum[i - 1] && sum[i] >= sum[i + 1] && (!b || sum[i] > sum[b])) b = i;
+  // Looking for a peer, each place is judged against its own neighbours: a real radio's noise isn't level, and rises towards the ends.
+  // Which places win depends only on how loud they are, never on what's expected
+  float best_by = 0, beside = 0;
+  for (int i = 1; i < ALL - 1; i++) {
+    if (OUT_(i) || up_for[i] < most || sum[i] < sum[i - 1] || sum[i] < sum[i + 1]) continue;
+    if (!skip) { if (!b || sum[i] > sum[b]) b = i; continue; }
+    float near = 0; int c = 0;
+    // the 32 nearest that aren't part of the same tone
+    for (int d = 7; d < ALL && c < 32; d++) {
+      if (i - d >= 0 && !OUT_(i - d)) { near += sum[i - d]; c++; }
+      if (i + d < ALL && !OUT_(i + d)) { near += sum[i + d]; c++; }
+    }
+    near = near / c + 1e-20f;
+    if (!b || sum[i] / near > best_by) { b = i; best_by = sum[i] / near; beside = near; }
+  }
   for (int i = 0; i < ALL; i++) if (!OUT_(i) && (!b || i < b - 6 || i > b + 6)) { noise += sum[i]; m++; }
   noise = noise / m + 1e-20f;             // the noise is one spot's worth
+  if (skip && b) noise = beside;
   const int nd = tenths_db(noise / pips), db = b ? tenths_db(sum[b] / pips + 1e-20f) : nd;
   if (!best->noise10 || db - nd > best->db10 - best->noise10) { best->halves = b ? b - MID : 0; best->db10 = db; best->noise10 = nd; }
 }

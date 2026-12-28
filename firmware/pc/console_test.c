@@ -102,6 +102,10 @@ static void restart_test(void) {
   cmd("{\"cmd\":\"set\",\"lorat\":{\"gain\":60}}");
   q->xtal_hz = 12345; q->has_xtal = 1; loops(100);
   CHECK(saved("12345") && saved("\"gain\":60"));
+  // Writing to flash stops the board, so a new frequency isn't saved while an answer is waiting to go: it would go out late
+  lorat_air()->tx_due = 1; q->xtal_hz = 23456; lorat_loop(); CHECK(!saved("23456"));
+  lorat_air()->tx_due = 0; lorat_loop(); CHECK(saved("23456"));
+  q->xtal_hz = 12345; lorat_loop(); CHECK(saved("12345"));
   CHECK(p->act(p, 0, scratch, 2, a) == 2 && a[0] == ANS_DONE);
   for (int k = 0; k < 100 && fake_restarts == was + 1; k++) loops(100);      // a real board stops here, so look at once
   CHECK(fake_restarts == was + 2 && !saved("12345") && !saved("\"gain\":60") && saved("\"peers\"") && saved("\"key\""));

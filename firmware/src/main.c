@@ -115,7 +115,7 @@ int hw_selftest(char *why, int cap, void *scratch, int scratch_len) {
 
 // ---- the main loop --------------------------------------------------------------------------------------------------
 static uint64_t run_started_raw;
-static uint32_t prep_guess_raw = RAW_HZ / 30;    // until it's measured: 33 ms to get the transmitter ready
+static uint32_t prep_guess_raw = RAW_HZ / 25;    // until it's measured: 40 ms to get the transmitter ready (a real board takes 36 to 37)
 
 // Core 0, inside the radio's run (stream_poll): when to stop it for the rest of the board.
 RAM void feed_check(void) {

@@ -1527,6 +1527,9 @@ void lorat_init(const rx_mem_t *mem, void *work) {
 }
 
 static void savePeerCrystals() {
+  // Writing to flash stops the board for tens of ms, and a peer that has just been found is waiting for its answer. That can't be late: it's
+  // only listened for at one moment. So the save waits until nothing is being sent or read
+  if (A.tx_due || A.expecting || A.ch.rx.reading || air_news(&A)) return;
   bool changed = false;
   for (int i = 0; i < P.npeer && i < cfg.nPeers; i++)
     if (P.peer[i].has_xtal && (!cfg.hasXtal[i] || cfg.xtal[i] != P.peer[i].xtal_hz)) {

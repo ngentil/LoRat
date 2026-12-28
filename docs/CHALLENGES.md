@@ -4,7 +4,7 @@
 
 What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 28 December 2026, and each entry links to them.
 
-By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. Too much RX gain still loses the link, and the longest lock so far is about 15 hours ([29](#29-too-loud-not-too-quiet)). The receiver's filter had been wide open all along, and narrowing it made one board hear much better ([33](#33-the-receive-filter-was-wide-open)). A first lock, with neither knowing where the other was, took nearly 11 minutes. With the TX on newer firmware it took under 2 in 9 of 16 tries ([30](#30-a-first-lock-took-nearly-11-minutes)). With one board in a parked car, they reached about 60 metres ([32](#32-the-lock-drops-when-the-car-drives-off)). Each entry says how far its fix has been checked:
+By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. Too much RX gain still loses the link, and the longest lock so far is about 15 hours ([29](#29-too-loud-not-too-quiet)). The receiver's filter had been wide open all along, and narrowing it made one board hear much better ([33](#33-the-receive-filter-was-wide-open)). A first lock, with neither knowing where the other was, took nearly 11 minutes. Since then two more faults have been fixed, and all of the latest 18 took under 2, both indoors ([35](#35-the-first-answer-went-out-too-late)). With one board in a parked car, they reached about 60 metres ([32](#32-the-lock-drops-when-the-car-drives-off)). Each entry says how far its fix has been checked:
 
 - **Simulated:** tests on a computer, simulated boards or an emulator only.
 - **Board:** a real board's log shows it working.
@@ -42,11 +42,13 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 27 | [The chip's clock jumped](#27-the-chips-clock-jumped) | Seen on a board. Fix simulated |
 | 28 | [A dropped lock took 14 minutes to come back](#28-a-dropped-lock-took-14-minutes-to-come-back) | Seen on two boards. Fix simulated |
 | 29 | [Too loud, not too quiet](#29-too-loud-not-too-quiet) | Settings that work found on two boards. Cause not proven |
-| 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Board: under 2 minutes in 9 of 16 tries. The fourth fix is simulated |
+| 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Board: under 2 minutes in all of the latest 18 tries, indoors |
 | 31 | [Long messages kept failing](#31-long-messages-kept-failing) | Board, for one long message |
 | 32 | [The lock drops when the car drives off](#32-the-lock-drops-when-the-car-drives-off) | Open |
 | 33 | [The receive filter was wide open](#33-the-receive-filter-was-wide-open) | Board, on one side of the link |
-| 34 | [Deaf for most of a minute after every start](#34-deaf-for-most-of-a-minute-after-every-start) | Fixed on one board. The other still has it |
+| 34 | [Deaf for most of a minute after every start](#34-deaf-for-most-of-a-minute-after-every-start) | Board, on both |
+| 35 | [The first answer went out too late](#35-the-first-answer-went-out-too-late) | Board, on one side of the link |
+| 36 | [False tones at the edges of the search](#36-false-tones-at-the-edges-of-the-search) | Board, on one side of the link |
 
 ## The radio
 
@@ -694,7 +696,9 @@ At 18.5 kHz the old code followed 149 false tones in 18 runs, and the new code n
 - **The receive filter** ([33](#33-the-receive-filter-was-wide-open)) made it no quicker either. On 28 December, a test build of 0.1.49 took turns with the filter as it was and narrowed. Narrowed: 4 of 6 under 2 minutes, 111 seconds on average, 138 at worst. As before: 5 of 6, 100 on average, 124 at worst. Together, 9 of 12 took under 2 minutes, and all 12 under 2 and a half.
 - **A clue.** In those 12, the TX heard the RX's tone within the first minute in 11, but nothing was read before about 58 seconds in any of them. That was a fault in the receiver, since found: see [34](#34-deaf-for-most-of-a-minute-after-every-start).
 
-**Still open.** How quick it is with that fix on both boards. A peer within 1.4 kHz of a steady tone is harder to find while that place is left out. Why one restart took 153 seconds isn't known. Real Wi-Fi could hide the tone, which leaves the ordinary scan.
+**With that fix on both boards,** both indoors, 10 first locks took 48 to 83 seconds. Two more faults, in [35](#35-the-first-answer-went-out-too-late) and [36](#36-false-tones-at-the-edges-of-the-search), were behind much of that.
+
+**Still open.** How quick it is from further away. A peer within 1.4 kHz of a steady tone is harder to find while that place is left out. Why one restart took 153 seconds isn't known. Real Wi-Fi could hide the tone, which leaves the ordinary scan.
 
 Commits: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09), [`db1dbd9`](https://github.com/ngentil/LoRat/commit/db1dbd9) for the false tone, [`20f4640`](https://github.com/ngentil/LoRat/commit/20f4640) for the third fix, [`ca62bd6`](https://github.com/ngentil/LoRat/commit/ca62bd6) for the fourth
 
@@ -803,9 +807,49 @@ Commit: [`35f5f92`](https://github.com/ngentil/LoRat/commit/35f5f92)
 
 **Still open.**
 
-- The full lock is hardly any quicker. The RX still has the old code, so it should be just as deaf. Next: the fix on both boards.
-- The TX still follows about 6 false tones in each first lock, all of them more than 40 kHz off, at 2.4 seconds each.
-- **Tried, and left out:** judging each tone against its neighbours, not the whole band. In simulation it was quicker 3 times out of 3. On the TX, eight more locks with it took 63 to 163 seconds, 93 on average, and it followed 58 false tones, against 48 without. The start-up fix was in those too, and "lost" was read after all 7 real tones that were recorded.
+- How much of the gain below is the fix. The RX had also moved closer.
+- The TX still followed about 6 false tones in each first lock, all of them more than 40 kHz off, at 2.4 seconds each. That's [36](#36-false-tones-at-the-edges-of-the-search).
+- **Tried, and left out:** judging each tone against its neighbours, not the whole band. In simulation it was quicker 3 times out of 3. On the TX, eight more locks with it took 63 to 163 seconds, 93 on average, and it followed 58 false tones, against 48 without. The start-up fix was in those too, and "lost" was read after all 7 real tones that were recorded. It couldn't have worked alone: see [36](#36-false-tones-at-the-edges-of-the-search).
+
+**On both boards,** later that day, with 0.1.50 and the RX brought indoors: 10 first locks took 48 to 83 seconds, 62 on average. The "lost" behind the RX's real tone was read all 10 times. The RX's tone was about 30 dB above the noise there, up from 13 to 17 dB in the car.
+
+Commit: [`c39e913`](https://github.com/ngentil/LoRat/commit/c39e913)
+
+### 35. The first answer went out too late
+
+**Problem.** In a first lock on real boards, one board answered the other's "lost", and the other kept calling. In 10 locks the TX sent about 24 answers to "lost" where 10 should have done. On simulated boards the first answer always got through.
+
+**Cause.** When a board hears its peer for the first time, it saves how far off the peer's frequency is. Writing to flash stops the board for tens of milliseconds. That came just as the answer was due, 90 ms after the "lost" ended. The answer went out about 30 ms late, and a board only listens for one at one moment. A test build that logged each call and answer showed it: the 2 answers that failed were both the first after finding the peer, and both late. The other 4 were on time, and worked.
+
+**Why the tests missed it.** Simulated boards don't stop while they save.
+
+**Fix.** The save waits until nothing is being sent or read. A new test tries to save while an answer is waiting: the old code fails it. The board's first guess at how long the transmitter takes to get ready is also 40 ms now, not 33, as real ones take 36 to 37. That had made the first send after every start late, which did no harm.
+
+**On the TX only,** on 28 December 2026, both indoors, slow mode, 20 dBm, gain 40:
+
+| First locks | How many | Time | Average |
+|---|---|---|---|
+| 0.1.50 on both boards | 10 | 48 to 83 s | 62 s |
+| With this fix on the TX | 8 | 29 to 73 s | 41 s |
+| With this one and [36](#36-false-tones-at-the-edges-of-the-search) on the TX | 10 | 28 to 56 s | 38 s |
+
+The TX's first answer was used in all 18 of the locks with the fix.
+
+**Still open.** The RX has the same fault until it's updated. In the slower locks the TX called it several times before it could read an answer. Next: both fixes on both boards.
+
+### 36. False tones at the edges of the search
+
+**Problem.** Looking for its peer, the TX kept following tones that weren't there, nearly all of them 41 to 48.5 kHz off, at 2.4 seconds each. The RX's real tone was at least 13 dB above the noise, and the false ones 2 to 6.
+
+**Cause.** The radio adds a small steady offset (DC) to all it hears. LoRat keeps that 62.5 kHz below the middle, out of the way. But by then the sample rate is down to 117 kHz, so it folds round to 54.7 kHz above the middle, just past the top of the search, and leaks in there. Slow noise around the offset does the same at the bottom. The offset on the real TX changed at each restart. While it was searching it was about 2 to 15 steps, against about 1 for the noise.
+
+**Why the tests missed it.** The simulated radio had an offset of about 3 steps. And the test for false tones hardly tested slow mode: a board told to keep quiet waited for ever to send, and stopped looking.
+
+**Fix.** Before looking for a tone, the receiver works out how much of the offset is in what it heard, and takes it off. Then it judges each place against its own neighbours, not the whole band. Neither depends on the pattern. The test now has a bigger offset, and quiet boards go on looking. With an offset of 14 the old code follows 48 false tones in slow mode, and the new code none. All 78 checks passed.
+
+**On the TX only,** in the 10 locks in the last row above: no tone was followed at the edges, where nearly all of them had been. In the 10 locks before, on 0.1.50, there were 17. The RX's real tone was heard, and followed, every time.
+
+**Still open.** The TX now follows a weak tone at about -18 kHz, 5 times in those 10 locks, at 1.3 to 1.8 dB. It may be the steady one seen near the TX before ([30](#30-a-first-lock-took-nearly-11-minutes)). The slowest lock took 56 seconds with no false tones at all. The RX still has the old code. And slow noise much bigger than was measured still gets through at the bottom edge, in simulation.
 
 ### 12. App and build faults
 

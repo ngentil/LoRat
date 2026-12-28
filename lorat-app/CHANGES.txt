@@ -2,6 +2,10 @@
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
 # By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at RX gain 35 to 40. Only the owner marks something as tested.
 
+By the logs, these have worked on one real board. Only the owner marks something as tested
+Fixed: a first lock is quicker. A board's first answer to its peer went out too late to be read. Both boards need the new firmware
+Fixed: when looking for the other board, a board no longer follows false tones made by its own radio's steady offset. Both boards need the new firmware
+
 By the logs, this has worked on one real board. Only the owner marks something as tested
 Fixed: a board couldn't read any message for most of a minute after it started. Both boards need the new firmware
 
