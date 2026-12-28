@@ -22,6 +22,7 @@
 #define LOSTN (5 * 512)               // the first byte after "lost": message 0, any of 5 tries
 #define MAXLEN 64
 #define BINS (SPOTS + LANES)          // spots, and room to shift
+#define LOUD_KNEE 192                 // loudness in 8 bits: 128 is as loud as usual, 16 steps to a doubling up to here, and 4 above
 #define ALIGNED __attribute__((aligned(16)))
 
 typedef struct { uint32_t h[8]; uint8_t buf[64]; uint32_t len; } sha_t;

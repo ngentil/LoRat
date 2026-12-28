@@ -206,7 +206,7 @@ A chat message is up to 280 bytes of UTF-8, which is 140 letters, or fewer if th
 
 ### Automatic power and gain
 
-> **Leave this off for now.** It takes an unclear signal to mean a weak one. On two real boards it meant too strong ([29](CHALLENGES.md#29-too-loud-not-too-quiet)).
+> **Leave this off for now.** It takes an unclear signal to mean a weak one. Until the fix in [43](CHALLENGES.md#43-a-strong-signal-was-read-worse-than-a-faint-one) it often meant a strong one. It hasn't been tried on real boards since.
 
 Each board can look after its own TX power and RX gain. It's a setting on each board: **off** (as it comes), **watch** (log what it would do, change nothing) or **on**. The code is [`firmware/src/auto.c`](../firmware/src/auto.c). It works with one peer so far.
 

@@ -2,6 +2,11 @@
 # New update: add a block of lines at the top (one change per line, blank line between blocks).
 # By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at RX gain 35 to 40. Only the owner marks something as tested.
 
+By the logs, this has worked on one real board. Only the owner marks something as tested
+Fixed: a strong signal was read worse than a faint one, so boards near each other missed messages and lost the lock. Both boards need the new firmware
+Improved: the usual RX gain is 60, up from 40, to hear fainter signals. A board with older firmware should stay at 40
+Fixed: the app no longer sends LoRat boards a command they don't have before an update
+
 In simulation, with a short try on one real board. Only the owner marks something as tested
 Improved: after a lost signal, a board holds on to its session for 10 minutes instead of starting again, so the lock comes back sooner. Both boards need the new firmware for the full gain
 Improved: a board changes between listening and sending about 13 times faster

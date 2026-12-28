@@ -94,11 +94,29 @@ Neither board knows the other's frequency yet. Oldest first.
   - Simulated: about 10 seconds with a clear signal, about 28 with a weak one
   - Real boards: With it on the TX only, 18 to 73 seconds, 39 on average over 8 locks. A later version, 16 to 37 seconds, 24 on average over 5. With it on both, 11 to 42 seconds, 19 on average over 10
 
+- **First lock with strong signals fixed, indoors**
+  - Simulated: 10.5 seconds on average with a strong signal, down from 15.5
+  - Real boards: 13 to 46 seconds, 22 on average over 10, with the fix on the TX only. No quicker than before
+
+## Reading a strong signal in slow mode
+
+- **Answers read at the usual gain, 40**
+  - Simulated: all of them at 50 dB, up from none
+  - Real boards: 6 of 7, up from 0 of 12, with the fix on the TX only
+- **Check-ins over four hours, boards not moved**
+  - Real boards: 567 read, 12 missed, no drops, with the fix on the TX only and the RX's gain at 20
+- **How far a faint tone stands out from the noise**
+  - Real boards: 39 dB at gain 60, against 22 at gain 40, on the TX
+
 ## Getting a lost lock back in slow mode
 
 - **Relock, holding on to the session**
   - Simulated: 12 seconds on average with a clear signal, down from 21. 21 with a weak one, down from about 76
   - Real boards: 4 to 14 seconds over 4 tries, against 8 to 15 over 5 without it. On the TX only, with only the TX losing the signal
+
+- **Relock after one board restarts, strong signal**
+  - Simulated: 9 seconds on average, down from 40
+  - Real boards: Not yet
 
 ## Either mode
 

@@ -848,9 +848,9 @@ static int settles(void) {
   boot(1, "5e6f7081", "1a2b3c4d", 0);
   run_for(4.2);
   int full = 0;
-  for (int i = 0; i < BINS; i++) full += B[0].a.ch.rx.loud[0][i] == 255;
+  for (int i = 0; i < BINS; i++) full += B[0].a.ch.rx.loud[0][i] >= 208;
   double t = 4.2;
-  for (; full > BINS / 2 && t < 120; t += 1) { run_for(1); full = 0; for (int i = 0; i < BINS; i++) full += B[0].a.ch.rx.loud[0][i] == 255; }
+  for (; full > BINS / 2 && t < 120; t += 1) { run_for(1); full = 0; for (int i = 0; i < BINS; i++) full += B[0].a.ch.rx.loud[0][i] >= 208; }
   printf("late start: knows the usual noise %.1f s after the clock started\n", t);
   return t > 5;
 }

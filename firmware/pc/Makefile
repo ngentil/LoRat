@@ -41,6 +41,9 @@ test: all ratcomms_tests
 	./test_auto
 	./console_test
 	./twoboards messages 10 6
+	./twoboards messages 5 50
+	TB_SLOW=1 ./twoboards messages 2 30
+	TB_SLOW=1 ./twoboards messages 2 50
 	TB_SLOW=1 ./twoboards messages 2 3
 	./twoboards chat 2 8
 	TB_SLOW=1 ./twoboards chat 1 8

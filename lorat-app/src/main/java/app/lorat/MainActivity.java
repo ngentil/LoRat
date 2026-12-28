@@ -1415,7 +1415,7 @@ public class MainActivity extends Activity {
             JSONObject inf = null;
             // The other boards are told it'll be quiet for a while, so none of them warns that it's missing (firmware 0.29.0).
             try {
-                if (!full && node != null && info != null && info.optBoolean("has_key") && Fw.missing("missing", info.optString("fw")) == null)
+                if (!full && node != null && info != null && info.optBoolean("has_key") && !info.optString("fw").startsWith("lorat ") && Fw.missing("missing", info.optString("fw")) == null)   // LoRat boards have no such command
                     node.send(new JSONObject().put("cmd", "missing").put("away", 600), 1500);
             } catch (Exception ignored) {}
             try {

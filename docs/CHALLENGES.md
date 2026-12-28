@@ -2,9 +2,9 @@
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
 
-What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 28 December 2026, and each entry links to them.
+What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 29 December 2026, and each entry links to them.
 
-By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. Too much RX gain still loses the link, and the longest lock so far is about 15 hours ([29](#29-too-loud-not-too-quiet)). The receiver's filter had been wide open all along, and narrowing it made one board hear much better ([33](#33-the-receive-filter-was-wide-open)). A first lock, with neither knowing where the other was, took nearly 11 minutes. Since then two more faults have been fixed, and all of the latest 18 took under 2, both indoors ([35](#35-the-first-answer-went-out-too-late)). With one board in a parked car, they reached about 60 metres ([32](#32-the-lock-drops-when-the-car-drives-off)). Each entry says how far its fix has been checked:
+By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. The longest lock so far is about 15 hours. A strong signal used to be read worse than a faint one, which was a fault in our own receiver ([43](#43-a-strong-signal-was-read-worse-than-a-faint-one)). The receiver's filter had been wide open all along, and narrowing it made one board hear much better ([33](#33-the-receive-filter-was-wide-open)). A first lock, with neither knowing where the other was, took nearly 11 minutes. Since then two more faults have been fixed, and all of the latest 18 took under 2, both indoors ([35](#35-the-first-answer-went-out-too-late)). With one board in a parked car, they reached about 60 metres ([32](#32-the-lock-drops-when-the-car-drives-off)). Each entry says how far its fix has been checked:
 
 - **Simulated:** tests on a computer, simulated boards or an emulator only.
 - **Board:** a real board's log shows it working.
@@ -41,8 +41,8 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 26 | [The link test gave up on a busy board](#26-the-link-test-gave-up-on-a-busy-board) | Tested on a PC |
 | 27 | [The chip's clock jumped](#27-the-chips-clock-jumped) | Seen on a board. Fix simulated |
 | 28 | [A dropped lock took 14 minutes to come back](#28-a-dropped-lock-took-14-minutes-to-come-back) | Seen on two boards. Fix simulated |
-| 29 | [Too loud, not too quiet](#29-too-loud-not-too-quiet) | Settings that work found on two boards. Cause not proven |
-| 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Board: under 2 minutes in all of the latest 51 tries, indoors |
+| 29 | [Too loud, not too quiet](#29-too-loud-not-too-quiet) | Cause found: [43](#43-a-strong-signal-was-read-worse-than-a-faint-one) |
+| 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Board: under 2 minutes in all of the latest 66 tries, indoors |
 | 31 | [Long messages kept failing](#31-long-messages-kept-failing) | Board, for one long message |
 | 32 | [The lock drops when the car drives off](#32-the-lock-drops-when-the-car-drives-off) | Open |
 | 33 | [The receive filter was wide open](#33-the-receive-filter-was-wide-open) | Board, on one side of the link |
@@ -54,7 +54,8 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 39 | [Switching the radio took too long](#39-switching-the-radio-took-too-long) | Board, on the TX |
 | 40 | [A lost lock started again from nothing](#40-a-lost-lock-started-again-from-nothing) | Simulated. A few tries with it on the TX alone |
 | 41 | [The radio sometimes didn't start](#41-the-radio-sometimes-didnt-start) | Board |
-| 42 | [A cheap charger spoiled the signal](#42-a-cheap-charger-spoiled-the-signal) | Seen on a board. Nothing to fix in LoRat |
+| 42 | [A cheap charger spoiled the signal](#42-a-cheap-charger-spoiled-the-signal) | In doubt since [43](#43-a-strong-signal-was-read-worse-than-a-faint-one) |
+| 43 | [A strong signal was read worse than a faint one](#43-a-strong-signal-was-read-worse-than-a-faint-one) | Board, on the TX |
 
 ## The radio
 
@@ -611,17 +612,17 @@ Commits: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070), then [`8d
 - **Turning a board down made it clearer at the other end,** both ways round. More gain broke the link.
 - **The lowest power still worked,** so there's at least 20 dB in hand over this distance, by the maker's scale.
 
-**What we think.** The receiver is being swamped, by LoRat's own signal or by Wi-Fi nearby. It isn't proven: nothing counts clipped samples yet.
+**What we thought.** That the radio was being swamped, by LoRat's own signal or by Wi-Fi nearby. It wasn't. On 29 December the cause turned out to be in the receiver's code: see [43](#43-a-strong-signal-was-read-worse-than-a-faint-one).
 
 **What else it shows.**
 
 - **The dBm reading can't be trusted.** It said about -95 whether the TX sent 0 or 20 dBm. Earlier RSSI figures in this log came from the same reading.
-- The usual gain, 60, was above the 50 that failed here, so a new pair might never have locked. It's 40 now ([`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65)).
+- The usual gain, 60, was above the 50 that failed here, so a new pair might never have locked. It became 40 ([`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65)), and is 60 again with the fix in 43.
 - Automatic power and gain takes an unclear signal to mean a weak one. Here it meant the opposite, so leave it off. On 26 December, with it on at the RX, the lock dropped once, and of two messages to the RX one took 3 tries and one got no answer. With it off, the next 8 were all answered first try. That's a short test, not proof. A peer can turn it off over LoRat from 0.1.46, which is only simulated so far.
 
 **A longer hold.** From 27 to 28 December, 0.1.46 on the TX indoors and 0.1.47 on the RX in a parked car about 20 metres away, both at 20 dBm and gain 40 in slow mode. The lock held for about 15 hours with no drops, by both boards' counts, until the TX was updated. In the last hour and a half, 180 of 180 checks were answered, 135 first try. The RX's chip went from 69 °C in the morning to 40 °C at night, and the offset between the boards stayed within about 19 to 21.5 kHz.
 
-**Still open.** One pair of boards. The cause, whether a lock holds for days, and how far it reaches.
+**Still open.** One pair of boards. Whether a lock holds for days, and how far it reaches.
 
 ### 30. A first lock took nearly 11 minutes
 
@@ -786,7 +787,7 @@ Clarity is the SNR score, out of about 128. It isn't a measured SNR.
 **Still open.**
 
 - Only the TX has it so far, so only one direction has improved.
-- At gain 60 the filter made no difference to clarity: about 58 with any of the three. Why more gain hurts still isn't known ([29](#29-too-loud-not-too-quiet)).
+- At gain 60 the filter made no difference to clarity: about 58 with any of the three. That was the fault in [43](#43-a-strong-signal-was-read-worse-than-a-faint-one).
 - Whether it adds range. That needs a walk.
 
 Commit: [`35f5f92`](https://github.com/ngentil/LoRat/commit/35f5f92)
@@ -921,6 +922,8 @@ Commit: [`79e45d6`](https://github.com/ngentil/LoRat/commit/79e45d6)
 
 **On a real board,** the TX: 36 ms down to 0.8 to send, and 21.5 down to 3.7 to listen again. Messages were sent on time and check-ins went on being answered. Once every 2 minutes or so, one message still takes the old time.
 
+Commit: [`3af6e80`](https://github.com/ngentil/LoRat/commit/3af6e80)
+
 ### 40. A lost lock started again from nothing
 
 **Problem.** After five tries with no answer, a board threw its session away. Getting back in touch then took a whole new session, even if the signal had only gone for a few seconds.
@@ -940,6 +943,8 @@ Commit: [`79e45d6`](https://github.com/ngentil/LoRat/commit/79e45d6)
 
 That's too few to be sure of, and only one side lost its signal. It hasn't been tried on both boards, or with a board really going out of range. This brings a lock back sooner. It doesn't stop it dropping.
 
+Commit: [`3af6e80`](https://github.com/ngentil/LoRat/commit/3af6e80)
+
 ### 41. The radio sometimes didn't start
 
 **Problem.** A test build with [39](#39-switching-the-radio-took-too-long) and [40](#40-a-lost-lock-started-again-from-nothing) in it left the radio off after 16 of 36 restarts. The board answered over USB, but sent and heard nothing until it was restarted again.
@@ -950,13 +955,58 @@ That's too few to be sure of, and only one side lost its signal. It hasn't been 
 
 **How it was checked.** The retry was patched into the failing build without moving anything else. The first try failed in 10 of 20 starts, and the second worked every time. Without the patch, the same build failed 6 of 15.
 
+Commit: [`3af6e80`](https://github.com/ngentil/LoRat/commit/3af6e80)
+
 ### 42. A cheap charger spoiled the signal
 
 **Problem.** The TX heard the RX far less clearly after the RX was hung up in a new place.
 
 **Cause.** The RX's USB charger, or its cable and the mains wiring behind it. In the same spot, with 35 readings each over 15 minutes, the middle clarity score was 92 on a battery bank and 48 on the charger. An earlier run on the charger gave 47.
 
-**What to do.** Try a battery bank if a link is worse than it should be. LoRat can't fix this one.
+**In doubt.** The next day we found that the receiver gave *strong* signals a low score ([43](#43-a-strong-signal-was-read-worse-than-a-faint-one)). So a lower score here may have meant a stronger signal, not a spoiled one. It needs measuring again with that fixed.
+
+### 43. A strong signal was read worse than a faint one
+
+**Problem.** With both boards on 0.1.53, in slow mode at 20 dBm and gain 40, two rooms apart, the TX's log showed 57 answers missed, 39 read and 5 drops over two 10 minute stretches. With its RX gain at the very lowest, it missed 9, read 44 and had no drops. Later that night, at the usual gain, it read none of 12.
+
+**The first idea was wrong.** It looked like the radio was overloaded. So a test build recorded what the converter gives while an answer was coming in. Nothing was clipped: the signal used about 25 steps out of 512 at gain 60. And the more gain, the *cleaner* the signal was.
+
+**Cause.** The receiver keeps how loud each spot is, against its usual level, in 8 bits. In slow mode that stopped at 12 dB over, and in normal mode at 24. A strong tone went past the top, and so did the spots beside it, as some of every tone spills over. They all got the same number, and a tie counts against the right spot. So the stronger the signal, the more spots tied with it.
+
+**Why the tests missed it.** They looked at how faint a signal could be read. Nobody had tried sending messages with a strong one. The project's checks do that now.
+
+**Fix.** The numbers get coarser as they get louder, so they now reach about 55 dB over before they stop. Loudness still only decides the order, and nothing looks at which spots are expected, so the odds of a false trigger are the same. The S3's fast version gives the same answers as the plain one, for 1.5% more work.
+
+**In simulation,** slow mode:
+
+- **Messages at 50 dB:** none read before, all with the fix. At 3 and 10 dB it's the same as before.
+- **First lock at 35 dB:** 10.5 seconds on average, down from 15.5. At 60 dB it never locked within 10 minutes, and now takes 10.5.
+- **Relock after one board restarts, at 35 dB:** 9 seconds on average, down from 40.
+
+**On a real board,** with the fix on the TX only and nothing moved, minutes apart:
+
+| TX's RX gain | Answers read before | With the fix | Clarity with the fix |
+|---|---|---|---|
+| Coarse stage at its lowest | 7 of 8 | 5 of 7 | 83 |
+| 40, the usual | 0 of 12 | 6 of 7 | 117 |
+| 60 | 0 of 12 | 6 of 6 | 128 |
+
+A longer run with the fix read 18 at each gain from 40 to 70, and missed 3 to 7. The RX, still without the fix, will have caused some of those.
+
+**First locks are no quicker yet.** With the fix on the TX only, at gain 60, ten first locks from scratch took 13 to 46 seconds, 22 on average. Five before that, at gain 40, took 13 to 20. The ten before the fix averaged 19. The TX heard the RX about 9 seconds in every time, but the RX often missed its first answers, and each miss costs about 6 seconds. A simulated pair with the fix on the TX only does the same: 10, 17 or 22 seconds. With it on both, each takes 10 to 11.
+
+**More gain does help.** With the RX turned down to 0 dBm, the TX's converter showed how far the tone stood out from the noise either side of it:
+
+- **Gain 40:** 22 dB
+- **Gain 50:** 31 dB
+- **Gain 60:** 39 dB
+- **Gain 70:** 40 dB
+
+So the usual gain is now 60. That's about 17 dB better than 40 at hearing a faint signal, on one board and in one place. Whether it adds range needs a walk.
+
+**It held overnight.** With the fix on the TX only, and the RX's gain at 20 to get round the fault, the TX's log for 29 December shows no drops from 02:53 to 07:04. It read 567 check-ins and missed 12, so 98% got through. The boards weren't moved.
+
+**Still open.** The RX needs it too. A board without the fix shouldn't be set above 40.
 
 ### 12. App and build faults
 
@@ -985,7 +1035,7 @@ That's too few to be sure of, and only one side lost its signal. It hasn't been 
 
 ## What we've taken from it
 
-- **More isn't always better.** We chased a weak signal that looks to have been too strong ([29](#29-too-loud-not-too-quiet)).
+- **Test both ends of the scale.** We tested how faint a signal could be read, and never how strong. For days a strong signal looked like a weak one ([43](#43-a-strong-signal-was-read-worse-than-a-faint-one)).
 - **Simulated boards must be as awkward as real ones.** Ours didn't take breaks, and did hard sums in no time, so they hid two of the worst faults here.
 - **Borrowed code brings its own assumptions.** The gain, the cache and the output tuning were all fine where they came from.
 - **Make the board say what went wrong** before guessing at a fix. The failed-run counts found [25](#25-the-radio-kept-stopping-after-a-lock).

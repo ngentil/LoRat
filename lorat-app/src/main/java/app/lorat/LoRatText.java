@@ -41,7 +41,7 @@ final class LoRatText {
     }
 
     static final int MIN_DBM = 0, MAX_DBM = 20, STEP_DBM = 2;     // STEP_DBM: the most it goes up in one go
-    static final int MIN_GAIN = 20, MAX_GAIN = 76, USUAL_GAIN = 40;
+    static final int MIN_GAIN = 20, MAX_GAIN = 76, USUAL_GAIN = 60;
 
     /** Every RX gain there is, MIN_GAIN first. */
     static String[] gains(int now) {
@@ -56,7 +56,7 @@ final class LoRatText {
     /** Before a restart. who: 0 both boards, 1 the other one, 2 this one. */
     static String restartSays(boolean scratch, int who) {
         return (who == 1 ? "The other board restarts" : who == 2 ? "This board restarts" : "Both boards restart") + " after a few seconds. Outputs go off."
-                + (scratch ? " Forgets the other board's frequency and goes back to RX gain 40. The name, key, peers, TX power and mode stay." : " All settings stay.")
+                + (scratch ? " Forgets the other board's frequency and goes back to RX gain " + USUAL_GAIN + ". The name, key, peers, TX power and mode stay." : " All settings stay.")
                 + (who == 2 ? "" : " The boards must be locked for this to reach the other one, and it says no in its first minute or while it's holding an output on.")
                 + (who == 1 ? "" : " This phone loses the board for a moment while it restarts.")
                 + " The main screen shows how long the lock took.";

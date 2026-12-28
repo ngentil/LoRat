@@ -32,7 +32,7 @@ using namespace ratcomms;
 #define TEST_RUN_MS (10u * 60u * 1000u)
 
 // Real boards two rooms apart: 35 and 40 worked, and 50 lost the link on either board (docs/CHALLENGES.md)
-#define GAIN_USUAL 40
+#define GAIN_USUAL 60
 #define GAIN_LOW 20
 struct InCfg { uint8_t ch; int8_t pin; bool low; uint8_t pull; uint16_t deb; char name[24]; };
 struct OutCfg { uint8_t ch; int8_t pin; bool low; bool failSecure, relayNc; char name[24]; };

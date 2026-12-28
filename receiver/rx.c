@@ -252,18 +252,31 @@ void rx_tone(rx_t *r, tone_t *best, int skip) {
   const int nd = tenths_db(noise / pips), db = b ? tenths_db(sum[b] / pips + 1e-20f) : nd;
   if (!best->noise10 || db - nd > best->db10 - best->noise10) { best->halves = b ? b - MID : 0; best->db10 = db; best->noise10 = nd; }
 }
+#define LOOK_LOUD 0x8000u
+// Four looks at one bin, added up, against how loud it usually is
+static __attribute__((noinline)) int four_looks(const uint16_t *k) {
+  uint32_t all = 0;
+  for (int t = 0; t < 4; t++, k += 2 * BINS) {
+    unsigned l = *k & ~LOOK_LOUD;
+    if (*k & LOOK_LOUD) { l = LOUD_KNEE + (l - LOUD_KNEE) * 4; l = (16u + (l & 15)) << (l >> 4) >> 4; }
+    all += l;
+  }
+  int d = log32(all) - 32 * 10 + 128;                                   // 1024 is as loud as usual
+  if (d > LOUD_KNEE) d = LOUD_KNEE + ((d - LOUD_KNEE) >> 3);            // coarser when loud, as in v_levels: 4 steps to a doubling
+  return d < 1 ? 1 : d > 255 ? 255 : d;
+}
 // Slow mode: a tick is one normal pip, and the slow pip that just ended is the last four of them. Add up how much energy each bin had
 // in the four, each against how loud that bin usually is. Steady tones add up; noise averages out.
 static void slow_spectrum(rx_t *r) {
   spectrum(r);
-  uint16_t (*k)[2][BINS] = (uint16_t (*)[2][BINS])r->mem.looks;
+  const uint16_t (*k)[2][BINS] = (const uint16_t (*)[2][BINS])r->mem.looks;
   for (int h = 0; h < 2; h++) {
     uint8_t *l = r->loud[h];
-    uint16_t *now = k[r->tick & 3][h];
+    uint16_t *now = r->mem.looks + ((r->tick & 3) * 2 + h) * BINS;
     for (int i = 0; i < BINS; i++) {
-      now[i] = (uint16_t)((16 + (l[i] & 15)) << (l[i] >> 4) >> 4);      // log16 undone: 256 is as loud as usual
-      int d = log32((uint32_t)k[0][h][i] + k[1][h][i] + k[2][h][i] + k[3][h][i]) - 32 * 10;   // 1024 is as loud as usual
-      l[i] = d < -127 ? 1 : d > 127 ? 255 : d + 128;
+      // log16 undone: 256 is as loud as usual. Too loud for that to fit: the level itself, marked
+      now[i] = l[i] <= LOUD_KNEE ? (uint16_t)((16 + (l[i] & 15)) << (l[i] >> 4) >> 4) : LOOK_LOUD | l[i];
+      l[i] = four_looks(&k[0][h][i]);
     }
   }
 }

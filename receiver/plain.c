@@ -42,7 +42,9 @@ void v_levels(const int16_t *db, int16_t *usual, uint8_t *loud) {
   for (int i = 0; i < BINS; i++) {
     int d = db[i] - (usual[i] >> 4);
     usual[i] += d > 0 ? 1 : d < 0 ? -1 : 0;            // creeps towards the middle value
-    loud[i] = d < -127 ? 1 : d > 127 ? 255 : d + 128;
+    d += 128;
+    if (d > LOUD_KNEE) d = LOUD_KNEE + ((d - LOUD_KNEE) >> 2);       // coarser when loud, so a strong tone never ties with the spots beside it
+    loud[i] = d < 1 ? 1 : d > 255 ? 255 : d;
   }
 }
 void v_add_rows(uint16_t *acc, const uint8_t *spots, const uint16_t *worth, int n) {

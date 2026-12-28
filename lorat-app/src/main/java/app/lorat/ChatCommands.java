@@ -27,7 +27,7 @@ final class ChatCommands {
 
     static final Thing[] THINGS = {
             new Thing("power", "TX power", ASK | SET, "dbm", "0 to 20 dBm, up 2 at a time"),
-            new Thing("gain", "RX gain", ASK | SET, "gain", "20 to 76. Start at 40"),
+            new Thing("gain", "RX gain", ASK | SET, "gain", "20 to 76. Start at " + LoRatText.USUAL_GAIN),
             new Thing("auto", "Automatic power and gain. Best left off for now", ASK | SET, "auto", "on, watch or off"),
             new Thing("all", "Power, gain, signal, temperature and uptime in one go", ASK, "", ""),
             new Thing("health", "Temperature, uptime and lock drops", ASK, "", ""),
@@ -183,7 +183,7 @@ final class ChatCommands {
                 boolean p = t.key.equals("dbm");
                 int low = p ? 0 : LoRatText.MIN_GAIN, high = p ? LoRatText.MAX_DBM : LoRatText.MAX_GAIN;
                 java.util.TreeSet<Integer> s = new java.util.TreeSet<>();
-                if (known == null) for (int v : p ? new int[]{0, 2, 4, 10, 20} : new int[]{30, 35, 40, 45, 50}) s.add(v);
+                if (known == null) for (int v : p ? new int[]{0, 2, 4, 10, 20} : new int[]{40, 50, 55, 60, 65, 70}) s.add(v);
                 else {
                     for (int d : p ? new int[]{-4, -2, -1, 0, 1, 2} : new int[]{-5, -2, -1, 0, 1, 2, 5}) s.add(known + d);
                     if (!p) s.add(LoRatText.USUAL_GAIN); else if (known > 4) { s.add(0); s.add(4); }

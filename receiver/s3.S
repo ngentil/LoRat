@@ -263,6 +263,12 @@ v_levels:
   s16i a5, a1, 2
   movi a5, 1
   s16i a5, a1, 4
+  movi a5, 4                          // over 192 (LOUD_KNEE) a quarter of the steps: the lower of n and n / 4 + 144
+  s16i a5, a1, 6
+  movi a5, 144
+  s16i a5, a1, 8
+  addi a6, a1, 6
+  addi a7, a1, 8
   mov a5, a1
   ee.vldbc.16.ip q5, a5, 2
   ee.vldbc.16.ip q6, a5, 2
@@ -279,10 +285,15 @@ v_levels:
   ee.vcmp.gt.s16 q2, q0, q5
   ee.vcmp.lt.s16 q3, q0, q5
   ee.vsubs.s16 q1, q1, q2
-  ee.vmin.s16 q0, q0, q6
   ee.vadds.s16 q1, q1, q3
-  ee.vmax.s16 \keep, q0, q7
   ee.vst.128.ip q1, a3, 16
+  ee.vldbc.16 q2, a6
+  ee.vldbc.16 q3, a7
+  ee.vmul.s16 q2, q0, q2              // times 4, / 16
+  ee.vadds.s16 q2, q2, q3
+  ee.vmin.s16 q0, q0, q2
+  ee.vmin.s16 q0, q0, q6
+  ee.vmax.s16 \keep, q0, q7
   .endr
   ee.vunzip.8 q4, q0
   ee.vst.128.ip q4, a4, 16
