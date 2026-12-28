@@ -1,0 +1,101 @@
+# Simulated against real boards
+
+> **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md#the-name).
+
+What the simulation said, next to what two real boards did. The real results come only from a board's own log, so anything not listed there hasn't been tried yet. What went wrong along the way is in [the challenges log](CHALLENGES.md).
+
+
+## Slow mode
+
+- **Messages answered, two rooms apart**
+  - Real boards: 750 of 750, 94% first try, at gain 35 to 40. The link was lost at 50
+- **Messages answered, desk to a parked car, about 20 metres**
+  - Real boards: 900 of 900, 97% first try, at gain 35 to 70
+- **Furthest it has worked, from inside a parked car**
+  - Real boards: About 60 metres
+- **Lock after a restart, frequency roughly known**
+  - Real boards: Under 2 minutes, 8 times out of 9. The other took 153 seconds
+- **Longest a lock has been watched**
+  - Real boards: About 15 hours, no drops
+- **Clarity with the receive filter narrowed, out of about 128**
+  - Real boards: 125, up from 106, at the TX only
+- **TX power at the usual setting, by the chip's own reading**
+  - Real boards: 19.6 dBm. Not measured at the antenna
+- **Full reports answered**
+  - Simulated: 4 of 4
+  - Real boards: Not yet
+- **A 140-character chat message**
+  - Simulated: About 145 seconds. Up to 7 minutes if both sides send one at once
+  - Real boards: About 4 minutes, once
+- **Lowest TX power that works, two rooms apart**
+  - Real boards: 0 dBm, the least there is, either way
+- **Work for the busiest core**
+  - Simulated: About 48%, down from 92%
+  - Real boards: 38%
+- **Samples lost**
+  - Simulated: None
+  - Real boards: None in 40 minutes, with several locks
+- **Radio stops after a lock, in 10 seconds**
+  - Simulated: The cause is gone, in a model of the chip's cache
+  - Real boards: Twice in 40 minutes. About 417 before the fix
+- **Lock back after a 2.8 kHz jump**
+  - Simulated: 11 to 94 seconds
+  - Real boards: About 14 minutes after a drop, before the fix
+- **Lock back after a 5 kHz jump**
+  - Simulated: 54 to 141 seconds
+  - Real boards: Not yet
+- **Weak messages through first try**
+  - Simulated: 62 of 66, up from 30 or fewer
+  - Real boards: Not yet
+
+## Normal mode
+
+- **Samples lost**
+  - Simulated: None, down from 52%
+  - Real boards: None in 4 minutes. No messages read yet
+- **Finding a peer by scanning**
+  - Simulated: Up to 48 kHz off, usually in 76 seconds
+  - Real boards: Slow mode only: about 17 kHz off, in 7 minutes
+
+## First locks in slow mode
+
+Neither board knows the other's frequency yet. Oldest first.
+
+- **First lock in slow mode, 17.4 kHz apart, before the fix**
+  - Simulated: 105 to 396 seconds
+  - Real boards: 645 seconds, once
+- **First lock with the fix in 0.1.44**
+  - Simulated: 26 to 76 seconds
+  - Real boards: 694 seconds, once
+- **First lock, ignoring the false tone**
+  - Simulated: 34 to 44 seconds
+  - Real boards: 89 to 172 seconds, 7 of 10 under 2 minutes, with the fix on the TX only
+- **First lock, no longer getting in its own way**
+  - Simulated: 26 to 54 seconds
+  - Real boards: 95 to 165 seconds, 2 of 6 under 2 minutes, with the fix on the TX only
+- **First lock with a steady tone near the TX**
+  - Simulated: 32 to 52 seconds with a fix, 32 to 350 without, and an older RX
+  - Real boards: No quicker with the fix: 8 of 12 under 2 minutes with it, 9 of 12 without
+- **"Lost" read, once the peer's tone is heard**
+  - Real boards: 9 of 9 with the start-up fix, 5 of 14 without, at the TX only
+- **First lock with the start-up fix on the TX only**
+  - Real boards: 69 to 144 seconds, 102 on average. Without it, 81 to 124, 110 on average
+- **First lock with the receive filter narrowed**
+  - Real boards: No quicker: 4 of 6 under 2 minutes, and 5 of 6 without
+- **First lock with the start-up fix on both, indoors**
+  - Simulated: 28 to 40 seconds
+  - Real boards: 48 to 83 seconds, 62 on average
+- **First lock with the first answer on time, indoors**
+  - Real boards: 29 to 73 seconds, 41 on average, with the fix on the TX only
+- **First lock with that, and no false tones from the radio's own offset, indoors**
+  - Simulated: False tones: none, down from 48
+  - Real boards: 28 to 56 seconds, 38 on average, with both fixes on the TX only
+
+## Either mode
+
+- **Pings answered after the chip's clock jumps**
+  - Simulated: All 16, up from none
+  - Real boards: An RX's clock jumped twice, before the fix
+- **Automatic power and gain**
+  - Simulated: Settles, and holds the lock
+  - Real boards: Not yet

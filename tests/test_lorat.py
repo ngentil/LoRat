@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -56,3 +58,14 @@ def test_real_command_opens_and_silence_or_flat_blast_does_not():
     assert not d.heard(quiet, s)
     assert not d.heard(np.full((PIPS, SPOTS), 1e6), s)  # all equally loud: ties count against
     assert not d.heard(np.zeros((PIPS, SPOTS)), s)
+
+
+def test_readme_example():
+    """The README's Python example gives what the README says it does, with no packages installed."""
+    root = Path(__file__).resolve().parent.parent
+    text = (root / "README.md").read_text(encoding="utf-8")
+    code = text.split("```python\n")[1].split("```")[0]
+    shown = text.split("You should see:\n\n```\n")[1].split("```")[0]
+    r = subprocess.run([sys.executable, "-S", "-c", code], cwd=root, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == shown

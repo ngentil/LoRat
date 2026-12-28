@@ -6,9 +6,9 @@ Simulation and reference code for a new radio format. Read `README.md`, then `do
 - **Tests are written up in `docs/experiments`**, following the rules there: the guess is pushed before the test, never edited after, every run published, failures too.
 - **Keep the challenges log going.** After every board test, and every fix or improvement, whether it came from a board or from simulation, update these in the same push, without being asked:
   - `docs/CHALLENGES.md`: the full technical detail. What happened, the cause, the fix, how far it's been checked, and the commit. Update the entry if there is one, or add the next number and a row in the table. Change the "up to" date. Keep solved ones and fixes that didn't work.
-  - `README.md`, "Challenges thus far": the short version, a table with one plain line each. Keep it to about eight, the ones that matter most now.
+  - `README.md`, "Challenges thus far": the short version, a list with a plain line or two each. Keep it to about eight, the ones that matter most now.
   - `README.md`, "Roadmap", the status lines, and "Next up" in `docs/PLAN.md`, if the test changed what's next or what's true.
-  - `README.md`, "Simulated against real world": fill in the right-hand column when a board's log shows it, and add a row for each new improvement.
+  - `docs/RESULTS.md`, simulated against real boards: fill in "Real boards" when a board's log shows it, and add an entry for each new improvement. Update "Results so far" in the README if a headline changed.
   - Mark simulated work as simulated. For anything about a real board, use only what the owner reports or a board's log shows. Never write as if LoRat is finished.
 - **The pattern is fixed by `tests/vectors.json`.** Changing it breaks every other version, so agree it first.
 - **The detector must stay blind to the pattern** until it ranks. Anything done to the signal before that can't depend on which spots are expected, or the false trigger odds no longer hold.
@@ -22,6 +22,7 @@ Simulation and reference code for a new radio format. Read `README.md`, then `do
 - Leave third-party code out unless its licence has been checked.
 
 - The README reads like a wiki page: what it is, downloads, getting started, how it works, results, problems, roadmap, documents, source. Keep new detail in `docs`, not there.
+- The README is read on phones: lists, not tables. It should sound like a person wrote it: plain, but still technical. Every example in it must run as written.
 - The README's downloads are built by `tools/downloads/make.py` and attached to each app release. Their names must stay the same, or the links break.
 
 ## Firmware and app
