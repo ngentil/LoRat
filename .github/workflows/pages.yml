@@ -1,0 +1,52 @@
+name: Web flasher
+
+# Publishes tools/webflasher on GitHub Pages with the newest lorat-fw release inside it: when the page changes, and
+# after each app release, which is when new firmware comes out. The page has to carry the firmware itself, as a browser
+# isn't allowed to fetch a release's files from another site.
+# Needs Settings > Pages > Source set to "GitHub Actions", once.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/webflasher/**'
+      - 'docs/img/rat.svg'
+      - '.github/workflows/pages.yml'
+  workflow_run:
+    workflows: [LoRat app]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+
+jobs:
+  publish:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Build the page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' \
+            | grep -E '^lorat-fw-b[0-9]+$' | sort -t b -k2 -n | tail -n1)
+          mkdir fw && gh release download "$TAG" -p 'lorat*.bin' -p SHA256SUMS -D fw
+          (cd fw && sha256sum -c SHA256SUMS && echo "0.1.${TAG#lorat-fw-b}" > VERSION)
+          python3 tools/webflasher/make.py site fw
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

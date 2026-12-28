@@ -12,6 +12,9 @@ They showed what the chips can do. Code from two of them is in this repo, with t
 - **ESP-IDF** (Apache-2.0): headers, a few start-up sources, the octal PSRAM driver and the vendor PHY library are used at build time
   from an ESP-IDF v5.5 installation and aren't in this repo.
 
+- **esptool-js** 0.8.0 (Apache-2.0), by Espressif: how the web flasher talks to a board. It isn't in this repo: `tools/webflasher/make.py`
+  fetches that exact version, checks it, and publishes it with its licence.
+
 Check any other project's licence before borrowing from it.
 
 - [ESP-SDR](https://github.com/ESPARGOS/esp-sdr): raw receive on ESP32 chips

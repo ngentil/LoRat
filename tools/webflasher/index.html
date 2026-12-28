@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoRat web flasher</title>
+<meta name="description" content="Install or update LoRat on an ESP32-S3 from your browser.">
+<link rel="icon" href="rat.svg">
+<style>
+:root { color-scheme: light dark; --bg: #faf8f4; --ink: #24211c; --soft: #69635a; --line: #ddd6ca; --card: #fff; --go: #8a5a00; --go-ink: #fff; --bad: #a3271c; --good: #22693a; }
+@media (prefers-color-scheme: dark) { :root { --bg: #1b1916; --ink: #ece7de; --soft: #a69f93; --line: #3b372f; --card: #25221d; --go: #f0b03c; --go-ink: #221a08; --bad: #ff9184; --good: #83cf9a; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 system-ui, sans-serif; }
+main { max-width: 40rem; margin: 0 auto; padding: 1.75rem 1.1rem 3rem; }
+h1 { font-size: 1.8rem; line-height: 1.2; margin: 0 0 .4rem; display: flex; align-items: center; gap: .7rem; }
+h1 img { width: 3.2rem; }
+h2 { font-size: 1.15rem; margin: 2rem 0 .4rem; }
+p { margin: .5rem 0; }
+a { color: var(--go); }
+.soft { color: var(--soft); }
+section { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: 1rem 1.1rem; margin: 1.3rem 0; }
+button { font: inherit; font-weight: 600; min-height: 2.9rem; padding: .5rem 1.2rem; border-radius: .5rem; border: 1px solid var(--go); background: var(--go); color: var(--go-ink); cursor: pointer; }
+button.quiet { background: transparent; color: var(--ink); border-color: var(--line); }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: .6rem; margin: .8rem 0 .2rem; }
+label { display: flex; gap: .6rem; align-items: flex-start; margin: .8rem 0; }
+input[type=checkbox] { width: 1.3rem; height: 1.3rem; margin-top: .15rem; flex: none; }
+progress { width: 100%; height: 1rem; accent-color: var(--go); }
+.bad { color: var(--bad); } .good { color: var(--good); }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; max-height: 16rem; overflow-y: auto; }
+summary { cursor: pointer; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+<h1><img src="rat.svg" alt="">LoRat web flasher</h1>
+<p>Install or update LoRat on an <strong>ESP32-S3 N16R8</strong>, straight from your browser. <span id="version" class="soft"></span></p>
+<p class="soft">LoRat is an experiment. Don't use it to control anything that matters.</p>
+
+<section id="unsupported" hidden>
+<p class="bad"><strong>This browser can't talk to a board over USB.</strong></p>
+<p>Use Chrome or Edge on a computer, or Chrome on an Android phone. Safari can't do it, and neither can any browser on an iPhone or iPad.</p>
+</section>
+
+<section id="start">
+<p>Plug the board in by its <strong>USB</strong> port, not the one marked UART or COM. Close anything else that's using it, such as the LoRat app.</p>
+<div class="row"><button id="connect">Connect a board</button></div>
+</section>
+
+<section id="choose" hidden>
+<p id="found"></p>
+<div id="canUpdate">
+<div class="row"><button id="update">Update, and keep its settings</button></div>
+<p class="soft">Or start again with a fresh install:</p>
+</div>
+<label><input type="checkbox" id="sure"> <span>Wipe everything on this board, including its settings, key and peer.</span></label>
+<div class="row"><button id="fresh" disabled>Wipe and install</button> <button id="stop" class="quiet">Disconnect</button></div>
+</section>
+
+<section id="work" hidden>
+<p id="doing" role="status"></p>
+<progress id="bar" max="100" value="0"></progress>
+<p class="soft">Leave the board plugged in, and keep this page open.</p>
+</section>
+
+<section id="end" hidden>
+<p id="result" role="status"></p>
+<p id="next"></p>
+<div class="row"><button id="again">Do another board</button></div>
+</section>
+
+<h2>If it can't connect</h2>
+<p>Hold <strong>BOOT</strong>, tap <strong>RST</strong>, let go of BOOT, then connect again. If the board isn't listed at all, try another cable: many only charge.</p>
+<p>On Linux you may need permission first. Run <code>sudo usermod -aG dialout $USER</code>, then log out and back in.</p>
+
+<h2>After installing</h2>
+<p>Set the board up with the <a href="https://github.com/ngentil/LoRat/releases/latest/download/LoRat.apk">LoRat app</a> on an Android phone. Everything else is <a href="https://github.com/ngentil/LoRat">on GitHub</a>.</p>
+
+<details><summary>Technical log</summary><pre id="log"></pre></details>
+<p class="soft">Nothing leaves your computer: the page only reads and writes the board you pick. LoRat is AGPL-3.0. Flashing uses Espressif's <a href="https://github.com/espressif/esptool-js">esptool-js</a> (<a href="licences.txt">licences</a>).</p>
+</main>
+<script type="module" src="flash.js"></script>
+</body>
+</html>

@@ -24,10 +24,11 @@ The name is short for **Low Rate Authenticated Tones**. It isn't LoRa, and has [
 ## Downloads
 
 - **[LoRat app](https://github.com/ngentil/LoRat/releases/latest/download/LoRat.apk)** for Android 8 or newer. It installs the firmware over USB, sets up your boards and tests the link. This is all most people need.
-- **[Flasher](https://github.com/ngentil/LoRat/releases/latest/download/lorat-flasher.zip)** for installing the firmware from a computer instead.
+- **[Web flasher](https://ngentil.github.io/LoRat/)** for installing the firmware straight from your browser. Use Chrome or Edge on a computer. Chrome on Android should work too, but hasn't been tried.
+- **[Flasher](https://github.com/ngentil/LoRat/releases/latest/download/lorat-flasher.zip)** for doing the same without a browser.
 - **[Simulation](https://github.com/ngentil/LoRat/releases/latest/download/lorat-simulation.zip)** for trying out the signal with no boards at all.
 
-The flasher and simulation run on a computer, not a phone, and need Python 3.10 or newer. Unzip them first, then:
+The two zips, the flasher and the simulation, run on a computer, not a phone, and need Python 3.10 or newer. Unzip them first, then:
 
 - **Windows:** double-click `flash.bat` or `start.bat`.
 - **Mac or Linux:** open a terminal in the unzipped folder and run `sh flash.sh` or `sh start.sh`.
@@ -193,6 +194,7 @@ Some ideas for later:
 - `firmware`: the board firmware, for ESP-IDF 5.5
 - `lorat-app`: the Android app, which started as a copy of Ratcomms and installs beside it
 - `tools/downloads`: what goes in the flasher and simulation zips
+- `tools/webflasher`: the web flasher's page
 - `tests`: the tests, plus `vectors.json`, the patterns any other version has to match exactly
 
 The firmware and app have their own tests, which run on a Mac or Linux computer with no board:

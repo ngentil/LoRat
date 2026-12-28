@@ -24,6 +24,7 @@ Simulation and reference code for a new radio format. Read `README.md`, then `do
 - The README reads like a wiki page: what it is, downloads, getting started, how it works, results, problems, roadmap, documents, source. Keep new detail in `docs`, not there.
 - The README is read on phones: lists, not tables. It should sound like a person wrote it: plain, but still technical. Every example in it must run as written.
 - The README's downloads are built by `tools/downloads/make.py` and attached to each app release. Their names must stay the same, or the links break.
+- The web flasher is `tools/webflasher`, published by `pages.yml` with the newest firmware. Its checks and choices match `tools/downloads/flasher/flash.py`: change both.
 
 ## Firmware and app
 
