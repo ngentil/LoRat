@@ -8,6 +8,8 @@
 //   twoboards find <Hz> <dB> <seed> two boards that have never met, with crystals this far apart. How long until they're in touch?
 //   twoboards pilot <Hz> <dB> <seed> [fake]   the same with the pilot carrier on both, and with someone else sending tones too
 //   twoboards handover <Hz> <dB> <seed>   the app's link test: the second board's pilot carrier is started a while after the first's
+//   twoboards again <n> <dB>        n times over: with TB_WHAT 0 the TX restarts, 1 the RX does, 2 both hear nothing for a while. How long until they're back?
+//   twoboards firsts <n> <dB>       n first locks from nothing, on boards started up to TB_APART ms apart. TB_MAX: the longest one allowed
 //   twoboards alone                 nobody sends: does either board follow a tone of its own making? Set TB_LSB to 1 or 2, and TB_DC to 14 for
 //                                  a radio with a steady offset, as a real one has
 //   twoboards tone                  the loudness test finds a steady tone, and how far off it is
@@ -446,14 +448,68 @@ static int find(double hz, double db) {
   if (over) printf("  a board sent over the message it was waiting for, %d time(s)\n", over);
   return r != R_ANSWERED || over;
 }
+// First locks from nothing, over and over: both boards forget each other and the time, and start up to TB_APART ms apart. Which starts first takes turns.
+static int firsts(int n, double hz, double db) {
+  const double apart = getenv("TB_APART") ? atof(getenv("TB_APART")) : 700, limit = slow_mode ? 600 : 200;
+  double all = 0, worst = 0; int bad = 0;
+  db_now = db;
+  for (int k = 0; k < n; k++) {
+    const int late = k & 1;
+    const uint64_t from = now, other = now + (uint64_t)(apart / 1000 * FS * (rand32() % 1000) / 1000);
+    int up = 0;
+    for (int w = 0; w < 2; w++) { memset(&B[w].p.peer[0], 0, sizeof B[w].p.peer[0]); B[w].alive = 0; }
+    boot(late ^ 1, late ? "1a2b3c4d" : "5e6f7081", late ? "5e6f7081" : "1a2b3c4d", late);
+    double t = 0;
+    B[0].xtal = hz / 2; B[1].xtal = -hz / 2;
+    for (; t < limit; now += CHUNK) {
+      if (!up && now >= other) { up = 1; boot(late, late ? "5e6f7081" : "1a2b3c4d", late ? "1a2b3c4d" : "5e6f7081", !late); B[late].xtal = late ? -hz / 2 : hz / 2; }
+      step(0); step(1); warming();
+      t = (double)(now - from) / FS;
+      if (up && sessions_up() && B[0].p.peer[0].reached && B[1].p.peer[0].reached) break;
+    }
+    printf("%.1f ", t); fflush(stdout);
+    all += t; if (t > worst) worst = t;
+    bad += t >= limit;
+    run_for(.3 + rand32() % 1000 / 1000.);
+  }
+  printf("| average %.1f s, slowest %.1f s\n", all / n, worst);
+  if (getenv("TB_MAX") && worst > atof(getenv("TB_MAX"))) { printf("  too slow: it has to be under %s s\n", getenv("TB_MAX")); return 1; }
+  return bad != 0;
+}
+// One board of a locked pair restarts, over and over, or (what 2) both hear nothing for a while. How long until they're in touch again? They know each other's frequency.
+static int again(int n, int what, double db) {
+  const double hz = getenv("TB_XTAL") ? atof(getenv("TB_XTAL")) : 18500, limit = 600;
+  double all = 0, worst = 0;
+  db_now = db;
+  for (int w = 0; w < 2; w++) { boot(w, w ? "5e6f7081" : "1a2b3c4d", w ? "1a2b3c4d" : "5e6f7081", !w); B[w].p.check_on = 1; B[w].xtal = w ? -hz / 2 : hz / 2; }
+  for (int i = 0; i < 600 && !(sessions_up() && B[0].p.peer[0].reached && B[1].p.peer[0].reached); i++) run_for(.5);
+  for (int k = 0; k < n; k++) {
+    run_for(20 + rand32() % 20000 / 1000.);
+    for (int i = 0; i < 600 && !(sessions_up() && B[0].p.peer[0].reached && B[1].p.peer[0].reached); i++) run_for(.5);
+    if (what < 2) { const double x = B[what].xtal; boot(what, what ? "5e6f7081" : "1a2b3c4d", what ? "1a2b3c4d" : "5e6f7081", !what); B[what].p.check_on = 1; B[what].xtal = x; }
+    else { db_now = -60; for (int i = 0; i < 400 && (B[0].p.peer[0].reached || B[1].p.peer[0].reached); i++) run_for(.5); run_for(rand32() % 20000 / 1000.); db_now = db; }
+    const uint64_t from = now; double t = 0;
+    for (; t < limit; now += CHUNK) {
+      step(0); step(1); warming();
+      t = (double)(now - from) / FS;
+      if (sessions_up() && B[0].p.peer[0].reached && B[1].p.peer[0].reached && (what == 2 || B[what].p.peer[0].has_sess)) break;
+    }
+    printf("%.1f ", t); fflush(stdout);
+    all += t; if (t > worst) worst = t;
+  }
+  printf("| average %.1f s, slowest %.1f s\n", all / n, worst);
+  if (getenv("TB_MAX") && worst > atof(getenv("TB_MAX"))) { printf("  too slow: it has to be under %s s\n", getenv("TB_MAX")); return 1; }
+  return worst >= limit;
+}
 // Two boards looking for each other and hearing nothing, on radios as quiet as TB_LSB says: any tone they follow is one they made themselves.
 static int alone(void) {
   quiet[0] = quiet[1] = mute = 1;
   boot(0, "1a2b3c4d", "5e6f7081", 1); boot(1, "5e6f7081", "1a2b3c4d", 0);
-  run_for(slow_mode ? 90 : 45);
+  if (getenv("TB_SEED")) for (int i = atoi(getenv("TB_SEED")) * 1003; i > 0; i--) (void)uni();
+  run_for(getenv("TB_FOR") ? atof(getenv("TB_FOR")) : slow_mode ? 90 : 45);
   const int n = B[0].a.hints + B[1].a.hints;
   printf("nobody sending: %d false tone(s) followed\n", n);
-  return n != 0;
+  return n > 1;      // noise alone makes about one in ten minutes in slow mode, so none in 90 s is mostly luck. Two would be a fault
 }
 // The loudness test: board 0 sends a steady tone. Does board 1 find it, and get its frequency and strength right? Nothing when it's off.
 static int tone(void) {
@@ -820,6 +876,8 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "tone")) return tone();
   if (!strcmp(argv[1], "settles")) return settles();
   if (!strcmp(argv[1], "alone")) return alone();
+  if (!strcmp(argv[1], "again")) return again(argc > 2 ? atoi(argv[2]) : 5, getenv("TB_WHAT") ? atoi(getenv("TB_WHAT")) : 0, argc > 3 ? atof(argv[3]) : 12);
+  if (!strcmp(argv[1], "firsts")) return firsts(argc > 2 ? atoi(argv[2]) : 5, getenv("TB_XTAL") ? atof(getenv("TB_XTAL")) : 18500, argc > 3 ? atof(argv[3]) : 12);
   if (!strcmp(argv[1], "handover")) return handover(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10);
   if (!strcmp(argv[1], "pilot")) return pilot(argc > 2 ? atof(argv[2]) : 30000, argc > 3 ? atof(argv[3]) : 10, argc > 5);
   if (!strcmp(argv[1], "one")) {         // debugging: only the RX sends ("lost"); does the TX hear it?

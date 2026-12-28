@@ -123,7 +123,7 @@ python -m sim.figures               # redraw the charts
 
 These come from the boards' own logs, all in slow mode:
 
-- **Finding each other:** the latest 18 first locks all took under 2 minutes, with both boards indoors. The slowest took 73 seconds.
+- **Finding each other:** the latest 41 first locks all took under 2 minutes, with both boards indoors. The slowest took 73 seconds.
 - **Messages:** 750 of 750 answered two rooms apart, and 900 of 900 from a desk to a car parked about 20 metres away.
 - **Holding on:** the longest lock so far is about 15 hours with no drops. It was ended for an update.
 - **Range:** about 60 metres, from inside a parked car. The lock drops when the car drives off, and we don't know why yet.
@@ -144,7 +144,7 @@ The simulation leaves out walls, echoes, antennas and real crystals, so expect r
 
 Plenty has gone wrong. These are the ones that matter most right now, and [the full log](docs/CHALLENGES.md) has the causes and fixes.
 
-- **Finding each other.** The first real attempt took over 11 minutes. The boards were chasing false tones, couldn't read anything for most of a minute after starting, and sent their first answer too late. The last two fixes are only on one board so far.
+- **Finding each other.** The first real attempt took over 11 minutes. The boards were chasing false tones, couldn't read anything for most of a minute after starting, and sent their first answer too late. With those fixed it takes about 40 seconds. Now both boards tend to call at the same moment. A fix for that gets a lock in about 10 seconds in simulation when the signal is clear, but it needs to be on both boards, and hasn't been yet.
 - **Losing the lock on the move.** It drops nearly every time the car drives off. Still open.
 - **Too much gain.** Turning the receiver up can lose the link instead of helping. A gain of 35 to 40 works, but we don't know why higher is worse.
 - **A deaf receiver.** The radio's filter was wide open and let in noise from the whole band. Narrowing it made a clear difference on the board we measured.

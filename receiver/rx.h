@@ -92,9 +92,12 @@ typedef struct {
   char ctx[2 * MAXLEN + 2];           // answers only: the message they answer, in hex, then "."
   uint8_t msg[MAXLEN];
   rx_mem_t mem;
-  uint32_t tabslot[SLOTS];            // which slot each first-byte table holds; 0 = none yet
-  int held;                           // mem.batch is full, and goes into its table next (rx_table_go)
-  int lost_ready;                     // the table for "lost" has been worked out for this key
+  uint32_t tabslot[SLOTS];            // which slot each first-byte table is for; 0 = none yet
+  int16_t tabcols[SLOTS];             // how many of its columns can be used so far (FIRST: it's finished). They're in the order they're
+                                      // needed: the first message of a slot, in each of its tries, then the second message
+  int16_t first_n;                    // the columns in use for the first byte being read
+  int8_t held;                        // mem.batch is full, and goes into its table next (rx_table_go)
+  int8_t lost_ready;                  // the table for "lost" has been worked out for this key
   int heard_listen, heard_lost, weak, notable;   // listen-ups and "lost" heard, bytes not clear enough, first bytes with no table
   int last_score;                     // the score of the last byte read, for signal reports
 } rx_t;

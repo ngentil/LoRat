@@ -101,6 +101,7 @@ static void names(air_t *a, int peer) {
   memcpy(n, a->p->peer[peer].name, 8); n[8] = '>'; memcpy(n + 9, a->p->me, 8);
 }
 void air_rekey(air_t *a, int peer) {
+  const int same = peer == a->listen && !a->lost_todo;        // a new session with the same peer: "lost" is made with the pair's own key, which hasn't changed
   a->listen = peer;
   names(a, peer);
   static const uint8_t none[32];
@@ -108,9 +109,11 @@ void air_rekey(air_t *a, int peer) {
   const uint8_t *k = ok ? proto_key(a->p, peer) : none;
   memcpy(a->keyed, k, 32);
   rx_rekey(&a->ch.rx, k, 32);
+  a->table_t = -1; a->ch.rx.held = 0;
+  a->fresh = 1;
+  if (same) return;
   rx_lost_key(&a->ch.rx, ok ? a->p->peer[peer].pair : none, 32);
-  a->tables_next = -1; a->table_t = 0; a->table_slot = 0;
-  a->lost_todo = a->fresh = 1; a->lost_next = 0;
+  a->lost_todo = 1; a->lost_next = 0;
 }
 // ---- finding a partner ------------------------------------------------------------------------------------------------
 static int half_spots(const peer_t *q) { return (int)((q->xtal_hz * 1000LL + (q->xtal_hz < 0 ? -HALF_SPOT_MHZ : HALF_SPOT_MHZ) / 2) / HALF_SPOT_MHZ); }
@@ -202,6 +205,7 @@ void air_init(air_t *a, proto_t *p, const rx_mem_t *mem) {
   rx_init(&a->ch.rx, mem, (const uint8_t *)"0123456789abcdef0123456789abcdef", 32, "none>none", 1);
   a->ch.rx.defer = 1;                    // whoever feeds the samples calls rx_work when there's time
   for (int i = 0; i < p->npeer; i++) if (p->peer[i].has_xtal) a->home[i] = half_spots(&p->peer[i]) / 2;
+  a->lost_todo = 1;
   air_rekey(a, p->npeer ? 0 : -1);
 }
 void air_set_slow(air_t *a, int slow) {
@@ -217,30 +221,35 @@ static int table_go(air_t *a, uint32_t slot) {
   rx_t *r = &a->ch.rx;
   if (a->listen < 0) return 0;
   if (a->lost_todo) {                                             // "lost" is made with the pair's own key: needs no clock
+    a->tables_next++;
     if (rx_table_go(r, LOST, 0, &a->lost_next)) a->lost_todo = 0;
     return 1;
   }
   if (!slot) return 0;
-  if (a->tables_next < 0) {
-    // which slot is missing, in the order it'll be needed: this one, the next, the last
+  int t = a->table_t;
+  if (t < 0) {
+    // In the order they'll be needed: this slot, the next, the last. First the part a new session starts with (message 0, its first two tries),
+    // for all three, as the two boards may not agree which slot it is yet. Then the rest.
     static const int order[3] = {0, 1, -1};
-    for (int k = 0; k < 3; k++) {
-      uint32_t want = slot + order[k];
+    for (int stage = 0; stage < 2 && t < 0; stage++) for (int k = 0; k < 3 && t < 0; k++) {
+      const uint32_t want = slot + order[k];
       if (!want) continue;
-      int have = 0, free_t = -1;
-      for (int t = 0; t < SLOTS; t++) if (r->tabslot[t] == want) have = 1;
-      if (have) continue;
-      for (int t = 0; t < SLOTS && free_t < 0; t++) {
-        uint32_t s = r->tabslot[t];
-        if (!s || s + 1 < slot || s > slot + 1) free_t = t;    // empty, or a slot that's no longer heard
+      int at = -1, free_t = -1;
+      for (int i = 0; i < SLOTS; i++) {
+        const uint32_t s = r->tabslot[i];
+        if (s == want) at = i;
+        else if (free_t < 0 && (!s || s + 1 < slot || s > slot + 1)) free_t = i;   // empty, or a slot that's no longer heard
       }
-      if (free_t < 0) return 0;
-      a->table_t = free_t; a->table_slot = want; a->tables_next = 0;
-      break;
+      if (at < 0) { if (free_t < 0) continue; at = free_t; r->tabslot[at] = want; r->tabcols[at] = a->table_next[at] = 0; }
+      if (a->table_next[at] < (stage ? FIRST : 2 * NEXT)) t = at;
     }
-    if (a->tables_next < 0) { a->fresh = 0; return 0; }   // they're all there
+    if (t < 0) { a->fresh = 0; return 0; }   // they're all there
   }
-  if (rx_table_go(r, a->table_t, a->table_slot, &a->tables_next)) a->tables_next = -1;
+  a->tables_next++;
+  int next = a->table_next[t];
+  const int whole = rx_table_go(r, t, r->tabslot[t], &next);
+  a->table_next[t] = (int16_t)next;
+  a->table_t = whole || (!r->held && a->table_next[t] % BATCH == 0) ? -1 : t;     // all the tables share one batch, so finish it before changing
   return 1;
 }
 static void table_work(air_t *a, uint32_t slot, int goes) { while (goes-- > 0 && table_go(a, slot)) {} }
@@ -262,7 +271,7 @@ int air_no_table(const air_t *a) {
   if (a->lost_todo) return 1;
   if (!a->last_slot) return 0;
   if (a->fresh) return 1;
-  for (int t = 0; t < SLOTS; t++) if (r->tabslot[t] == a->last_slot) return 0;
+  for (int t = 0; t < SLOTS; t++) if (r->tabslot[t] == a->last_slot && r->tabcols[t] == FIRST) return 0;
   return 1;
 }
 

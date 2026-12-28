@@ -82,6 +82,12 @@ test: all ratcomms_tests
 	TB_LSB=4 TB_SLOW=1 ./twoboards find -17400 10 3
 	TB_LSB=4 TB_GAP=-17400 TB_SLOW=1 ./twoboards restarts 1
 	TB_LSB=4 TB_GAP=17400 ./twoboards restarts
+	TB_LSB=2 TB_DC=10 TB_MAX=12 TB_SLOW=1 ./twoboards firsts 6 12 1
+	TB_LSB=2 TB_DC=10 TB_MAX=60 TB_APART=8000 TB_SLOW=1 ./twoboards firsts 6 12 2
+	TB_LSB=2 TB_DC=10 ./twoboards firsts 6 12 3
+	TB_LSB=2 TB_DC=10 TB_MAX=60 TB_WHAT=0 TB_SLOW=1 ./twoboards again 5 12 1
+	TB_LSB=2 TB_DC=10 TB_MAX=60 TB_WHAT=1 TB_SLOW=1 ./twoboards again 5 12 2
+	TB_LSB=2 TB_DC=10 TB_MAX=60 TB_WHAT=2 TB_SLOW=1 ./twoboards again 5 12 3
 	./twoboards pilot 48000 6 1
 	./twoboards handover -36000 6 1
 	./twoboards pilot -30000 6 2 fake

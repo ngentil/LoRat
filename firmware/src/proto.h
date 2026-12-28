@@ -8,7 +8,9 @@
 #define PROTO_PEERS 4                 // one TX can have up to 4 RXs; an RX has one TX
 #define PROTO_TRIES 5
 #define PROTO_FIRST_MS 2000u            // ...and how much longer the other board's first message may take, four times as long in slow mode
-#define PROTO_READY_MS 4000           // from a new session to its first message: working out this slot's patterns and the next's
+#define PROTO_START_MS(stretch) ((stretch) > 1 ? 1000 : 2000)   // from a new session to its first message, while the other board works out the patterns
+                                      // that needs. A slow message leaves it more time to finish while it arrives
+#define PROTO_READY_MS 4000           // how long the other board's first message may take to start: 4 s in firmware before 0.1.52
 #define PROTO_PROOF_MS 3500           // and this long after that (four times as long in slow mode) for proof that our answer was heard
 #define PROTO_NUMBERS 4               // messages a pair can start in one time slot (the RX's first-byte tables cover 4)
 #define PROTO_SLOT_MS 10000u

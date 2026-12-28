@@ -114,6 +114,7 @@ void start_stage(int stage) {
 #endif
 }
 void start_step(int step) { REC->step = (uint32_t)step; REC->check = sum(); }
+void start_alive(void) { if (REC->stage != ST_RUNNING) wdt(WDT_SECONDS); }
 int start_skipped(int stage) { return (skip >> stage) & 1; }
 void start_done(void) {
   REC->stage = ST_RUNNING;

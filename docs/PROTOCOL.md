@@ -307,6 +307,8 @@ A board that loses power forgets the time and which numbers have been used. Unti
 - **The other board keeps its old session until a message arrives in the new one.** Otherwise anyone could play back an old "lost" and knock a pair apart.
 - **If both have lost the time,** the TX's time wins: from the phone if it has been connected, or counting from 1.
 - **A TX that was asleep** misses the "lost" message. So when a TX gets no answer after its five tries, it sends one of its own.
+- **Two boards that start together** would call together, and neither can hear while it sends. So the RX calls at once and calls often. The TX first listens for 1.5 to 2.5 seconds, or about 0.4 if it has met its RX before. In slow mode that's four times as long.
+- **The first message in a new session** waits 1 second in slow mode and 2 in normal, while the other board works out the new patterns.
 
 ### Check-ins, and getting a lock back
 
@@ -323,7 +325,7 @@ Two boards' crystals can put them up to 48 kHz apart, and a receiver only looks 
 3. When it hears its peer, it remembers how far off that was and stays there. **It answers on the peer's own frequency,** by moving its tones across by what it has just measured.
 4. The peer doesn't know where this board is yet. But it listens on its own frequency for the answer, so it can read it. The answer has one byte more: how many spots it was moved, from -64 to 64. That tells the peer where this board is.
 
-So one board hearing the other once is enough. This is for even tries of "lost" (the first, third and fifth). On odd tries the answer goes out on the board's own frequency with no extra byte, which is what firmware before 0.1.44 does and listens for. Peers more than 29 kHz apart only have the odd way, as the radio can't move its tones further. For those, a board goes on sending "lost" until the peer shows it can hear, by answering or by sending in the new session.
+So one board hearing the other once is enough. This is for even tries of "lost" (the first, third and fifth). On odd tries the answer goes out on the board's own frequency with no extra byte, which is what firmware before 0.1.44 does and listens for. Newer firmware answers odd tries but, from the version after 0.1.51, doesn't send them. Peers more than 29 kHz apart only have the odd way, as the radio can't move its tones further. For those, a board goes on sending "lost" until the peer shows it can hear, by answering or by sending in the new session.
 
 **The pilot carrier** is a faster way to be heard the first time. A board uses it by itself until it has heard one of its peers for the first time: for 10 minutes, then 5 minutes of the ordinary scan, and so on. It can be started by hand on both boards as well. A plain tone on spot 64 goes in front of each "lost": two symbols long, or three in slow mode. A receiver can see a steady tone anywhere in the 48 kHz at once, so it tunes there and reads the "lost" behind it. The tone has no key in it, so it's only a hint about where to listen. A fake one wastes a second or two and can't make a board believe anything. It does show anyone listening that a LoRat board is there, which is one reason it stops once they've met.
 

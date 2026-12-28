@@ -369,9 +369,9 @@ static void group(rx_t *r, uint32_t slot, int number, int attempt, int pos, uint
   columns(r, &pre, slot, table, stride, at, from, to);
 }
 void rx_first(rx_t *r, int t, uint32_t slot, int from, int to) {
-  if (from == 0) r->tabslot[t] = 0;                        // not ready until the last group is in
+  if (from == 0) { r->tabslot[t] = slot; r->tabcols[t] = 0; }   // not ready until the last group is in
   for (int g = from; g < to; g++) group(r, slot, g / 5, g % 5, 0, r->mem.tab[t], FIRST, g * NEXT, 0, NEXT);
-  if (to >= 20) r->tabslot[t] = slot;
+  if (to >= 20) r->tabcols[t] = FIRST;
 }
 // A table has 64 rows, and a pattern puts one byte in each. The rows are 10,240 bytes apart, which is only two places in the S3's data cache,
 // so writing a pattern straight in went out to PSRAM for every byte. Here 32 patterns are worked out side by side first. Then each row gets
@@ -379,13 +379,14 @@ void rx_first(rx_t *r, int t, uint32_t slot, int from, int to) {
 int rx_table_go(rx_t *r, int t, uint32_t slot, int *next) {
   const int lost = t == LOST, all = lost ? LOSTN : FIRST;
   uint8_t *batch = r->mem.batch;
-  if (!*next) { r->held = 0; if (lost) r->lost_ready = 0; else r->tabslot[t] = 0; }   // not ready until the last batch is in
+  if (!*next) { r->held = 0; if (lost) r->lost_ready = 0; else { r->tabslot[t] = slot; r->tabcols[t] = 0; } }   // not ready until the last batch is in
   if (r->held) {
     uint8_t *row = (lost ? r->mem.lost : r->mem.tab[t]) + *next - BATCH;
     for (int p = 0; p < PIPS; p++, row += all) for (int b = 0; b < BATCH; b++) row[b] = batch[b * PIPS + p];
     r->held = 0;
+    if (!lost && *next % NEXT == 0) r->tabcols[t] = *next;
     if (*next < all) return 0;
-    if (lost) r->lost_ready = 1; else r->tabslot[t] = slot;
+    if (lost) r->lost_ready = 1;
     return 1;
   }
   const int g = *next / NEXT, from = *next % NEXT;           // "lost" is always message 0
@@ -413,8 +414,7 @@ static void calls(rx_t *r) {
 void rx_set_slot(rx_t *r, uint32_t slot) { r->slot = slot; calls(r); }
 void rx_rekey(rx_t *r, const uint8_t *key, size_t n) {
   hmac_key(&r->key, key, n);
-  for (int t = 0; t < SLOTS; t++) r->tabslot[t] = 0;
-  r->lost_ready = 0;
+  for (int t = 0; t < SLOTS; t++) { r->tabslot[t] = 0; r->tabcols[t] = 0; }
   calls(r);
 }
 void rx_lost_key(rx_t *r, const uint8_t *key, size_t n) {
@@ -441,10 +441,12 @@ static int side_shift(const rx_t *r, int side) {           // the shift so far f
   const int s = r->bshift + (r->pos ? NEAR[side] : r->known ? FAR[side] : 0);
   return s < -LANES ? -LANES : s > LANES - 1 ? LANES - 1 : s;
 }
+// How much of table t can be used for this slot
+static int cols(const rx_t *r, int t, uint32_t slot) { return slot && r->tabslot[t] == slot ? r->tabcols[t] : 0; }
 static const uint8_t *table_for(const rx_t *r) {
   if (r->pos || r->known) return r->mem.next;
   if (r->bslot == LOST) return r->mem.lost;
-  for (int i = 0; i < SLOTS; i++) if (r->tabslot[i] == r->rslot) return r->mem.tab[i];
+  for (int i = 0; i < SLOTS; i++) if (cols(r, i, r->rslot) >= r->first_n) return r->mem.tab[i];
   return 0;
 }
 static void row_cancel(rx_t *r) {
@@ -494,7 +496,7 @@ static void byte_read(rx_t *r) {
 int rx_work(rx_t *r) {
   if (!r->reading) return 0;
   const int lost = r->bslot == LOST, later = r->pos || r->known;
-  const int n = later ? NEXT : lost ? LOSTN : FIRST;
+  const int n = later ? NEXT : lost ? LOSTN : r->first_n, stride = later ? NEXT : lost ? LOSTN : FIRST;
   if (r->phase == WORK_CLEAR) {
     const int part = sizeof r->acc / 16;
     memset((uint8_t *)r->acc + r->work_i * part, 0, part);
@@ -527,7 +529,7 @@ int rx_work(rx_t *r) {
   if (!table) { r->notable++; stop_reading(r); return 1; } // the table was replaced while reading
   const int shift = side_shift(r, r->side);
   rank_(history(r, r->row) + (shift & 1) * BINS + LANES / 2 + (shift >> 1), SPOTS, r->points);
-  r->job.sum = r->mem.sum + r->side * n; r->job.spots = table + (r->row - r->base) * n; r->job.points = r->points;
+  r->job.sum = r->mem.sum + r->side * n; r->job.spots = table + (r->row - r->base) * stride; r->job.points = r->points;
   r->job.at = 0; r->job.n = n; r->job.fresh = r->fresh;
   RX_BARRIER();
   r->job.want++;
@@ -561,7 +563,7 @@ void rx_quarter(rx_t *r, const int16_t (*x)[2]) {
     if (r->wait && !--r->wait) {                          // looked a little further for a better fit
       int t = -1;
       if (r->bslot == LOST) { if (r->lost_ready) t = LOST; }
-      else for (int i = 0; i < SLOTS; i++) if (r->tabslot[i] && r->tabslot[i] == r->slot + r->bslot - 1) t = i;
+      else for (int i = 0; i < SLOTS; i++) { const int c = cols(r, i, r->slot + r->bslot - 1); if (c) { t = i; r->first_n = c; } }
       if (t < 0) { r->notable++; stop_reading(r); return; }
       if (t == LOST) r->heard_lost++; else r->heard_listen++;
       r->rslot = t == LOST ? 0 : r->slot + r->bslot - 1;

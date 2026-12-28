@@ -161,6 +161,15 @@ static void finish(proto_t *p, int result, const uint8_t *ans, int ans_len, uint
 #define QUICK_MS 200
 #define QUICK_MORE_MS 1300
 static uint32_t rnd32(proto_t *p) { return p->random32 ? p->random32() : 4; }
+// Two boards that start together used to make their first call together too, and neither can hear while it sends. So they have roles: the RX calls at
+// once and keeps calling, and the TX listens for longer than a call takes before it makes one of its own.
+static uint32_t first_call(proto_t *p) {
+  if (!p->tx) return p->stretch * (rnd32(p) % 50);
+  // One that has met its RX: most likely only this board restarted, and the RX is waiting to be asked. Long enough to hear whether the RX is calling.
+  for (int i = 0; i < p->npeer; i++) if (p->peer[i].has_xtal) return p->stretch * (350 + rnd32(p) % 100);
+  return p->stretch * (1500 + rnd32(p) % 1000);
+}
+static uint32_t next_call(proto_t *p) { return p->stretch * (p->tx ? 1200 + rnd32(p) % 1800 : 100 + rnd32(p) % 500); }
 
 // How far off this peer is, in whole spots. 127: too far to move an answer to it, or not known
 static int spots_off(const peer_t *q) {
@@ -178,7 +187,7 @@ void proto_forget(proto_t *p, uint32_t now_ms) {
     q->has_sess = q->reached = q->has_xtal = q->asks = q->call_back = 0; q->unreached_ms = 0; q->xtal_hz = 0;
   }
   p->busy = p->waiting = p->pend_len = p->checking = 0;
-  p->lost_wait_set = 1; p->due_ms = now_ms + rnd32(p) % 500;
+  p->lost_wait_set = 1; p->due_ms = now_ms + first_call(p);
 }
 
 void proto_away(proto_t *p, int peer, uint32_t at_ms) {
@@ -214,9 +223,8 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
   if (!p->busy && p->npeer) {
     // After a power-up every pair needs a new session before anything else goes out ("lost", step 1).
     if (!p->lost_wait_set) {
-      // A board that still has a clock gives the one that lost it the first go; both wait a random while.
       p->lost_wait_set = 1;
-      p->due_ms = now_ms + p->stretch * (p->has_clock ? 1500 + rnd32(p) % 2000 : rnd32(p) % 500);
+      p->due_ms = now_ms + first_call(p);
     }
     // Also for a pair where we answered its "lost" but nothing shows that it heard the answer. An answer can only be read by a board
     // that knows how far off our crystal is, and it learns that from a message of ours that it wasn't expecting.
@@ -261,10 +269,9 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
   }
   if (!p->busy || p->waiting || (int32_t)(now_ms - p->due_ms) < 0) return;
   peer_t *q = &p->peer[p->cur];
-  // A new session means new patterns on both boards. Until they've been worked out the other one can't hear a message, and five
-  // tries that nobody hears would throw the session away again.
+  // A new session means new patterns on both boards. Give the other one a moment to change over to them.
   if (!p->lost_msg && q->sess_ms) {
-    if ((int32_t)(now_ms - q->sess_ms) < PROTO_READY_MS) { p->due_ms = q->sess_ms + PROTO_READY_MS; return; }
+    if ((int32_t)(now_ms - q->sess_ms) < PROTO_START_MS(p->stretch)) { p->due_ms = q->sess_ms + PROTO_START_MS(p->stretch); return; }
     q->sess_ms = 0;
   }
   // We answered its "lost", so its first message is on the way, to set its clock. With one of our own sent now as well, two boards with the same
@@ -293,10 +300,13 @@ void proto_no_answer(proto_t *p, uint32_t now_ms) {
   p->waiting = 0;
   if (p->checking && p->pend_len) { p->busy = p->checking = 0; return; }   // a real message is waiting: it has five tries of its own
   const int quick = p->peer[p->cur].drop_ms && (int32_t)(now_ms - p->peer[p->cur].drop_ms) < (int32_t)PROTO_RELOCK_MS;   // it was here a moment ago
+  // An odd try of "lost" asks for its answer the way firmware before 0.1.44 gives it, which a board can't read until it has heard its peer. That
+  // cost a whole extra round, so those tries are left out. They're still answered (proto_heard).
+  if (p->lost_msg) p->attempt++;
   if (++p->attempt >= PROTO_TRIES) {
     if (p->lost_msg && quick) { p->busy = 0; p->due_ms = now_ms + p->stretch * (200 + rnd32(p) % 800); return; }
     if (p->lost_msg) {                                  // a TX that was asleep misses "lost": it sends one of its own later
-      p->busy = 0; p->due_ms = now_ms + p->stretch * (2000 + rnd32(p) % 3000);
+      p->busy = 0; p->due_ms = now_ms + p->stretch * (1200 + rnd32(p) % 1500);       // longer than the rest, so an RX hears its TX's calls too
       return;
     }
     p->attempt = PROTO_TRIES - 1;
@@ -315,7 +325,7 @@ void proto_no_answer(proto_t *p, uint32_t now_ms) {
   // 50 to 300 ms, picked at random, and up to 250 ms more for each try after that, so two boards that both have something to
   // say stop talking over each other. Slow mode's messages are four times as long, so the waits are too. "lost" waits longer: both
   // boards often send it at once after a power cut, and it's five symbols long, so short waits would keep them talking over each other.
-  p->due_ms = now_ms + (p->lost_msg ? p->stretch * (quick ? QUICK_MS + rnd32(p) % QUICK_MORE_MS : 300 + rnd32(p) % 2200) : p->stretch * (50 + rnd32(p) % (250u * p->attempt + 1)));
+  p->due_ms = now_ms + (p->lost_msg ? (quick ? p->stretch * (QUICK_MS + rnd32(p) % QUICK_MORE_MS) : next_call(p)) : p->stretch * (50 + rnd32(p) % (250u * p->attempt + 1)));
 }
 
 static void answered(proto_t *p, const uint8_t *ans, int len, uint32_t now_ms) {
@@ -416,6 +426,13 @@ void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, 
     if (aim) { ans[n++] = (uint8_t)(int8_t)off; air->at = (int8_t)off; }
     // We've lost the time too, so it's our own "lost" that gets the session going. It has just learnt where we are: call it straight after this
     if (!done && aim && (!p->busy || (p->lost_msg && !p->waiting))) { p->busy = 0; p->due_ms = now_ms + 300 * p->stretch; p->cur = (peer + p->npeer - 1) % p->npeer; }
+    // A message of ours that was part way through its tries belongs to the old session. The peer's first message is on its way, so one more try would
+    // only talk over it. A check-in isn't needed any more, and anything else starts again after that (proto_poll).
+    if (done && p->busy && !p->lost_msg && p->cur == peer) {
+      p->waiting = 0;
+      if (p->checking) p->busy = p->checking = 0;
+      else { p->attempt = 0; p->number = -1; }
+    }
     // Answered with the pair's key, then the new session starts. The protocol keeps the old session until a message
     // arrives in the new one; this firmware listens with one key at a time, so it moves at once (see firmware/README.md).
     air->send = 1; air->peer = peer;

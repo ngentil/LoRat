@@ -132,6 +132,7 @@ RAM void feed_check(void) {
 static void send_due(air_t *a) {
   uint64_t now = hw_raw();
   if ((int64_t)(a->tx_at - now) > (int64_t)(prep_guess_raw + RAW_HZ / 100)) return;   // not yet: listen meanwhile
+  start_alive();                                      // an answer takes 3.4 s in slow mode, and can be due before the board has finished starting
   uint32_t c_now = cpu_cycles();
   uint64_t start_raw = (int64_t)(a->tx_at - now) > 0 ? a->tx_at : now + prep_guess_raw;
   uint32_t start_cycle = c_now + (uint32_t)(start_raw - now) * CYCLES_PER_RAW;
@@ -262,6 +263,9 @@ void app_main(void) {
   psram_ok = ps != 0;
   sha_hw = sha_unit_start();
   esp_rom_printf("sha unit %d\n", sha_hw);
+  // Before the radio starts, as it writes over the capture banks
+  static char why[96];
+  int vec = selftest_vectors(why, sizeof why, (void *)CAPTURE_BANK_BASE, 0x10000);
   start_stage(ST_RADIO);
 #ifdef LORAT_NO_RADIO
   radio_ok = 0;   // the emulator's build: QEMU has no radio
@@ -287,8 +291,6 @@ void app_main(void) {
     json = mem.batch + BATCHSIZE;
   }
   // a line on the chip's first serial port, for the bench (the app talks over USB)
-  static char why[96];
-  int vec = selftest_vectors(why, sizeof why, (void *)CAPTURE_BANK_BASE, 0x10000);   // bank 0: free until the first run
   esp_rom_printf("LoRat %s: psram %d, sha unit %d, radio %d, vectors %s\n", LORAT_VERSION, psram_ok, sha_hw, radio_ok, vec ? "pass" : why);
   lorat_init(psram_ok ? &mem : 0, json);
   start_stage(ST_LISTEN);

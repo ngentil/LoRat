@@ -64,11 +64,11 @@ typedef struct {
   int slow;                             // slow mode: both boards of a pair must agree
   int listen;                           // which peer the receiver is keyed to
   uint8_t keyed[32];                    // the key it's listening with
-  int tables_next;                      // background work on the first-byte tables: next pattern to do, -1 when all done
-  int table_t; uint32_t table_slot;
-  uint32_t lost_todo;                   // the table for "lost" needs working out
+  int tables_next;                      // background work on the first-byte tables: goes done so far
+  int16_t table_t, table_next[SLOTS];   // the table with a batch part done (-1: none), and how far each has got
+  int16_t lost_todo;                    // the table for "lost" needs working out
   int lost_next;                        // and this is its next pattern to do
-  int fresh;                             // a new key: work out all its slots' patterns at the quick pace
+  int16_t fresh;                         // a new key: work out all its slots' patterns at the quick pace
   // sending
   int tx_due;                           // symbols waiting to go out at tx_at
   uint64_t tx_at;
@@ -77,7 +77,7 @@ typedef struct {
   uint32_t last_slot;
   uint32_t rotate_ms;
   // counts for the board's stats
-  uint32_t heard_listen, heard_lost, weak, no_table, answers_read, answers_missed, sent_msgs, sent_answers;
+  uint32_t answers_read, answers_missed, sent_msgs, sent_answers;
   uint64_t last_end;                    // raw time the last thing we sent ended
   // finding partners
   int tuned;                            // where the receiver is tuned, in spots above the channel: set by the board

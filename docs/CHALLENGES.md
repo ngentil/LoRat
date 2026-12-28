@@ -42,13 +42,15 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 27 | [The chip's clock jumped](#27-the-chips-clock-jumped) | Seen on a board. Fix simulated |
 | 28 | [A dropped lock took 14 minutes to come back](#28-a-dropped-lock-took-14-minutes-to-come-back) | Seen on two boards. Fix simulated |
 | 29 | [Too loud, not too quiet](#29-too-loud-not-too-quiet) | Settings that work found on two boards. Cause not proven |
-| 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Board: under 2 minutes in all of the latest 18 tries, indoors |
+| 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Board: under 2 minutes in all of the latest 41 tries, indoors |
 | 31 | [Long messages kept failing](#31-long-messages-kept-failing) | Board, for one long message |
 | 32 | [The lock drops when the car drives off](#32-the-lock-drops-when-the-car-drives-off) | Open |
 | 33 | [The receive filter was wide open](#33-the-receive-filter-was-wide-open) | Board, on one side of the link |
 | 34 | [Deaf for most of a minute after every start](#34-deaf-for-most-of-a-minute-after-every-start) | Board, on both |
-| 35 | [The first answer went out too late](#35-the-first-answer-went-out-too-late) | Board, on one side of the link |
-| 36 | [False tones at the edges of the search](#36-false-tones-at-the-edges-of-the-search) | Board, on one side of the link |
+| 35 | [The first answer went out too late](#35-the-first-answer-went-out-too-late) | Board, on both |
+| 36 | [False tones at the edges of the search](#36-false-tones-at-the-edges-of-the-search) | Board, on both |
+| 37 | [Both boards called at once](#37-both-boards-called-at-once) | Simulated. Mixed results with it on the TX alone |
+| 38 | [A board could restart itself just after starting](#38-a-board-could-restart-itself-just-after-starting) | Seen on a board. Fixed there |
 
 ## The radio
 
@@ -837,6 +839,8 @@ The TX's first answer was used in all 18 of the locks with the fix.
 
 **Still open.** The RX has the same fault until it's updated. In the slower locks the TX called it several times before it could read an answer. Next: both fixes on both boards.
 
+Commit: [`79e45d6`](https://github.com/ngentil/LoRat/commit/79e45d6)
+
 ### 36. False tones at the edges of the search
 
 **Problem.** Looking for its peer, the TX kept following tones that weren't there, nearly all of them 41 to 48.5 kHz off, at 2.4 seconds each. The RX's real tone was at least 13 dB above the noise, and the false ones 2 to 6.
@@ -850,6 +854,52 @@ The TX's first answer was used in all 18 of the locks with the fix.
 **On the TX only,** in the 10 locks in the last row above: no tone was followed at the edges, where nearly all of them had been. In the 10 locks before, on 0.1.50, there were 17. The RX's real tone was heard, and followed, every time.
 
 **Still open.** The TX now follows a weak tone at about -18 kHz, 5 times in those 10 locks, at 1.3 to 1.8 dB. It may be the steady one seen near the TX before ([30](#30-a-first-lock-took-nearly-11-minutes)). The slowest lock took 56 seconds with no false tones at all. The RX still has the old code. And slow noise much bigger than was measured still gets through at the bottom edge, in simulation.
+
+**On both boards,** 0.1.51, indoors: 10 first locks took 22 to 67 seconds, 38 on average. That's the same as with the fixes on the TX only, so something else was taking the time: see [37](#37-both-boards-called-at-once).
+
+Commit: [`79e45d6`](https://github.com/ngentil/LoRat/commit/79e45d6)
+
+### 37. Both boards called at once
+
+**Problem.** With the fixes for [35](#35-the-first-answer-went-out-too-late) and [36](#36-false-tones-at-the-edges-of-the-search) on both boards, a first lock still took 38 seconds on average. One call and its answer take about 8.
+
+**Cause.** Four things, seen in the TX's log and in simulation:
+
+- **Two boards started together called together.** Neither can hear while it sends, so the first call from each was always lost.
+- **Every second call asked for the old kind of answer,** the one firmware before 0.1.44 gives. A board that hasn't heard its peer yet can't read that, so the call was wasted.
+- **The first message waited 4 seconds** after a new session, for the other board to work out its patterns ([6](#6-new-sessions-threw-themselves-away)).
+- **After one board restarted, the other could be part way through a check-in** from the old session. The two went on talking over each other until both gave up. One simulated relock took 40 seconds this way.
+
+**Fix.**
+
+- The RX calls straight away and calls often. The TX listens for longer than a call takes before it makes one of its own, or for less if it has met its RX before.
+- The old kind of call isn't sent any more. It's still answered, so older firmware can still lock.
+- The patterns a new session needs first are worked out first. So the first message waits 1 second in slow mode, and 2 in normal.
+- A board drops an old check-in when its peer starts a new session.
+
+**In simulation,** slow mode, 18.5 kHz apart:
+
+- **First lock, clear signal:** about 10 seconds, down from 29.
+- **First lock, weak signal (3 dB):** about 28 seconds, down from 41. The slowest of 8 took 71.
+- **Relock after the RX restarts:** about 9 seconds in 4 tries of 5, down from about 13. The other took 26.
+- **Relock after the TX restarts:** about 11 seconds, down from about 13.
+- **Relock after both lose the signal:** 24 seconds on average, slowest 37. That's no better than before.
+
+**On real boards,** with it on the TX only and 0.1.51 on the RX: the first version took 18 to 73 seconds, 39 on average over 8 first locks, which is no quicker. The version described here took 16 to 37 seconds, 24 on average, but that's only 5 locks. A simulated pair with only the TX updated is slow when the signal is weak, so the RX needs it too. That hasn't been tried.
+
+**What didn't work.** A wait of 0.3 seconds before the first message looked best at first. But in normal mode, with a weak signal and the boards 30 kHz apart, some pairs didn't meet in 15 minutes. At 2 seconds all 6 met within 23. A shorter tone in front of each call saved time too, but was missed more often.
+
+**A test that relied on luck.** Two quiet boards must not follow false tones, and the test allowed none in 90 seconds. Noise alone makes about one in 10 minutes: 3 in 24 minutes with the old code, 2 with the new. The test now allows one.
+
+### 38. A board could restart itself just after starting
+
+**Problem.** With quicker calls, the TX restarted by itself about 8 seconds after a start, twice in two tries.
+
+**Cause.** A watchdog restarts a board that hangs while starting. It allows 8 seconds, and turns off once the board has listened for 5. An answer in slow mode takes about 3.4 seconds to send. If one began just before the 5 seconds were up, the watchdog ran out while it was still sending. The board then thought that resting its cores had hung, and left that out. Releases up to 0.1.51 have the same fault, but rarely answer that early.
+
+**Fix.** The watchdog starts its count again before each send. No restart like it was seen in the 13 first locks timed after that.
+
+**Found on the way.** The start-up check of the message patterns said they were wrong after most restarts. They weren't. It ran in memory that the radio was already writing to. It now runs before the radio starts, and passes on the TX.
 
 ### 12. App and build faults
 

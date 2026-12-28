@@ -89,7 +89,10 @@ Neither board knows the other's frequency yet. Oldest first.
   - Real boards: 29 to 73 seconds, 41 on average, with the fix on the TX only
 - **First lock with that, and no false tones from the radio's own offset, indoors**
   - Simulated: False tones: none, down from 48
-  - Real boards: 28 to 56 seconds, 38 on average, with both fixes on the TX only
+  - Real boards: 28 to 56 seconds, 38 on average, with both fixes on the TX only. 22 to 67 seconds, 38 on average, with them on both
+- **First lock with the boards no longer calling at once, indoors**
+  - Simulated: about 10 seconds with a clear signal, about 28 with a weak one
+  - Real boards: With it on the TX only, 18 to 73 seconds, 39 on average over 8 locks. A later version, 16 to 37 seconds, 24 on average over 5. Not tried on both
 
 ## Either mode
 

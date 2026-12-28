@@ -23,7 +23,7 @@ void *pc_new(const uint8_t *key, int n, const char *names, uint32_t slot) {
   for (int t = 0; t < SLOTS; t++) p->mem.tab[t] = fresh.tab[t];
   p->mem.lost = fresh.lost;
   rx_init(&p->rx, &p->mem, key, n, names, slot);
-  for (int t = 0; t < SLOTS; t++) p->rx.tabslot[t] = slot + t - 1;
+  for (int t = 0; t < SLOTS; t++) { p->rx.tabslot[t] = slot + t - 1; p->rx.tabcols[t] = FIRST; }
   p->rx.lost_ready = 1;
   return p;
 }

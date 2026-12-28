@@ -11,6 +11,7 @@ void start_begin(void);          // reads what the last start left, and starts t
 void start_stage(int stage);     // now doing this
 int start_skipped(int stage);    // it stopped here last time: leave it out
 void start_step(int step);        // how far into it: a small number, for the report
+void start_alive(void);         // still starting, and about to do something that takes seconds, like sending: the watchdog counts from here
 void start_remark(const char *what);   // something failed, without crashing
 enum { PSRAM_SETUPS = 3 };
 int start_setup(void);           // which PSRAM set-up to begin with: the ones before it hung
