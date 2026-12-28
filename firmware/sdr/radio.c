@@ -152,7 +152,7 @@ static void set_pll_manual_capacitor(bool manual)
  * scans all 512 VCO capacitor codes and pins the capacitor to the middle of
  * the longest run of codes the PLL reports as locked.
  */
-static bool tune_pll(uint32_t lo_hz)
+static bool scan_pll(uint32_t lo_hz)
 {
     struct esp32s3_lo_plan plan;
     if (!esp32s3_plan_lo(lo_hz, ESP32S3_LO_AUTO, &plan))
@@ -220,6 +220,66 @@ static bool tune_pll(uint32_t lo_hz)
     receiver.pll_cap = best_start + (best_length - 1) / 2;
     set_pll_capacitor(receiver.pll_cap);
     set_pll_manual_capacitor(true);
+    return true;
+}
+
+/* LoRat: the scan takes about 17 ms, and every message needs three of them: two to send and one to listen again. The answer hardly
+ * changes, so it's kept for the last few frequencies. It's looked for again after a while, as it moves with the temperature, or if the
+ * PLL says it isn't locked. */
+#define PLL_KEEP 4
+#define PLL_KEEP_TICKS (120ull * 16000000u)   /* 2 minutes */
+#define PLL_SETTLE_US 300u
+static struct { uint32_t lo_hz; uint16_t cap, first, length; uint64_t at; } pll_kept[PLL_KEEP];
+static unsigned pll_next;
+#define PLL_TRIES 5
+unsigned pll_retries;                 /* since the start */
+
+static bool tune_pll(uint32_t lo_hz)
+{
+    struct esp32s3_lo_plan plan;
+    unsigned k = 0;
+    while (k < PLL_KEEP && !(pll_kept[k].length && pll_kept[k].lo_hz == lo_hz))
+        k++;
+    if (k < PLL_KEEP && timer_ticks() - pll_kept[k].at < PLL_KEEP_TICKS && esp32s3_plan_lo(lo_hz, ESP32S3_LO_AUTO, &plan)) {
+        analog_write_bits(ESP32S3_CKGEN_BLOCK, ESP32S3_CKGEN_REG, ESP32S3_CKGEN_5_6_BIT, 0);
+        REG(RFPLL_OWNER_REG) |= 1u << 25;
+        set_pll_manual_capacitor(true);
+        set_pll_capacitor(pll_kept[k].cap);
+        analog_write(I2C_SDM, 0, 0x07);
+        analog_write(I2C_SDM, 3, (uint8_t)(plan.sdm_word >> 16));
+        analog_write(I2C_SDM, 4, (uint8_t)(plan.sdm_word >> 8));
+        analog_write(I2C_SDM, 5, (uint8_t)plan.sdm_word);
+        analog_write(I2C_SDM, 0, 0x17);
+        delay_us(PLL_SETTLE_US);
+        if (((analog_read(I2C_RFPLL, 12) >> 2) & 3) == 0) {
+            receiver.lo_hz = plan.lo_hz;
+            receiver.pll_hz = plan.pll_hz;
+            receiver.sdm_word = plan.sdm_word;
+            receiver.lo_mode = plan.mode;
+            receiver.pll_cap = pll_kept[k].cap;
+            receiver.pll_first = pll_kept[k].first;
+            receiver.pll_length = pll_kept[k].length;
+            return true;
+        }
+    }
+    /* Now and then the PLL doesn't lock on the first go, seen right after the start-up calibration. It used to leave the radio off until
+     * the next restart. */
+    unsigned tries = 1;
+    while (!scan_pll(lo_hz)) {
+        if (tries++ == PLL_TRIES)
+            return false;
+        pll_retries++;
+        delay_us(1000);
+    }
+    if (k == PLL_KEEP) {
+        k = pll_next;
+        pll_next = (pll_next + 1) % PLL_KEEP;
+    }
+    pll_kept[k].lo_hz = lo_hz;
+    pll_kept[k].cap = (uint16_t)receiver.pll_cap;
+    pll_kept[k].first = (uint16_t)receiver.pll_first;
+    pll_kept[k].length = (uint16_t)receiver.pll_length;
+    pll_kept[k].at = timer_ticks();
     return true;
 }
 

@@ -80,6 +80,7 @@ SECTIONS {
 
     .bss (NOLOAD) : ALIGN(16) {
         _bss_start = .;
+        *lorat.o(.bss._ZL12missingWatch)      /* seldom used, and the receiver's part below is full */
         *(EXCLUDE_FILE(*rx.o *dsp_fast.o *dsp_fast_core1.o *lorat.o *capture.o *feed.o) .bss EXCLUDE_FILE(*rx.o *dsp_fast.o *dsp_fast_core1.o *lorat.o *capture.o *feed.o) .bss.* COMMON .sbss .sbss.*)
     } > data
     .hot_bss LORAT_HOT (NOLOAD) : ALIGN(16) {

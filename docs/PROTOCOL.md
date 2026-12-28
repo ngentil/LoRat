@@ -314,7 +314,9 @@ A board that loses power forgets the time and which numbers have been used. Unti
 
 A locked pair that has nothing to say wouldn't notice that the lock was gone. So when a TX has heard nothing for 10 to 15 seconds, picked at random, it sends a ping by itself: a **check-in**. In slow mode it's 20 to 30 seconds. An RX waits twice as long, so it only asks if its TX has gone quiet. With more peers, each waits longer. A real message goes ahead of a check-in, and check-ins aren't counted as pings.
 
-If a check-in gets no answer in five tries, the lock has dropped. For the next two minutes the board calls "lost" with shorter waits. It listens where the peer last was, and one step either side. For the answer to its own "lost" it takes turns: where the peer was, then 2.7 and 5.5 kHz either side, until it hears the peer. After two minutes it scans, as below.
+If a check-in gets no answer in five tries, the lock has dropped. The board keeps the session for up to 10 minutes and goes on trying with single pings: the RX with short waits, the TX with longer ones. Every fifth try is a "lost" instead, in case the peer has restarted. A message waits until the peer is back. After 10 minutes the session is thrown away. Firmware up to 0.1.52 throws it away at once, and works with this.
+
+With no session, for the next two minutes the board calls "lost" with shorter waits. It listens where the peer last was, and one step either side. For the answer to its own "lost" it takes turns: where the peer was, then 2.7 and 5.5 kHz either side, until it hears the peer. After two minutes it scans, as below.
 
 ### Signal acquisition
 

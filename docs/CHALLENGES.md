@@ -42,15 +42,19 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 27 | [The chip's clock jumped](#27-the-chips-clock-jumped) | Seen on a board. Fix simulated |
 | 28 | [A dropped lock took 14 minutes to come back](#28-a-dropped-lock-took-14-minutes-to-come-back) | Seen on two boards. Fix simulated |
 | 29 | [Too loud, not too quiet](#29-too-loud-not-too-quiet) | Settings that work found on two boards. Cause not proven |
-| 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Board: under 2 minutes in all of the latest 41 tries, indoors |
+| 30 | [A first lock took nearly 11 minutes](#30-a-first-lock-took-nearly-11-minutes) | Board: under 2 minutes in all of the latest 51 tries, indoors |
 | 31 | [Long messages kept failing](#31-long-messages-kept-failing) | Board, for one long message |
 | 32 | [The lock drops when the car drives off](#32-the-lock-drops-when-the-car-drives-off) | Open |
 | 33 | [The receive filter was wide open](#33-the-receive-filter-was-wide-open) | Board, on one side of the link |
 | 34 | [Deaf for most of a minute after every start](#34-deaf-for-most-of-a-minute-after-every-start) | Board, on both |
 | 35 | [The first answer went out too late](#35-the-first-answer-went-out-too-late) | Board, on both |
 | 36 | [False tones at the edges of the search](#36-false-tones-at-the-edges-of-the-search) | Board, on both |
-| 37 | [Both boards called at once](#37-both-boards-called-at-once) | Simulated. Mixed results with it on the TX alone |
+| 37 | [Both boards called at once](#37-both-boards-called-at-once) | Board, on both |
 | 38 | [A board could restart itself just after starting](#38-a-board-could-restart-itself-just-after-starting) | Seen on a board. Fixed there |
+| 39 | [Switching the radio took too long](#39-switching-the-radio-took-too-long) | Board, on the TX |
+| 40 | [A lost lock started again from nothing](#40-a-lost-lock-started-again-from-nothing) | Simulated. A few tries with it on the TX alone |
+| 41 | [The radio sometimes didn't start](#41-the-radio-sometimes-didnt-start) | Board |
+| 42 | [A cheap charger spoiled the signal](#42-a-cheap-charger-spoiled-the-signal) | Seen on a board. Nothing to fix in LoRat |
 
 ## The radio
 
@@ -885,7 +889,11 @@ Commit: [`79e45d6`](https://github.com/ngentil/LoRat/commit/79e45d6)
 - **Relock after the TX restarts:** about 11 seconds, down from about 13.
 - **Relock after both lose the signal:** 24 seconds on average, slowest 37. That's no better than before.
 
-**On real boards,** with it on the TX only and 0.1.51 on the RX: the first version took 18 to 73 seconds, 39 on average over 8 first locks, which is no quicker. The version described here took 16 to 37 seconds, 24 on average, but that's only 5 locks. A simulated pair with only the TX updated is slow when the signal is weak, so the RX needs it too. That hasn't been tried.
+**On real boards,** with it on the TX only and 0.1.51 on the RX: the first version took 18 to 73 seconds, 39 on average over 8 first locks, which is no quicker. The version described here took 16 to 37 seconds, 24 on average, but that's only 5 locks. A simulated pair with only the TX updated is slow when the signal is weak, so the RX needs it too.
+
+**On both real boards,** 0.1.52, indoors: 11 to 42 seconds, 19 on average over 10 first locks. That's half the 38 it took before. Two of the restarts asked for between those tries never happened: one was refused and one got no answer. Why isn't known.
+
+**Commit:** [`e2dc8ba`](https://github.com/ngentil/LoRat/commit/e2dc8ba).
 
 **What didn't work.** A wait of 0.3 seconds before the first message looked best at first. But in normal mode, with a weak signal and the boards 30 kHz apart, some pairs didn't meet in 15 minutes. At 2 seconds all 6 met within 23. A shorter tone in front of each call saved time too, but was missed more often.
 
@@ -900,6 +908,55 @@ Commit: [`79e45d6`](https://github.com/ngentil/LoRat/commit/79e45d6)
 **Fix.** The watchdog starts its count again before each send. No restart like it was seen in the 13 first locks timed after that.
 
 **Found on the way.** The start-up check of the message patterns said they were wrong after most restarts. They weren't. It ran in memory that the radio was already writing to. It now runs before the radio starts, and passes on the TX.
+
+**Commit:** [`e2dc8ba`](https://github.com/ngentil/LoRat/commit/e2dc8ba).
+
+### 39. Switching the radio took too long
+
+**Problem.** Going from listening to sending took about 36 ms, and going back took about 21. A board is deaf for all of it, on every message.
+
+**Cause.** Each time the radio changes frequency, it tries all 512 settings of its tuner to find the ones that hold. That takes about 17 ms, and one message needs three of them. The answer hardly ever changes.
+
+**Fix.** The board remembers the tuner setting for the last four frequencies. It searches again after 2 minutes, because the best setting moves with temperature, or if the tuner says it isn't holding.
+
+**On a real board,** the TX: 36 ms down to 0.8 to send, and 21.5 down to 3.7 to listen again. Messages were sent on time and check-ins went on being answered. Once every 2 minutes or so, one message still takes the old time.
+
+### 40. A lost lock started again from nothing
+
+**Problem.** After five tries with no answer, a board threw its session away. Getting back in touch then took a whole new session, even if the signal had only gone for a few seconds.
+
+**Fix.** The board keeps the session for up to 10 minutes and goes on trying with it, which takes a far shorter message. The RX tries more often than the TX, so they don't talk over each other. Every fifth try is the old "lost" call, in case the other board has restarted. After 10 minutes it starts again as before.
+
+**In simulation,** slow mode, 18.5 kHz apart, both boards losing the signal for a while:
+
+- **Clear signal:** back in 12 seconds on average, slowest 25. Before: 21, slowest 42. 12 tries each.
+- **Weak signal (2 dB):** back in 21 seconds on average, slowest 76. Before: about 76, slowest 146. 12 tries with the fix and 8 without, as the slower runs hit the test's time limit.
+- **With only one board updated,** they still find each other. The attack, power cut and restart tests pass.
+
+**On real boards,** with it on the TX only. The TX was made deaf by tuning its receiver 3 MHz away until the lock dropped, then put back:
+
+- **With the fix:** 4, 6, 9 and 14 seconds.
+- **Without it:** 8, 12, 12, 14 and 15 seconds.
+
+That's too few to be sure of, and only one side lost its signal. It hasn't been tried on both boards, or with a board really going out of range. This brings a lock back sooner. It doesn't stop it dropping.
+
+### 41. The radio sometimes didn't start
+
+**Problem.** A test build with [39](#39-switching-the-radio-took-too-long) and [40](#40-a-lost-lock-started-again-from-nothing) in it left the radio off after 16 of 36 restarts. The board answered over USB, but sent and heard nothing until it was restarted again.
+
+**Cause.** The radio's tuner didn't hold the first time it was set, straight after the start-up calibration. The code tried once and gave up. It depends on the exact build: adding a line anywhere else made it go away. Release 0.1.52 didn't do it in 39 restarts. Why the first try fails isn't known.
+
+**Fix.** It tries up to five times.
+
+**How it was checked.** The retry was patched into the failing build without moving anything else. The first try failed in 10 of 20 starts, and the second worked every time. Without the patch, the same build failed 6 of 15.
+
+### 42. A cheap charger spoiled the signal
+
+**Problem.** The TX heard the RX far less clearly after the RX was hung up in a new place.
+
+**Cause.** The RX's USB charger, or its cable and the mains wiring behind it. In the same spot, with 35 readings each over 15 minutes, the middle clarity score was 92 on a battery bank and 48 on the charger. An earlier run on the charger gave 47.
+
+**What to do.** Try a battery bank if a link is worse than it should be. LoRat can't fix this one.
 
 ### 12. App and build faults
 

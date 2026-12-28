@@ -92,9 +92,18 @@ Neither board knows the other's frequency yet. Oldest first.
   - Real boards: 28 to 56 seconds, 38 on average, with both fixes on the TX only. 22 to 67 seconds, 38 on average, with them on both
 - **First lock with the boards no longer calling at once, indoors**
   - Simulated: about 10 seconds with a clear signal, about 28 with a weak one
-  - Real boards: With it on the TX only, 18 to 73 seconds, 39 on average over 8 locks. A later version, 16 to 37 seconds, 24 on average over 5. Not tried on both
+  - Real boards: With it on the TX only, 18 to 73 seconds, 39 on average over 8 locks. A later version, 16 to 37 seconds, 24 on average over 5. With it on both, 11 to 42 seconds, 19 on average over 10
+
+## Getting a lost lock back in slow mode
+
+- **Relock, holding on to the session**
+  - Simulated: 12 seconds on average with a clear signal, down from 21. 21 with a weak one, down from about 76
+  - Real boards: 4 to 14 seconds over 4 tries, against 8 to 15 over 5 without it. On the TX only, with only the TX losing the signal
 
 ## Either mode
+
+- **Time spent switching the radio, for each message**
+  - Real boards: 4.5 ms, down from 58, on the TX
 
 - **Pings answered after the chip's clock jumps**
   - Simulated: All 16, up from none

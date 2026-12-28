@@ -15,6 +15,7 @@
 #define PROTO_NUMBERS 4               // messages a pair can start in one time slot (the RX's first-byte tables cover 4)
 #define PROTO_SLOT_MS 10000u
 #define PROTO_RELOCK_MS 120000u       // after a lock is lost: call quickly, and stay where the other board was, for this long
+#define PROTO_KEEP_MS 600000u         // how long a session is kept with no answer
 #define PROTO_CHECK_MS 10000u         // check-ins: a locked pair that's been quiet for 10 to 15 s (twice that in slow mode) gets a ping
 // Chat takes turns, because its parts are long: two boards sending at once would keep talking over each other. A board needs CHAT_QUIET after a
 // long message to make its next patterns, then CHAT_TURN is long enough to hear that the other one has started. After a part, whoever heard it
@@ -38,7 +39,9 @@ typedef struct {
   char name[9];                       // the other board's id: 8 hex digits
   uint8_t pair[32];                   // the pair's key, made from the group key
   uint8_t sess[32];                   // the session key, after a lost clock
+  uint32_t kept_ms;                   // when the lock was lost with the session kept, for PROTO_KEEP_MS
   int has_sess;
+  uint8_t kept, kept_turn;            // the lock was lost, but the time and the session are still good: ping with them
   uint32_t sess_ms;                     // when that session started, until its first message may go
   int reached;                        // we've had something that proves it can hear us, and we it: an answer, or a message in the session
   uint32_t unreached_ms;              // when we first heard "lost" from it with no such proof since (0 = no)

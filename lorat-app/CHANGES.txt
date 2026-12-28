@@ -3,6 +3,11 @@
 # By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at RX gain 35 to 40. Only the owner marks something as tested.
 
 In simulation, with a short try on one real board. Only the owner marks something as tested
+Improved: after a lost signal, a board holds on to its session for 10 minutes instead of starting again, so the lock comes back sooner. Both boards need the new firmware for the full gain
+Improved: a board changes between listening and sending about 13 times faster
+Fixed: a radio that doesn't start the first time tries again, up to five times
+
+In simulation, with a short try on one real board. Only the owner marks something as tested
 Improved: two boards no longer call each other at the same moment, so a first lock is quicker. Both boards need the new firmware for the full gain
 Fixed: a board could restart itself about 8 seconds after it started, if it was sending an answer just then
 

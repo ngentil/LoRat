@@ -163,6 +163,12 @@ static void finish(proto_t *p, int result, const uint8_t *ans, int ans_len, uint
 static uint32_t rnd32(proto_t *p) { return p->random32 ? p->random32() : 4; }
 // Two boards that start together used to make their first call together too, and neither can hear while it sends. So they have roles: the RX calls at
 // once and keeps calling, and the TX listens for longer than a call takes before it makes one of its own.
+// Five tries with no answer is a lost lock, but both boards still have the time and the session, so for a while they ping with those: a ping is far
+// shorter than starting again. One of them may have restarted, so every KEPT_LOST-th try is a "lost". The RX asks more often than the TX.
+#define KEPT_LOST 5
+#define KEPT(q) ((q)->kept && (q)->has_sess && !(q)->reached)
+static uint32_t kept_gap(proto_t *p) { return p->stretch * (p->tx ? 1500 + rnd32(p) % 1500 : 100 + rnd32(p) % 400); }
+static uint32_t quick_call(proto_t *p);
 static uint32_t first_call(proto_t *p) {
   if (!p->tx) return p->stretch * (rnd32(p) % 50);
   // One that has met its RX: most likely only this board restarted, and the RX is waiting to be asked. Long enough to hear whether the RX is calling.
@@ -170,6 +176,8 @@ static uint32_t first_call(proto_t *p) {
   return p->stretch * (1500 + rnd32(p) % 1000);
 }
 static uint32_t next_call(proto_t *p) { return p->stretch * (p->tx ? 1200 + rnd32(p) % 1800 : 100 + rnd32(p) % 500); }
+// Just after a drop: the RX calls as usual, and the TX leaves it room.
+static uint32_t quick_call(proto_t *p) { return p->tx ? p->stretch * (1200 + rnd32(p) % 1800) : next_call(p); }
 
 // How far off this peer is, in whole spots. 127: too far to move an answer to it, or not known
 static int spots_off(const peer_t *q) {
@@ -213,7 +221,7 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
     if (st == 1 && q->lock_state) { q->drop_ms = now_ms | 1; if (!p->busy) p->due_ms = now_ms + rnd32(p) % 300; }   // call at once
     q->lock_state = st;
   }
-  if (p->busy && !p->waiting && !p->lost_msg && (!p->has_clock || !p->peer[p->cur].has_sess)) {
+  if (p->busy && !p->waiting && !p->lost_msg && (!p->has_clock || !p->peer[p->cur].has_sess || (KEPT(&p->peer[p->cur]) && !p->checking))) {
     // A message for a pair with no session yet: put it aside, sort out "lost" first, then send it.
     if (!p->checking) { memcpy(p->pend, p->msg, p->len); p->pend_len = p->len; p->pend_peer = p->cur; }
     p->busy = p->checking = 0;
@@ -225,6 +233,16 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
     if (!p->lost_wait_set) {
       p->lost_wait_set = 1;
       p->due_ms = now_ms + first_call(p);
+    }
+    for (int i = 0; i < p->npeer && !p->busy; i++) {
+      peer_t *q = &p->peer[i];
+      if (!KEPT(q)) continue;
+      if (now_ms - q->kept_ms > PROTO_KEEP_MS) { q->kept = 0; q->has_sess = 0; continue; }   // too long: start again as before
+      if ((int32_t)(now_ms - p->due_ms) < 0) continue;
+      if (++q->kept_turn % KEPT_LOST == 0) {
+        p->cur = i; p->busy = 1; p->lost_msg = 1; p->attempt = PROTO_TRIES - 1; p->waiting = 0; p->started_ms = now_ms;
+        uint32_t r = rnd32(p); memcpy(p->rnd, &r, 4); memcpy(p->msg, p->rnd, 4); p->len = 4; q->lost_sent++; q->call_back = 0;
+      } else { const uint8_t b = B_PING; proto_send(p, i, &b, 1, now_ms); p->checking = 1; }
     }
     // Also for a pair where we answered its "lost" but nothing shows that it heard the answer. An answer can only be read by a board
     // that knows how far off our crystal is, and it learns that from a message of ours that it wasn't expecting.
@@ -240,7 +258,7 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
         break;
       }
     }
-    if (!p->busy && p->pend_len && p->has_clock && p->peer[p->pend_peer].has_sess) {
+    if (!p->busy && p->pend_len && p->has_clock && p->peer[p->pend_peer].has_sess && !KEPT(&p->peer[p->pend_peer])) {
       int n = p->pend_len; p->pend_len = 0;
       proto_send(p, p->pend_peer, p->pend, n, now_ms);
     }
@@ -299,18 +317,20 @@ void proto_no_answer(proto_t *p, uint32_t now_ms) {
   if (!p->busy || !p->waiting) return;
   p->waiting = 0;
   if (p->checking && p->pend_len) { p->busy = p->checking = 0; return; }   // a real message is waiting: it has five tries of its own
+  if (p->checking && KEPT(&p->peer[p->cur])) { p->busy = p->checking = 0; p->due_ms = now_ms + kept_gap(p); return; }
   const int quick = p->peer[p->cur].drop_ms && (int32_t)(now_ms - p->peer[p->cur].drop_ms) < (int32_t)PROTO_RELOCK_MS;   // it was here a moment ago
   // An odd try of "lost" asks for its answer the way firmware before 0.1.44 gives it, which a board can't read until it has heard its peer. That
   // cost a whole extra round, so those tries are left out. They're still answered (proto_heard).
   if (p->lost_msg) p->attempt++;
   if (++p->attempt >= PROTO_TRIES) {
-    if (p->lost_msg && quick) { p->busy = 0; p->due_ms = now_ms + p->stretch * (200 + rnd32(p) % 800); return; }
+    if (p->lost_msg && quick) { p->busy = 0; p->due_ms = now_ms + quick_call(p); return; }
     if (p->lost_msg) {                                  // a TX that was asleep misses "lost": it sends one of its own later
       p->busy = 0; p->due_ms = now_ms + p->stretch * (1200 + rnd32(p) % 1500);       // longer than the rest, so an RX hears its TX's calls too
       return;
     }
     p->attempt = PROTO_TRIES - 1;
     finish(p, R_NO_ANSWER, 0, 0, now_ms);
+    if (p->peer[p->cur].reached && !p->peer[p->cur].unreached_ms) { p->peer[p->cur].reached = 0; p->peer[p->cur].kept = 1; p->peer[p->cur].kept_turn = 0; p->peer[p->cur].kept_ms = now_ms; return; }
     p->peer[p->cur].reached = 0; p->peer[p->cur].unreached_ms = 0;
     p->peer[p->cur].has_sess = 0;                       // five tries and nothing: start a new session before the next one
     return;
@@ -325,7 +345,7 @@ void proto_no_answer(proto_t *p, uint32_t now_ms) {
   // 50 to 300 ms, picked at random, and up to 250 ms more for each try after that, so two boards that both have something to
   // say stop talking over each other. Slow mode's messages are four times as long, so the waits are too. "lost" waits longer: both
   // boards often send it at once after a power cut, and it's five symbols long, so short waits would keep them talking over each other.
-  p->due_ms = now_ms + (p->lost_msg ? (quick ? p->stretch * (QUICK_MS + rnd32(p) % QUICK_MORE_MS) : next_call(p)) : p->stretch * (50 + rnd32(p) % (250u * p->attempt + 1)));
+  p->due_ms = now_ms + (p->lost_msg ? (quick ? quick_call(p) : next_call(p)) : p->stretch * (50 + rnd32(p) % (250u * p->attempt + 1)));
 }
 
 static void answered(proto_t *p, const uint8_t *ans, int len, uint32_t now_ms) {
@@ -344,7 +364,7 @@ static void answered(proto_t *p, const uint8_t *ans, int len, uint32_t now_ms) {
           p->has_clock = p->clock_rough = 1;
         }
         session_key(q->pair, p->rnd, q->sess);
-        q->has_sess = 1; q->sess_ms = now_ms | 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0;
+        q->kept = 0; q->has_sess = 1; q->sess_ms = now_ms | 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0;
         q->lost_answered++;
         q->reached = 1; q->unreached_ms = 0;
         if (!p->pend_len) { uint8_t b = B_TIME; proto_send(p, p->cur, &b, 1, now_ms); }   // then tighten the clock
@@ -443,7 +463,7 @@ void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, 
     // Otherwise a "lost" of our own that's still to go waits for it to use this answer: sent at once, it'd only start another session
     // over the top of this one. If nothing comes, it goes.
     else if (done && p->busy && p->lost_msg && p->cur == peer && !p->waiting) p->due_ms = now_ms + PROTO_READY_MS + 1500 * p->stretch;
-    if (done) { session_key(q->pair, msg, q->sess); q->has_sess = 1; q->sess_ms = now_ms | 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0; }
+    if (done) { session_key(q->pair, msg, q->sess); q->kept = 0; q->has_sess = 1; q->sess_ms = now_ms | 1; q->got_num = -1; q->got_slot = 0; q->sent_slot = 0; }
     return;
   }
   if (!p->has_clock || !q->has_sess) return;            // no clock or no session yet: act on nothing
