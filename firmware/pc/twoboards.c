@@ -435,6 +435,53 @@ static int replay_lost(int caller, int cut) {
          back && moved ? "brought the old session back" : moved ? "started a trial" : "did nothing", age, acts, cut ? "" : same ? ", back in its own session, no drop" : ", NOT back in its own session", ok ? "answered" : "NOT answered");
   return bad;
 }
+// A stranger with no key plays things back to break the lock, not to be obeyed. The lock has to survive, or come back soon.
+static double locked_after(double limit, const tx_t *lost, int spots) {      // both from power-up, with this "lost" played every 2.5 s (0: none)
+  boot(0, "1a2b3c4d", "5e6f7081", 1); boot(1, "5e6f7081", "1a2b3c4d", 0); B[1].xtal = 800;
+  proto_set_time(&B[0].p, raw_ms(board_time(&B[0])), 1767225600000ull + now / 250);
+  for (int w = 0; w < 2; w++) B[w].p.check_on = 1;
+  const uint64_t from = now; int up = 0;
+  for (int i = 0; i < (int)(limit * 10); i++) {
+    if (lost && i % 25 == 0) { tx_t t = *lost; t.at += spots; replay(&t, now); }
+    run_for(.1);
+    up = sessions_up() && B[0].p.peer[0].reached && B[1].p.peer[0].reached && !B[0].p.peer[0].trial_ms && !B[1].p.peer[0].trial_ms ? up + 1 : 0;
+    if (up == 20) return (now - from) / FS - 2;
+  }
+  return -1;
+}
+static int breaking(int seed) {
+  int bad = 0; const double k = slow_mode ? SLOW : 1;
+  for (int i = seed * 7; i; i--) uni();
+  db_now = 10;
+  if (locked_after(300 * k, 0, 0) < 0) { printf("never locked\n"); return 1; }
+  run_for(5 * k);
+  if (!ping_from(0)) { printf("the real ping wasn't answered\n"); return 1; }
+  // 1. a message it has already had, further and further off: it mustn't lead the RX away
+  const tx_t msg = last_msg[0]; const int32_t was = B[1].p.peer[0].xtal_hz;
+  quiet[0] = 1;
+  for (int i = 1; i <= 4; i++) { tx_t t = msg; t.at += 6 * i; replay(&t, now); run_for((slow_mode ? 4 : 1.5)); }
+  quiet[0] = 0;
+  const int led = abs(B[1].p.peer[0].xtal_hz - was) > 1000, ok1 = ping_from(0) || ping_from(0);
+  printf("a repeat played back 3 to 11 kHz off %s, and then a ping was %s\n", led ? "LED THE RX AWAY" : "moved nothing", ok1 ? "answered" : "NOT answered");
+  bad += led || !ok1;
+  // 2. an old "lost", four times in a row: the pair must stay in its session
+  while (B[0].p.busy || B[1].p.busy) run_for(.05);
+  uint8_t sess[32]; memcpy(sess, B[0].p.peer[0].sess, 32);
+  const tx_t lost = last_lost[0].n ? last_lost[0] : last_lost[1]; const int who = last_lost[0].n ? 1 : 0;
+  for (int i = 0; i < 4; i++) { replay(&lost, now); run_for(3 * k); }
+  run_for(8 * k);
+  const int same = !memcmp(sess, B[who].p.peer[0].sess, 32);
+  printf("four old \"lost\"s in a row: %s\n", same ? "still in its session" : "KNOCKED OUT of its session");
+  bad += !same;
+  // 3. first locks with an old "lost" played every 2.5 s, 3.7 kHz off
+  for (int i = 0; i < 4; i++) {
+    const double t = locked_after(200 * k, &lost, 8);
+    printf("a first lock with an old \"lost\" every 2.5 s, off to one side: %.0f s\n", t);
+    bad += t < 0;
+  }
+  printf("%s\n", bad ? "FAILED" : "passed");
+  return bad;
+}
 static int attacks(void) {
   int fails = 0;
   db_now = 10;
@@ -558,7 +605,7 @@ static int again(int n, int what, double db) {
   for (int k = 0; k < n; k++) {
     run_for(20 + rand32() % 20000 / 1000.);
     for (int i = 0; i < 600 && !(sessions_up() && B[0].p.peer[0].reached && B[1].p.peer[0].reached); i++) run_for(.5);
-    if (what < 2) { const double x = B[what].xtal; boot(what, what ? "5e6f7081" : "1a2b3c4d", what ? "1a2b3c4d" : "5e6f7081", !what); B[what].p.check_on = 1; B[what].xtal = x; }
+    if (what < 2) { const double x = B[what].xtal + (k & 1 ? -1 : 1) * (getenv("TB_JUMP") ? atof(getenv("TB_JUMP")) : 0); boot(what, what ? "5e6f7081" : "1a2b3c4d", what ? "1a2b3c4d" : "5e6f7081", !what); B[what].p.check_on = 1; B[what].xtal = x; }
     else { db_now = -60; for (int i = 0; i < 400 && (B[0].p.peer[0].reached || B[1].p.peer[0].reached); i++) run_for(.5); run_for(rand32() % 20000 / 1000.); db_now = db; }
     const uint64_t from = now; double t = 0;
     for (; t < limit; now += CHUNK) {
@@ -1000,6 +1047,7 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "chat")) return chatting(argc > 2 ? atoi(argv[2]) : 2, argc > 3 ? atof(argv[3]) : 8);   // up to 4: a board remembers 16
   if (!strcmp(argv[1], "clocks")) return clocks();
   if (!strcmp(argv[1], "attacks")) return attacks();
+  if (!strcmp(argv[1], "breaking")) return breaking(argc > 2 ? atoi(argv[2]) : 0) != 0;
   if (!strcmp(argv[1], "wrap")) { db_now = 10; start(800); return wrap(0) + wrap(1); }
   if (!strcmp(argv[1], "replays")) { if (argc > 2) for (int i = atoi(argv[2]) * 7; i; i--) uni(); db_now = 10; start(800); int f = 0; for (int k = 0; k < 4; k++) if (argc < 4 || k == atoi(argv[3])) f += replay_lost(k & 1, k >> 1); return f != 0; }
   if (!strcmp(argv[1], "powercut")) return powercut();

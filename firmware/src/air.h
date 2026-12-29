@@ -85,6 +85,11 @@ typedef struct {
   uint32_t slice[PROTO_PEERS];          // how many slices have been tried since it was last heard
   uint8_t aim;                          // which place the answer to the next "lost" is listened for in (see aimed)
   uint32_t found_ms[PROTO_PEERS];       // when each partner was last heard, so where it is now
+  // A "lost" from somewhere new, while we aren't locked: it may be an old one played back. A board that has
+  // restarted can be a few kHz off, though, so it's only taken as false if the real one is still heard where it was
+  uint32_t stray_ms[PROTO_PEERS];       // since when (0 = we aren't)
+  uint8_t both[PROTO_PEERS];            // and meanwhile it was heard where it used to be too, so one of them isn't real
+  uint32_t stay_until[PROTO_PEERS];     // it came to nothing: don't be led away again before this (0 = we may be)
   uint32_t dwell;                       // raw samples heard from this slice so far
   // the pilot carrier
   uint32_t pilot_from, pilot_end;       // when it was started, and when it stops (0 = off)

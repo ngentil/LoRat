@@ -142,7 +142,7 @@ static int aimed(const air_t *a, int k) {
   static const int8_t OUT[5] = {0, AIM, -AIM, 2 * AIM, -2 * AIM};
   // heard in the last minute, and since the lock was lost: it's there, so don't look anywhere else
   const uint32_t f = a->found_ms[k];
-  if (!looking(a, k) || (f && raw_ms(a->ch.raw) - f < 60000 && (int32_t)(f - a->p->peer[k].drop_ms) > 0)) return a->home[k];
+  if (!looking(a, k) || (f && (int32_t)(raw_ms(a->ch.raw) - f) < 60000 && (int32_t)(f - a->p->peer[k].drop_ms) > 0)) return a->home[k];
   return a->home[k] + OUT[a->aim % 5];
 }
 int air_tune(const air_t *a) {
@@ -178,14 +178,21 @@ static uint32_t dwell_raw(const air_t *a) {
   return DWELL_MS * (RAW_HZ / 1000) * (a->slow ? SLOW : 1) * (q->has_xtal && !a->slice[k] ? 3 : 1);
 }
 // Something came from this partner while the receiver was tuned to a->tuned, and it was this many half spots off that.
-static void found(air_t *a, int k, int shift) {
+// While they're locked it only moves a little at a time, as crystals do.
+#define MOST_MOVE 4
+#define STRAY_MS(p) (PROTO_READY_MS + PROTO_FIRST_MS * (p)->stretch)     // as long as a trial: see proto.c
+static void found(air_t *a, int k, int shift, int locked) {
   peer_t *q = &a->p->peer[k];
-  const int h = 2 * a->tuned + shift, first = !q->has_xtal;
+  const int first = !q->has_xtal, was = half_spots(q);
+  int h = 2 * a->tuned + shift;
+  if (locked && !first) h = h > was + MOST_MOVE ? was + MOST_MOVE : h < was - MOST_MOVE ? was - MOST_MOVE : h;
   q->xtal_hz = (int32_t)((int64_t)h * HALF_SPOT_MHZ / 1000); q->has_xtal = 1;
   int off = h - 2 * a->home[k];
   if (first || off > 6 || off < -6) a->home[k] = h >= 0 ? (h + 1) / 2 : -((1 - h) / 2);
   a->slice[k] = 0; a->dwell = 0; a->hint_until = 0; a->hint_misses = 0;
   a->found_ms[k] = raw_ms(a->ch.raw) | 1;
+  // it's still where it was, so the "lost" from somewhere else wasn't real: go on taking no notice of them
+  if (locked && a->stay_until[k]) a->stay_until[k] = (a->found_ms[k] + 3 * STRAY_MS(a->p)) | 1;
 }
 void air_pilot(air_t *a, uint32_t now_ms, int on) {
   a->hint_until = 0; a->hint_misses = 0; a->meter_end = 0;
@@ -320,7 +327,7 @@ static void quarter(void *ctx) {
 // A message or an answer has been read, or an answer didn't come. Dealing with it (keys, the reply's patterns, the outputs) takes
 // longer than the radio can wait, so the board ends the radio's run first (main.c), and air_poll does it.
 int air_news(const air_t *a) { return a->ch.rx.done || (a->expecting && !a->ch.rx.reading); }
-static void heard(air_t *a) {
+__attribute__((noinline)) static void heard(air_t *a) {      // lorat.ld puts it in flash by name, so it has to stay a function of its own
   rx_t *r = &a->ch.rx;
   if (r->done) {
     int n = r->done;
@@ -334,7 +341,7 @@ static void heard(air_t *a) {
       a->answers_read++;
       // The crystals drift: keep up with the answers too. One that was moved to us says how far, so that comes off again
       const int moved = a->out.centre ? n == 9 || n == 2 ? (int8_t)r->msg[n - 1] : 127 : 0;
-      if (a->listen >= 0 && moved != 127) found(a, a->listen, r->bshift - 2 * moved);
+      if (a->listen >= 0 && moved != 127) found(a, a->listen, r->bshift - 2 * moved, !looking(a, a->listen));
       proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 1, raw_ms(now), raw_ms(now), snr2_of(r), dbm_of(a), &a->out);
       return;
     }
@@ -343,10 +350,27 @@ static void heard(air_t *a) {
     // made with a key we've since moved on from
     if (r->rslot && memcmp(a->keyed, proto_key(a->p, a->listen), 32)) return;
     peer_t *q = &a->p->peer[a->listen];
-    if (!q->trial_ms) { q->was_xtal = q->xtal_hz; q->was_has = q->has_xtal; }      // a "lost" played back can come from anywhere: see proto.c
-    found(a, a->listen, r->bshift);          // how far off its crystal is. The board saves it, so it needn't look again after a power cut
+    if (!q->trial_ms && !a->stray_ms[a->listen]) { q->was_xtal = q->xtal_hz; q->was_has = q->has_xtal; }      // a "lost" played back can come from anywhere: see proto.c
+    if (!r->rslot && proto_deaf_to_lost(a->p, a->listen, raw_ms(now))) return;
+    // How far off its crystal is. The board saves it, so it needn't look again after a power cut. A "lost" has to say where it is first, as the
+    // answer is aimed there. Anything else has to be new: a repeat could be an old one, played back somewhere else to lead us away.
+    const int locked = !looking(a, a->listen) && !q->trial_ms, k = a->listen;
+    const uint32_t acted = a->p->acted;
+    if (!r->rslot && q->has_xtal && !a->pilot_end) {
+      const int off = 2 * a->tuned + r->bshift - 2 * a->home[k];
+      if (off > 6 || off < -6) {
+        if (a->stay_until[k]) return;   // even an answer would end a session that's just been started
+        if (looking(a, k) && !a->stray_ms[k]) { a->stray_ms[k] = raw_ms(now) | 1; a->both[k] = 0; }
+      }
+      if (a->stray_ms[k]) {
+        const int back = 2 * a->tuned + r->bshift - (int)((q->was_xtal * 1000LL + (q->was_xtal < 0 ? -HALF_SPOT_MHZ : HALF_SPOT_MHZ) / 2) / HALF_SPOT_MHZ);
+        if (back <= 6 && back >= -6) a->both[k] = 1;
+      }
+    }
+    if (!r->rslot) found(a, k, r->bshift, 0);
     uint64_t heard = chain_time_of(&a->ch, r->btick - 4 * PIPS);   // when the listen-up started
     proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 0, raw_ms(now), raw_ms(heard), snr2_of(r), dbm_of(a), &a->out);
+    if (r->rslot && a->p->acted != acted) found(a, k, r->bshift, locked);
     if (a->out.send) {
       // The answer starts gap_ms after the message ended, by the message's own timing: its listen-up ended at btick, then
       // n bytes of 64 pips each.
@@ -405,9 +429,18 @@ int air_poll(air_t *a, uint64_t now_raw, int budget) {
   if (a->settle_until) { if ((int32_t)(now - a->settle_until) < 0) return 0; a->settle_until = 0; }
   if (a->line_until) { if ((int32_t)(now - a->line_until) < 0) return 0; a->line_until = 0; }
   proto_poll(p, now, &a->out);
-  for (int i = 0; i < p->npeer; i++) if (p->peer[i].went_back) {
-    p->peer[i].went_back = 0;
-    const int h = half_spots(&p->peer[i]);
+  for (int i = 0; i < p->npeer; i++) {
+    peer_t *q = &p->peer[i];
+    if (a->stay_until[i] && (int32_t)(now - a->stay_until[i]) >= 0) a->stay_until[i] = 0;
+    if (!looking(a, i)) a->stray_ms[i] = 0;                          // it was really there
+    else if (a->stray_ms[i] && (int32_t)(now - a->stray_ms[i]) > (int32_t)STRAY_MS(p)) {
+      a->stray_ms[i] = 0;
+      q->xtal_hz = q->was_xtal; q->went_back = 1; a->dwell = 0;
+      if (a->both[i]) a->stay_until[i] = (now + 3 * STRAY_MS(p)) | 1;      // or it may really have moved: then the next one leads us there again
+    }
+    if (!q->went_back) continue;
+    q->went_back = 0;
+    const int h = half_spots(q);
     a->home[i] = h >= 0 ? (h + 1) / 2 : -((1 - h) / 2);
   }
   if (!a->out.send) return 0;

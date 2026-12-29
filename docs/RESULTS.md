@@ -99,7 +99,7 @@ Neither board knows the other's frequency yet. Oldest first.
   - Real boards: 13 to 46 seconds, 22 on average over 10, with the fix on the TX only. No quicker than before
 - **First lock with the security fix**
   - Simulated: 12.2 seconds on average, up from 10.6
-  - Real boards: Not yet
+  - Real boards: 13 to 15 seconds, 15 on average over 10, with 0.1.55 on both, at gain 60
 
 ## Reading a strong signal in slow mode
 
@@ -138,6 +138,11 @@ Neither board knows the other's frequency yet. Oldest first.
 - **An old "lost" and an old command played back**
   - Simulated: Ignored. It worked before the fix
   - Real boards: Not yet
+- **Old recordings played back to break a lock**
+  - Simulated: A message off frequency, or four "lost"s in a row, no longer do it. "Lost" every 7 seconds in normal mode still blocks about a third of commands, down from about half
+  - Real boards: Not yet
+- **RSSI when the peer's power is turned down from 20 to 0 dBm**
+  - Real boards: It hardly moved: -80, then -80 to -86. Every message was still answered
 - **Both boards sending at once, in slow mode**
   - Simulated: 144 of 144 answered, up from 119
   - Real boards: Not yet

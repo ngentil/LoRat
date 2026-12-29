@@ -305,7 +305,8 @@ A board that loses power forgets the time and which numbers have been used. Unti
    the RX has no more work to do.
 
 - **Both boards put in random bytes.** With only the caller's, playing back an old "lost" brought the old session back on the other board, and commands recorded in it worked again. Firmware up to the version after 0.1.53 has that fault. The new answer can't be read by that firmware, so both boards must be updated together.
-- **The other board keeps its old session until a message arrives in the new one.** Otherwise anyone could play back an old "lost" and knock a pair apart. It listens in the new session for 6.5 seconds in normal mode, or 14 in slow mode, and goes back to the old one if nothing comes. After three of those in a row with nothing heard in the old session, it takes the new one for good, as the peer really has restarted.
+- **The other board keeps its old session until a message arrives in the new one.** Otherwise anyone could play back an old "lost" and knock a pair apart. It listens in the new session for 6.5 seconds in normal mode, or 14 in slow mode, and goes back to the old one if nothing comes. Each "lost" it answers starts that time again, but only for the first 13 seconds, or 28 in slow mode, so played-back ones can't keep it there.
+- **If a trial comes to nothing,** the board listens in the old session. A new message there shows that the "lost" wasn't real, and more of them are ignored for 30 seconds, or 60 in slow mode. After two failed trials in a row it asks with a ping, two tries at most. With no answer the peer probably did restart, so the next "lost" is taken for good.
 - **If the time slots ever go backwards,** the sessions end, as recorded messages would fit again. The count starts again about every 46 days.
 - **If both have lost the time,** the TX's time wins: from the phone if it has been connected, or counting from 1.
 - **A TX that was asleep** misses the "lost" message. So when a TX gets no answer after its five tries, it sends one of its own.
@@ -319,6 +320,14 @@ A locked pair that has nothing to say wouldn't notice that the lock was gone. So
 If a check-in gets no answer in five tries, the lock has dropped. The board keeps the session for up to 10 minutes and goes on trying with single pings: the RX with short waits, the TX with longer ones. Every fifth try is a "lost" instead, in case the peer has restarted. A message waits until the peer is back. After 10 minutes the session is thrown away. Firmware up to 0.1.52 throws it away at once, and works with this.
 
 With no session, for the next two minutes the board calls "lost" with shorter waits. It listens where the peer last was, and one step either side. For the answer to its own "lost" it takes turns: where the peer was, then 2.7 and 5.5 kHz either side, until it hears the peer. After two minutes it scans, as below.
+
+### Being led astray
+
+Anyone can play a recording back on a slightly different frequency, to make a board listen in the wrong place. So:
+
+- **A locked board only follows new messages and answers,** never a repeat, and by at most 0.9 kHz a message. Crystals drift slowly.
+- **With no lock, a "lost" from somewhere new is followed for one trial's time.** Then the board goes back to where the peer was. A board that has just restarted can really be a few kHz off, so its next "lost" is followed again.
+- **If "lost" was heard in both places meanwhile,** one of them isn't real. The board ignores the new place for three trials' time, and for longer while the peer is still heard in the old one.
 
 ### Signal acquisition
 

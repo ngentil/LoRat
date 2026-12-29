@@ -56,10 +56,11 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 41 | [The radio sometimes didn't start](#41-the-radio-sometimes-didnt-start) | Board |
 | 42 | [A cheap charger spoiled the signal](#42-a-cheap-charger-spoiled-the-signal) | In doubt since [43](#43-a-strong-signal-was-read-worse-than-a-faint-one) |
 | 43 | [A strong signal was read worse than a faint one](#43-a-strong-signal-was-read-worse-than-a-faint-one) | Board, on the TX |
-| 44 | [Old recordings could still work](#44-old-recordings-could-still-work) | Fix simulated |
+| 44 | [Old recordings could still work](#44-old-recordings-could-still-work) | Fix simulated. Two real boards lock with it |
 | 45 | [A kept session was thrown away at once](#45-a-kept-session-was-thrown-away-at-once) | Fix simulated |
 | 46 | [Both boards tried again at the same moment](#46-both-boards-tried-again-at-the-same-moment) | Fix simulated |
-| 47 | [The RSSI was taken after the message](#47-the-rssi-was-taken-after-the-message) | Fix simulated |
+| 47 | [The RSSI doesn't follow the power](#47-the-rssi-doesnt-follow-the-power) | Open: the first fix didn't work on real boards |
+| 48 | [Old recordings could break a lock](#48-old-recordings-could-break-a-lock) | Partly fixed, simulated |
 
 ## The radio
 
@@ -1031,9 +1032,15 @@ Commit: [`c16cfbc`](https://github.com/ngentil/LoRat/commit/c16cfbc)
 
 **Both boards must be updated together.** One with the fix and one without can't lock.
 
+**A second review** of the fix, by the same AI tool, couldn't make an old command work again in simulation, in normal or slow mode, with power cuts on either board or both. We ran its tests here with other random seeds and got the same. It did find ways to break a lock: see [48](#48-old-recordings-could-break-a-lock).
+
+**On real boards,** 0.1.55 on both, slow mode, gain 60, indoors: ten first locks from scratch by the TX's log on 29 December took 13 to 15 seconds, 14.8 on average. That's the quickest so far, down from 19 on average.
+
 **Found on the way.** Just after a lock, a board's clock is only roughly right. Putting it right could take it back over the edge of a slot, and then its next message looked older than the last and all five tries were ignored. A board now never uses an earlier slot than the last one it sent in.
 
-**Still open.** Every board holds the group key, so anyone who gets into one board can work out the keys of the others. The keys can also be read from a board's flash. And none of this has been tried on real boards. **Don't use LoRat for a gate, a lock or anything that matters yet.**
+**Still open.** Every board holds the group key, so anyone who gets into one board can work out the keys of the others. The keys can also be read from a board's flash. And nobody has tried playing recordings back to real boards. **Don't use LoRat for a gate, a lock or anything that matters yet.**
+
+Commit: [`1589e23`](https://github.com/ngentil/LoRat/commit/1589e23)
 
 ### 45. A kept session was thrown away at once
 
@@ -1045,6 +1052,8 @@ Commit: [`c16cfbc`](https://github.com/ngentil/LoRat/commit/c16cfbc)
 
 **In simulation,** slow mode, 60 relocks each: 9.9 seconds on average and 27 at worst. Before, it was 13.6 and 60. Whether it ever happened on a real board isn't known, as the clocks there should be the other way round.
 
+Commit: [`1589e23`](https://github.com/ngentil/LoRat/commit/1589e23)
+
 ### 46. Both boards tried again at the same moment
 
 **Problem.** If both boards sent a message at once, their tries could go on clashing. In slow mode at 10 dB, simulated boards answered 119 of 144 and dropped the lock 26 times.
@@ -1053,13 +1062,48 @@ Commit: [`c16cfbc`](https://github.com/ngentil/LoRat/commit/c16cfbc)
 
 **Fix.** The RX waits long enough to leave its TX a turn. Now 144 of 144 are answered, with no drops. How often real boards clash isn't known.
 
-### 47. The RSSI was taken after the message
+Commit: [`1589e23`](https://github.com/ngentil/LoRat/commit/1589e23)
+
+### 47. The RSSI doesn't follow the power
 
 **Problem.** On real boards the RSSI read about -95 dBm whatever the power.
 
-**Cause.** By the code, the level was taken once the message had ended, when there was only noise left.
+**What we thought.** By the code, the level was taken once the message had ended, when there was only noise left. So it was changed to the loudest level while the message was coming in.
 
-**Fix.** It's the loudest level while the message was coming in. Next: check on a board that it follows the power.
+**On real boards it still doesn't follow.** On 29 December, with that change on both boards, the RX's power was turned down from 20 to 10 and then 0 dBm. The TX read -80, -80, then -80 to -86.
+
+**Likely cause.** By the code, the level is the peak of everything the radio picks up, not only LoRat's tones, so noise and other radios can set it. It also moves in steps of 6 dB. It should be measured from LoRat's own spots.
+
+Every message was still answered on the first try at the lowest setting, two rooms apart. So the SNR is the one to go by for now, though it stops at 64 dB.
+
+Commit: [`1589e23`](https://github.com/ngentil/LoRat/commit/1589e23)
+
+### 48. Old recordings could break a lock
+
+**Problem.** The second security review found that a stranger with no key can still get in the way by playing recordings back. None of these made a board act on anything. We ran them again and found the last one was worse than the review said. In simulation, with 0.1.55:
+
+- **A message played back off frequency.** A locked board followed it, a step at a time, and then couldn't hear its real peer for 42 to 135 seconds.
+- **Four old "lost"s in a row.** They got past the limit of three trials and put the pair in different sessions, for about 6 to 12 seconds.
+- **An old "lost" every 7 seconds.** Only 8 to 10 of 18 commands were answered.
+- **An old "lost" every 2.5 seconds, off to one side, during a first lock.** 2 of 12 first locks hadn't happened after 400 seconds.
+
+**Fix.** A board now checks that a message is new before it follows it, limits how long a trial can go on, and takes no notice of "lost" for a while once one has turned out to be false. [The protocol](PROTOCOL.md#lost-clocks) has the rules.
+
+**In simulation, with the fix,** normal mode:
+
+- The message off frequency moves nothing, and the next command is answered in about a second.
+- Four "lost"s leave the pair in its own session.
+- 12 of 18 commands are answered under the "lost" every 7 seconds.
+- Every first lock under attack happened, in 7 to 37 seconds. That's often slower than before, but it no longer gets stuck.
+- In slow mode every one happened too, but one set of three took 117 seconds on average, against 18 with no attack.
+
+**What didn't work.** Several versions stopped the attacks but made real relocks slower with a weak signal: 48 seconds against 22 when the TX had restarted. The RX was asking with pings whether its old session was still good, and a board can't hear while it sends, so it talked over the TX's real calls. It now listens first. In 45 relocks the final version took the same 22 seconds as before.
+
+A real board also showed us something the simulation had left out: its frequency moved 2.7 kHz when it restarted. The simulation can do that now.
+
+The first build for the chip didn't fit: the compiler had merged a function that belongs in flash into one that has to be in fast memory. It's kept apart now.
+
+**Still open.** Playing "lost" back can still make a board miss messages for a few seconds at a time, much like jamming. This isn't on a real board yet. It doesn't change what's sent, so a board with it should lock with 0.1.55.
 
 ### 12. App and build faults
 

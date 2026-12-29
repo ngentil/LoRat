@@ -43,9 +43,11 @@ typedef struct {
   // if none does, the old one goes on as if nothing had happened.
   uint8_t old_sess[32];
   uint32_t trial_ms;                  // when that started (0 = not on trial)
-  uint8_t trials;                     // how many in a row, with nothing heard in the old session either
-  int32_t was_xtal; int was_has;      // where it was before that "lost" (air.c)
-  int went_back;                      // the trial is over, for air.c: listen where it was
+  uint32_t trial_from;                // and when the first of these started: after a while no more of them are taken, or they could keep a trial going for ever
+  uint8_t doubt;                      // trials came to nothing: 3 one did, 1 two did, so we're asking in the old session, 2 no answer there either
+  uint32_t proven_ms;                 // it did, at this time (0 = no), so that "lost" wasn't real: take no more for a while
+  int32_t was_xtal; uint8_t was_has;  // where it was before that "lost" (air.c)
+  uint8_t went_back;                      // the trial is over, for air.c: listen where it was
   int old_firmware;                   // it answers "lost" the way older firmware does, so there can't be a session until it's updated
   uint32_t kept_ms;                   // when the lock was lost with the session kept, for PROTO_KEEP_MS
   int has_sess;
@@ -175,6 +177,7 @@ void proto_away(proto_t *p, int peer, uint32_t at_ms);
 void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air);
 // The radio read something from a peer. answer: it was the answer the last proto_air_t asked for. heard_ms: when its
 // listen-up came in. Fills air with an answer to send, if one is due.
+int proto_deaf_to_lost(const proto_t *p, int peer, uint32_t now_ms);   // it's in touch, so a "lost" from it now is an old one played back
 void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, int attempt, uint32_t slot, int answer,
                  uint32_t now_ms, uint32_t heard_ms, int snr2, int dbm, proto_air_t *air);
 // The expected answer didn't come.

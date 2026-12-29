@@ -52,6 +52,9 @@ test: all ratcomms_tests
 	TB_SLOW=1 ./twoboards clash 6 10
 	./twoboards replays
 	TB_SLOW=1 ./twoboards replays
+	./twoboards breaking 7
+	./twoboards breaking 9
+	TB_SLOW=1 ./twoboards breaking 1
 	./twoboards wrap
 	TB_SLOW=1 ./twoboards wrap
 	./twoboards powercut

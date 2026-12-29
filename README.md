@@ -111,11 +111,13 @@ python3 -m venv .venv
 . .venv/bin/activate                # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
-python -m pytest                    # the tests, under a minute
+python -m pytest                    # the tests, up to 5 minutes on a slow computer
 python -m sim.simulate              # the main simulation, a few minutes
 python -m sim.protocol              # messages and answers, about five minutes
 python -m sim.figures               # redraw the charts
 ```
+
+If the first line fails on Ubuntu or Debian, run `sudo apt install python3-venv` and try again.
 
 ## Results so far
 
@@ -123,7 +125,7 @@ python -m sim.figures               # redraw the charts
 
 These come from the boards' own logs, all in slow mode:
 
-- **Finding each other:** the latest 66 first locks all took under 2 minutes, with both boards indoors. The slowest took 73 seconds.
+- **Finding each other:** the latest 76 first locks all took under 2 minutes, with both boards indoors. The last ten, on the newest firmware, took 13 to 15 seconds.
 - **Messages:** 750 of 750 answered two rooms apart, and 900 of 900 from a desk to a car parked about 20 metres away.
 - **Holding on:** the longest lock so far is about 15 hours with no drops. It was ended for an update.
 - **Range:** about 60 metres, from inside a parked car. The lock drops when the car drives off, and we don't know why yet.
@@ -144,14 +146,14 @@ The simulation leaves out walls, echoes, antennas and real crystals, so expect r
 
 Plenty has gone wrong. These are the ones that matter most right now, and [the full log](docs/CHALLENGES.md) has the causes and fixes.
 
-- **Finding each other.** The first real attempt took over 11 minutes. The boards were chasing false tones, couldn't read anything for most of a minute after starting, sent their first answer too late, and called at the same moment. With all that fixed on both boards, 10 first locks took 19 seconds on average, and the slowest took 42.
-- **Old recordings could still work.** A security review found that playing back an old call could bring an old session back, and then an old command worked again. It's fixed in simulation, and both boards need the update together. Until it has been tested on real boards, and each board holds only its own keys, **don't use LoRat for a gate, a lock or anything that matters.**
+- **Finding each other.** The first real attempt took over 11 minutes. The boards were chasing false tones, couldn't read anything for most of a minute after starting, sent their first answer too late, and called at the same moment. With all that fixed on both boards, and a security update since, 10 first locks took 15 seconds on average.
+- **Old recordings could still work.** A security review found that playing back an old call could bring an old session back, and then an old command worked again. It's fixed in simulation, and two real boards lock with the fix. A second review couldn't make an old command work, but found that recordings could break a lock. Most of that is now fixed in simulation. Until someone has tried it on real boards, and each board holds only its own keys, **don't use LoRat for a gate, a lock or anything that matters.**
 - **Losing the lock on the move.** It drops nearly every time the car drives off. Still open.
-- **Strong signals read worse than faint ones.** A fault in our own receiver: a strong tone tied with the spots next to it, and ties count against it. With the fix on one board, it went from reading none of 12 answers to 6 of 7. With the other board's gain turned down until it's updated, the lock then held for four hours overnight without a drop. It also means the receiver can be turned up, so it should hear fainter signals too.
+- **Strong signals read worse than faint ones.** A fault in our own receiver: a strong tone tied with the spots next to it, and ties count against it. With the fix on both boards and the gain turned up to 60, the lock held for over an hour without a drop. The extra gain should let it hear fainter signals too, but that hasn't been tried at a distance yet.
 - **Tone strength.** The chip says it sends about 92 mW, close to its Wi-Fi power. Nobody has measured that at the antenna yet.
-- **Getting a lost lock back.** It once took 14 minutes. Boards now hold on to their session for a while instead of starting again. One of them could throw it away at once by mistake, and with that fixed simulated relocks take about 10 seconds. On real boards it's only had a few tries, with one side updated.
+- **Getting a lost lock back.** It once took 14 minutes. Boards now hold on to their session for a while instead of starting again. One of them could throw it away at once by mistake, and with that fixed simulated relocks take about 10 seconds. On real boards it's only had a few tries.
+- **The RSSI is wrong.** It hardly changes when the other board turns its power down. Our first fix didn't work on real boards. Go by the SNR for now.
 - **A clock that jumps.** One board's clock leapt back 14 minutes, then forward 35. LoRat now corrects for it in simulation, but the cause is a mystery.
-- **Choosing the settings.** We tried letting the boards pick their own power and gain. It went badly on a real board, and a new version lost to fixed settings in simulation. Full power and gain 60 is the simple answer for now.
 
 ## Roadmap
 

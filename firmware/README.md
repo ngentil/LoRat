@@ -30,6 +30,8 @@ Firmware for the **ESP32-S3 N16R8** that uses LoRat as its only link. It's a cop
 
 ## Build and check
 
+The PC tests need only a C compiler and `make`. The firmware needs ESP-IDF v5.5: [Espressif's guide](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32s3/get-started/) shows how to install it.
+
 ```
 make -C firmware/pc test        # PC: JSON, vectors, console on a simulated board, Ratcomms router and rules, two simulated boards
 . $IDF_PATH/export.sh           # ESP-IDF v5.5 (the espressif/idf:v5.5.5 container has it)

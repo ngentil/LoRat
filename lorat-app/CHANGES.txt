@@ -3,6 +3,10 @@
 # By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at RX gain 35 to 40. Only the owner marks something as tested.
 
 In simulation only. Only the owner marks something as tested
+Fixed: old recordings played back could make a locked board listen in the wrong place, or lose its lock for a while. They could never make it do anything. It locks with the version before, but update both boards
+Known problem: the RSSI hardly changes with the power. The last fix for it didn't work on real boards, so go by the SNR
+
+In simulation only. Only the owner marks something as tested
 Important: update both boards together, over USB. A board with this firmware can't lock with one that doesn't have it
 Fixed: an old recording could make a board act on an old command again. Don't use LoRat for a gate or a lock yet: it hasn't been tested on real boards
 Fixed: some locks took a minute or more to come back, as one board threw its session away
