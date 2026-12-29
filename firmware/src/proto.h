@@ -16,6 +16,7 @@
 #define PROTO_SLOT_MS 10000u
 #define PROTO_RELOCK_MS 120000u       // after a lock is lost: call quickly, and stay where the other board was, for this long
 #define PROTO_KEEP_MS 600000u         // how long a session is kept with no answer
+#define PROTO_MOVED(q, now, ms) ((q)->moved && (uint16_t)(((now) >> 10) - (q)->moved) < (ms) / 1024)
 #define PROTO_CHECK_MS 10000u         // check-ins: a locked pair that's been quiet for 10 to 15 s (twice that in slow mode) gets a ping
 // Chat takes turns, because its parts are long: two boards sending at once would keep talking over each other. A board needs CHAT_QUIET after a
 // long message to make its next patterns, then CHAT_TURN is long enough to hear that the other one has started. After a part, whoever heard it
@@ -44,10 +45,15 @@ typedef struct {
   uint8_t old_sess[32];
   uint32_t trial_ms;                  // when that started (0 = not on trial)
   uint32_t trial_from;                // and when the first of these started: after a while no more of them are taken, or they could keep a trial going for ever
+  uint8_t down;                       // see moved
   uint8_t doubt;                      // trials came to nothing: 3 one did, 1 two did, so we're asking in the old session, 2 no answer there either
+  int16_t sure;                       // where it is, in half spots, but slower to believe a change than xtal_hz (air.c)
   uint32_t proven_ms;                 // it did, at this time (0 = no), so that "lost" wasn't real: take no more for a while
   int32_t was_xtal; uint8_t was_has;  // where it was before that "lost" (air.c)
   uint8_t went_back;                      // the trial is over, for air.c: listen where it was
+  // moved: when its frequency last moved by much while locked, in 1.024 s (0 = it hasn't). It wraps after 18 hours: at worst two minutes of
+  // looking for a drift that isn't there. down: which way. Both sit in gaps, as the chip has no room to spare for more
+  uint16_t moved;
   int old_firmware;                   // it answers "lost" the way older firmware does, so there can't be a session until it's updated
   uint32_t kept_ms;                   // when the lock was lost with the session kept, for PROTO_KEEP_MS
   int has_sess;

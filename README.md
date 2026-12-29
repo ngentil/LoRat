@@ -150,7 +150,7 @@ Plenty has gone wrong. These are the ones that matter most right now, and [the f
 - **Finding each other.** The first real attempt took over 11 minutes. The boards were chasing false tones, couldn't read anything for most of a minute after starting, sent their first answer too late, and called at the same moment. With all that fixed on both boards, and a security update since, 10 first locks took 15 seconds on average.
 - **Old recordings could still work.** A security review found that playing back an old call could bring an old session back, and then an old command worked again. It's fixed in simulation, and two real boards lock with the fix. A second review couldn't make an old command work, but found that recordings could break a lock. Most of that is now fixed in simulation. Until someone has tried it on real boards, and each board holds only its own keys, **don't use LoRat for a gate, a lock or anything that matters.**
 - **Losing the lock on the move.** It drops nearly every time the car drives off. On foot it dropped nine times on the way out, and came back by itself each time, in 1 second to 4 minutes. Walking home it held.
-- **Cold air moves the frequency.** Carried out of a warm room, one board's frequency moved 9 kHz in three minutes, and the lock dropped twice. Simulated boards lose it the same way, and the newest firmware, 0.1.56, is a little worse at this than 0.1.55. No fix yet.
+- **Cold air moves the frequency.** Carried out of a warm room, one board's frequency moved 9 kHz in three minutes, and the lock dropped twice. Boards now check in more often while that's happening, and look further for an answer. That fixed it in simulation, but it hasn't been on a real board yet. Skip firmware 0.1.56, which is worse at this than the ones either side of it.
 - **Strong signals read worse than faint ones.** A fault in our own receiver: a strong tone tied with the spots next to it, and ties count against it. With the fix on both boards and the gain turned up to 60, the lock held for over an hour without a drop. The extra gain should let it hear fainter signals too, but that hasn't been tried at a distance yet.
 - **Tone strength.** The chip says it sends about 92 mW, close to its Wi-Fi power. Nobody has measured that at the antenna yet.
 - **Getting a lost lock back.** It once took 14 minutes. Boards now hold on to their session for a while instead of starting again. One of them could throw it away at once by mistake, and with that fixed simulated relocks take about 10 seconds. On real boards it's only had a few tries.
@@ -189,6 +189,7 @@ Some ideas for later:
 - [Speed on the S3](docs/S3-SPEED.md): how the receiver keeps up
 - [Glossary](docs/GLOSSARY.md): what the words mean
 - [Credits](docs/CREDITS.md): whose work LoRat builds on
+- [llms.txt](llms.txt): LoRat in short, for AI agents
 
 ## Source code
 

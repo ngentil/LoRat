@@ -145,10 +145,31 @@ static int aimed(const air_t *a, int k) {
   if (!looking(a, k) || (f && (int32_t)(raw_ms(a->ch.raw) - f) < 60000 && (int32_t)(f - a->p->peer[k].drop_ms) > 0)) return a->home[k];
   return a->home[k] + OUT[a->aim % 5];
 }
+// Messages that were held up and played back somewhere else can lead a board away from its peer, a few of them out of its reach. So it has a second
+// idea of where the peer is, that's slower to move. If they differ and the peer goes quiet, it listens at each in turn.
+static int apart(const air_t *a, int k) { const int d = a->p->peer[k].sure - 2 * a->home[k]; return d > 6 || d < -6; }
+static int steady(const air_t *a, int k) {
+  const uint32_t now = raw_ms(a->ch.raw), s = a->slow ? 2 : 1;
+  if (!apart(a, k) || (int32_t)(now - a->p->peer[k].heard_ms) < (int32_t)(PROTO_CHECK_MS * 3 / 4 * s) || (now / (a->slow ? 10000 : 3000)) & 1) return a->home[k];
+  return a->p->peer[k].sure / 2;
+}
+// The same for a try of a locked pair's message. A message is heard up to 3.5 kHz off, but its answer only 1.4, so a peer that has drifted since
+// it was last heard would answer every try and never be read. Two of the tries look either side, the way it last moved first. With a weak
+// signal a miss is more likely to be just that, and one heard a moment ago can't have gone far, so then they all stay, unless it has been moving.
+#define MOVING_MS 120000u
+#define CLEAR_SNR2 64
+static int tried(const air_t *a, int k, int attempt) {
+  const peer_t *q = &a->p->peer[k];
+  if (attempt == 4 && apart(a, k)) return q->sure / 2;
+  if (attempt != 2 && attempt != 3) return a->home[k];
+  if (!PROTO_MOVED(q, raw_ms(a->ch.raw), MOVING_MS) &&
+      (q->snr2_rx < CLEAR_SNR2 || (int32_t)(raw_ms(a->ch.raw) - q->heard_ms) < (int32_t)PROTO_CHECK_MS * (a->slow ? 2 : 1))) return a->home[k];
+  return a->home[k] + ((attempt == 2) == !q->down ? AIM : -AIM);
+}
 int air_tune(const air_t *a) {
   if (a->ch.rx.reading || a->expecting) return a->tuned;
   if (a->tx_due && a->out.expect && a->out.centre) return 0;   // the answer to this one comes to us
-  if (a->tx_due) return a->out.expect && a->p->peer[a->out.peer].has_xtal ? a->out.slot ? a->home[a->out.peer] : aimed(a, a->out.peer) : a->tuned;   // ready for its answer
+  if (a->tx_due) return a->out.expect && a->p->peer[a->out.peer].has_xtal ? a->out.slot ? tried(a, a->out.peer, a->out.attempt) : aimed(a, a->out.peer) : a->tuned;   // ready for its answer
   if (a->meter_end || a->listen < 0) return 0;
   // a TX that's in touch with some of its RXs doesn't go looking all over for one that has gone quiet: it'd miss the others
   if (a->pilot_end && looking(a, a->listen)) {
@@ -160,8 +181,9 @@ int air_tune(const air_t *a) {
     int others = 0;
     for (int i = 0; i < a->p->npeer; i++) others += i != a->listen && !looking(a, i);
     if (!others || !a->p->peer[a->listen].has_xtal) return place(a, a->listen);
+    return a->home[a->listen];
   }
-  return a->home[a->listen];
+  return steady(a, a->listen);
 }
 int air_searching(const air_t *a, int k, int *at, int *of) {
   if (k < 0 || k >= a->p->npeer || !looking(a, k)) return 0;
@@ -179,14 +201,22 @@ static uint32_t dwell_raw(const air_t *a) {
 }
 // Something came from this partner while the receiver was tuned to a->tuned, and it was this many half spots off that.
 // While they're locked it only moves a little at a time, as crystals do.
-#define MOST_MOVE 4
+// `most`: how far a message can move a locked board, in half spots: a little, and more the longer it is since the last one, up to 1.8 kHz. The fastest a
+// board has been seen to drift is about 180 Hz a second. It can't be all the way: someone could hold a message up and play it back somewhere else.
+#define MOST_MOVE 8
+static int most_move(uint32_t since_ms) { const uint32_t m = 2 + since_ms / 2000; return m > MOST_MOVE ? MOST_MOVE : (int)m; }
 #define STRAY_MS(p) (PROTO_READY_MS + PROTO_FIRST_MS * (p)->stretch)     // as long as a trial: see proto.c
-static void found(air_t *a, int k, int shift, int locked) {
+static void found(air_t *a, int k, int shift, int locked, int most) {
   peer_t *q = &a->p->peer[k];
   const int first = !q->has_xtal, was = half_spots(q);
   int h = 2 * a->tuned + shift;
-  if (locked && !first) h = h > was + MOST_MOVE ? was + MOST_MOVE : h < was - MOST_MOVE ? was - MOST_MOVE : h;
+  if (locked && !first) {
+    if (h - was >= 3 || h - was <= -3) { q->down = h < was; q->moved = (uint16_t)(raw_ms(a->ch.raw) >> 10); q->moved += !q->moved; }
+    h = h > was + most ? was + most : h < was - most ? was - most : h;
+  }
   q->xtal_hz = (int32_t)((int64_t)h * HALF_SPOT_MHZ / 1000); q->has_xtal = 1;
+  if (!locked || first || most > MOST_MOVE) q->sure = (int16_t)h;
+  else q->sure += h > q->sure + 2 ? 2 : h < q->sure - 2 ? -2 : h - q->sure;
   int off = h - 2 * a->home[k];
   if (first || off > 6 || off < -6) a->home[k] = h >= 0 ? (h + 1) / 2 : -((1 - h) / 2);
   a->slice[k] = 0; a->dwell = 0; a->hint_until = 0; a->hint_misses = 0;
@@ -211,7 +241,7 @@ void air_init(air_t *a, proto_t *p, const rx_mem_t *mem) {
   a->p = p;
   rx_init(&a->ch.rx, mem, (const uint8_t *)"0123456789abcdef0123456789abcdef", 32, "none>none", 1);
   a->ch.rx.defer = 1;                    // whoever feeds the samples calls rx_work when there's time
-  for (int i = 0; i < p->npeer; i++) if (p->peer[i].has_xtal) a->home[i] = half_spots(&p->peer[i]) / 2;
+  for (int i = 0; i < p->npeer; i++) if (p->peer[i].has_xtal) { p->peer[i].sure = (int16_t)half_spots(&p->peer[i]); a->home[i] = p->peer[i].sure / 2; }
   a->lost_todo = 1;
   air_rekey(a, p->npeer ? 0 : -1);
 }
@@ -341,7 +371,7 @@ __attribute__((noinline)) static void heard(air_t *a) {      // lorat.ld puts it
       a->answers_read++;
       // The crystals drift: keep up with the answers too. One that was moved to us says how far, so that comes off again
       const int moved = a->out.centre ? n == 9 || n == 2 ? (int8_t)r->msg[n - 1] : 127 : 0;
-      if (a->listen >= 0 && moved != 127) found(a, a->listen, r->bshift - 2 * moved, !looking(a, a->listen));
+      if (a->listen >= 0 && moved != 127) found(a, a->listen, r->bshift - 2 * moved, !looking(a, a->listen), 4 * LANES);
       proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 1, raw_ms(now), raw_ms(now), snr2_of(r), dbm_of(a), &a->out);
       return;
     }
@@ -355,7 +385,7 @@ __attribute__((noinline)) static void heard(air_t *a) {      // lorat.ld puts it
     // How far off its crystal is. The board saves it, so it needn't look again after a power cut. A "lost" has to say where it is first, as the
     // answer is aimed there. Anything else has to be new: a repeat could be an old one, played back somewhere else to lead us away.
     const int locked = !looking(a, a->listen) && !q->trial_ms, k = a->listen;
-    const uint32_t acted = a->p->acted;
+    const uint32_t acted = a->p->acted, since = raw_ms(now) - q->heard_ms;
     if (!r->rslot && q->has_xtal && !a->pilot_end) {
       const int off = 2 * a->tuned + r->bshift - 2 * a->home[k];
       if (off > 6 || off < -6) {
@@ -367,10 +397,10 @@ __attribute__((noinline)) static void heard(air_t *a) {      // lorat.ld puts it
         if (back <= 6 && back >= -6) a->both[k] = 1;
       }
     }
-    if (!r->rslot) found(a, k, r->bshift, 0);
+    if (!r->rslot) found(a, k, r->bshift, 0, 0);
     uint64_t heard = chain_time_of(&a->ch, r->btick - 4 * PIPS);   // when the listen-up started
     proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 0, raw_ms(now), raw_ms(heard), snr2_of(r), dbm_of(a), &a->out);
-    if (r->rslot && a->p->acted != acted) found(a, k, r->bshift, locked);
+    if (r->rslot && a->p->acted != acted) found(a, k, r->bshift, locked, locked && apart(a, k) && a->tuned == q->sure / 2 ? 4 * LANES : most_move(since));    // back where it was: that's no move
     if (a->out.send) {
       // The answer starts gap_ms after the message ended, by the message's own timing: its listen-up ended at btick, then
       // n bytes of 64 pips each.
@@ -442,6 +472,7 @@ int air_poll(air_t *a, uint64_t now_raw, int budget) {
     q->went_back = 0;
     const int h = half_spots(q);
     a->home[i] = h >= 0 ? (h + 1) / 2 : -((1 - h) / 2);
+    q->sure = (int16_t)h;
   }
   if (!a->out.send) return 0;
   if (a->pilot_end && !a->out.slot) {       // a "lost": the tone goes in front, on the channel's own spot
@@ -468,6 +499,7 @@ void air_sent(air_t *a, uint64_t start_raw, uint64_t end_raw) {
   // don't try: go on listening for a message of its own.
   int shift = a->out.centre ? -2 * a->tuned : half_spots(q) - 2 * a->tuned;
   if (q->has_xtal && !a->out.slot && !a->out.centre) shift += 2 * (aimed(a, a->out.peer) - a->home[a->out.peer]);   // the answer is looked for there, not where it was
+  if (q->has_xtal && a->out.slot) shift += 2 * (tried(a, a->out.peer, a->out.attempt) - a->home[a->out.peer]);
   if ((!q->has_xtal && !a->out.centre) || shift < -LANES || shift > LANES - 1) { proto_no_answer(a->p, raw_ms(end_raw)); return; }
   // The answer starts gap_ms after our last pip. Start the receiver's quarters a few before it, so one lands exactly on it, and
   // read it there, at the shift the pair was last heard at.

@@ -33,7 +33,7 @@ def main() -> None:
     with tarfile.open(fileobj=io.BytesIO(raw)) as t:
         library, licence = (t.extractfile(f"package/{n}").read() for n in ("bundle.js", "LICENSE"))
     (out / "firmware").mkdir(parents=True, exist_ok=True)
-    for f in (HERE / "index.html", HERE / "flash.js", ROOT / "docs/img/rat.svg"):
+    for f in (HERE / "index.html", HERE / "flash.js", ROOT / "docs/img/rat.svg", ROOT / "llms.txt"):
         shutil.copy(f, out)
     (out / "esptool.js").write_bytes(library)
     (out / "licences.txt").write_bytes(PARTS.encode() + licence)

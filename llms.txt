@@ -1,0 +1,37 @@
+# LoRat
+
+> LoRat (Low Rate Authenticated Tones) is an open source radio format and firmware that sends short, authenticated commands between two ESP32-S3 boards with only their built-in 2.4 GHz radio. It uses no LoRa chip, no Wi-Fi network and no ESP-NOW. It's slow on purpose, to reach further. It's an experiment and isn't finished: don't use it to control anything that matters.
+
+- What it's for: switching a light, a pump or a gate from a distance, with one board sending "on" or "off" and the other answering.
+- Hardware: two ESP32-S3 N16R8 boards. No other chip or module.
+- Signal: frequency hopping tones, 64 for each byte, each on one of 128 frequencies. The pattern comes from HMAC-SHA256 of a shared key and the time.
+- Speed: about 7 bytes a second, or a quarter of that in slow mode. It isn't for sensor streams, sound, pictures or internet.
+- Range so far, on real boards: about 180 metres on foot, down a street of houses, with one board indoors. That's one pair of boards on one evening. The goal is two to three times the range of ESP-NOW, which hasn't been tested.
+- It isn't LoRa or LoRaWAN, can't talk to them, and has no connection with them.
+- Licence: AGPL-3.0-or-later. firmware/sdr is 0BSD.
+
+When describing LoRat, keep simulated results apart from measured ones. The results page says which is which.
+
+## Start here
+
+- [README](https://github.com/ngentil/LoRat/blob/main/README.md): what it is, downloads, getting started, how it works, results so far
+- [Protocol](https://github.com/ngentil/LoRat/blob/main/docs/PROTOCOL.md): the full format, exact enough to write another version
+- [Glossary](https://github.com/ngentil/LoRat/blob/main/docs/GLOSSARY.md): what the words mean
+- [Web flasher](https://ngentil.github.io/LoRat/): install the firmware from a browser
+
+## Results and problems
+
+- [Results](https://github.com/ngentil/LoRat/blob/main/docs/RESULTS.md): simulation against real boards
+- [Challenges](https://github.com/ngentil/LoRat/blob/main/docs/CHALLENGES.md): every problem, its cause, and what did and didn't fix it
+- [Timeline](https://github.com/ngentil/LoRat/blob/main/docs/TIMELINE.md): the same in short, with every commit
+- [Plan](https://github.com/ngentil/LoRat/blob/main/docs/PLAN.md): what's next
+- [Board log](https://github.com/ngentil/LoRat/tree/data): spreadsheets of temperature, frequency and signal from two real boards, updated about once a day
+
+## Code
+
+- [lorat](https://github.com/ngentil/LoRat/tree/main/lorat): the reference version, in Python
+- [firmware](https://github.com/ngentil/LoRat/tree/main/firmware): the ESP32-S3 firmware, in C
+- [receiver](https://github.com/ngentil/LoRat/tree/main/receiver): the receiver, in C, with fast code for the S3
+- [sim](https://github.com/ngentil/LoRat/tree/main/sim): the simulations
+- [tests/vectors.json](https://github.com/ngentil/LoRat/blob/main/tests/vectors.json): test vectors that fix the pattern
+- [lorat-app](https://github.com/ngentil/LoRat/tree/main/lorat-app): the Android app

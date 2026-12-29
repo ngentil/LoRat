@@ -3,6 +3,9 @@
 # By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at RX gain 35 to 40. Only the owner marks something as tested.
 
 In simulation only. Only the owner marks something as tested
+Fixed: going from a warm room into the cold could lose the lock, as a board's frequency moves when it cools. Boards now keep up with it. If you have 0.1.56, update: it was worse at this
+
+In simulation only. Only the owner marks something as tested
 Fixed: old recordings played back could make a locked board listen in the wrong place, or lose its lock for a while. They could never make it do anything. It locks with the version before, but update both boards
 Known problem: the RSSI hardly changes with the power. The last fix for it didn't work on real boards, so go by the SNR
 

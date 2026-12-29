@@ -55,6 +55,10 @@ test: all ratcomms_tests
 	./twoboards breaking 7
 	./twoboards breaking 9
 	TB_SLOW=1 ./twoboards breaking 1
+	./twoboards heldback 7 4
+	TB_SLOW=1 ./twoboards heldback 7 1
+	TB_SLOW=1 ./twoboards cooling 9200 15 1
+	TB_SLOW=1 ./twoboards cooling -9200 15 2
 	./twoboards wrap
 	TB_SLOW=1 ./twoboards wrap
 	./twoboards powercut

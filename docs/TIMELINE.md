@@ -7,10 +7,10 @@ Every issue so far: what caused it, what we tried, whether it worked, and what i
 ## The score
 
 - ✅ **22** fixed, and seen working on a real board
-- 🧪 **18** fixed or partly fixed, in simulation or on a PC only
-- ⏳ **9** still open, or not measured
+- 🧪 **19** fixed or partly fixed, in simulation or on a PC only
+- ⏳ **8** still open, or not measured
 - ❌ **11** where at least one fix didn't work, or wasn't enough
-- 🔁 **10** where a fix caused a new issue
+- 🔁 **11** where a fix caused a new issue
 
 That's 49 issues, and there's a list of [smaller app and build faults](#app-and-build-faults) too. The mark on each issue is where it stands now. "None found" means nobody has noticed one, not that there isn't one.
 
@@ -452,12 +452,12 @@ The date is when the first fix went in, or when it was seen if there isn't one. 
 
 <a id="issue-49"></a>
 
-#### ⏳ #49. [Cold air moved the frequency](CHALLENGES.md#49-cold-air-moved-the-frequency)
+#### 🧪 #49. [Cold air moved the frequency](CHALLENGES.md#49-cold-air-moved-the-frequency)
 
 - **Cause:** A board carried from a warm room into cold air. Its crystal's frequency moved 9 kHz in three minutes, faster than the boards follow it between check-ins.
-- **Fix:** None yet. The idea is to check in more often while it's moving, and work out where it's heading.
-- **Did it work?** ⏳ Not built yet.
-- **New issue?** ❌ None, as there's no fix yet.
+- **Fix:** Check in more often while it's moving, look for answers either side, and follow further.
+- **Did it work?** 🧪 Yes, after five versions that weren't good enough. 10 of 10 cold walks kept the lock, against none before.
+- **New issue?** ✅ Yes, a small one. If someone jams several messages and plays them back elsewhere, slow mode takes 23 to 34 seconds to recover, against 2 to 4.
 
 <a id="issue-50"></a>
 
@@ -525,7 +525,7 @@ The date is when the first fix went in, or when it was seen if there isn't one. 
 - **Cause:** A locked board followed old messages to other frequencies, and enough old calls in a row could split a pair.
 - **Fix:** Only follow new messages, and ping to check the old session after a false call.
 - **Did it work?** 🧪 It stopped those attacks.
-- **New issue?** ✅ Yes, two. Relocks with a weak signal went from 22 to 48 seconds, as a board can't hear while it pings. And a locked board now follows a fast change of frequency less well ([#49](#issue-49)).
+- **New issue?** ✅ Yes, two. Relocks with a weak signal went from 22 to 48 seconds, as a board can't hear while it pings. And a locked board followed a fast change of frequency less well ([#49](#issue-49)).
 - **Solution:** Listen first, then ping.
 - **Did it work?** 🧪 Partly. Relocks are back to 22 seconds, but old calls can still block about a third of commands in normal mode, and slow down a first lock.
 
@@ -559,7 +559,7 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 
 <!-- every commit: written by tools/timeline.py -->
 
-139 so far, oldest first.
+140 so far, oldest first.
 
 ### 23 December 2026
 
@@ -720,3 +720,4 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 - [`63a25ae`](https://github.com/ngentil/LoRat/commit/63a25ae) Old recordings no longer lead a locked board away or split a pair, and the docs match the boards ([#48](#issue-48))
 - [`f8a9809`](https://github.com/ngentil/LoRat/commit/f8a9809) A timeline: every issue, its cause, each fix and whether it worked, and every commit
 - [`d07fc53`](https://github.com/ngentil/LoRat/commit/d07fc53) A walk test: about 180 metres on foot, 250 at the very edge, and cold air moves the frequency
+- [`22bdd8e`](https://github.com/ngentil/LoRat/commit/22bdd8e) The README links to the boards' daily temperature tables

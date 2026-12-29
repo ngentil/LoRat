@@ -14,6 +14,8 @@
 //                                  a radio with a steady offset, as a real one has
 //   twoboards tone                  the loudness test finds a steady tone, and how far off it is
 //   twoboards clockjump [nofix]     the chip's timer jumps back, then forwards, on each board in turn, as a real RX's did
+//   twoboards cooling <Hz> <dB> <seed>   the RX is carried out into the cold. Does the lock hold?
+//   twoboards heldback <seed> <how many>   real messages jammed, then played back on another frequency
 //   twoboards drift <Hz> <dB> <seed>   the RX's crystal moves this far while they're locked and quiet. Are pings still answered?
 //   twoboards relock <Hz> <dB> <seed>  check-ins on: it moves too far for that. How soon is the lost lock noticed, and how soon is it back?
 //   twoboards checkins              15 minutes of check-ins (5 at normal speed): the lock holds, and pings sent into them get through
@@ -89,6 +91,7 @@ static uint64_t board_time(board_t *b) {
 
 static double amp_for(double db) { return sqrt(pow(10, db / 10) / (FS * PIP_S)); }
 
+static int held;                         // the TX's messages don't arrive: an attacker has them
 static tx_t last_lost[2], last_msg[2];   // what an eavesdropper would have: the last "lost" and the last message from each board
 static void transmit(board_t *b, int who) {
   b->a.tuned = air_tune(&b->a);          // the receiver comes back on tuned for the answer
@@ -97,6 +100,7 @@ static void transmit(board_t *b, int who) {
   t->from = who; t->start = now + (b->a.tx_at > t_now + PREP_RAW ? b->a.tx_at - t_now : PREP_RAW); t->n = b->a.out.nsym; t->amp = amp_for(db_now + (auto_on ? AU[who].dbm - 20 : 0)); t->blast = 0; t->at = 0; t->hold = slow_mode ? SLOW : 1;
   t->at = b->a.out.at;
   memcpy(t->spots, b->a.out.spots, sizeof t->spots[0] * t->n);
+  if (held && !who && b->a.out.slot && b->a.out.expect) t->amp = 0;   // jammed, but recorded
   if (b->a.out.expect) *(b->a.out.slot ? &last_msg[who] : &last_lost[who]) = *t;
   b->deaf = 1; b->deaf_from = t->start;
   b->deaf_until = t->start + (uint64_t)ceil(t->n * PIPS * PIP_S * t->hold * FS);
@@ -448,6 +452,35 @@ static double locked_after(double limit, const tx_t *lost, int spots) {      // 
     if (up == 20) return (now - from) / FS - 2;
   }
   return -1;
+}
+// Someone who can jam a message and play it on another frequency while it's still new: the RX has never had it, so it obeys it. That can't be told from
+// a crystal that moved, so what counts is that one can't take the RX out of its TX's reach, and how soon it's back after several in a row.
+static int heldback(int seed, int only) {
+  int bad = 0; const double k = slow_mode ? SLOW : 1;
+  for (int many = only ? only : 1; many <= (only ? only : 4); many++) for (int i = 0; i < 3; i++) {
+    for (int j = seed * 7 + i; j; j--) uni();
+    db_now = 15;
+    if (locked_after(300 * k, 0, 0) < 0) { printf("never locked\n"); return 1; }
+    run_for(5 * k); while (B[0].p.busy || B[1].p.busy) run_for(.05);
+    const int32_t was = B[1].p.peer[0].xtal_hz; int took = 0; const int home = B[1].a.home[0];
+    for (int m = 0; m < many; m++) {
+      const uint8_t b[1] = {B_PING}; const unsigned acted = B[1].p.acted;
+      held = 1; proto_send(&B[0].p, 0, b, 1, raw_ms(now)); last_msg[0].n = 0;
+      for (int j = 0; j < 100 && !last_msg[0].n; j++) run_for(.05);
+      // as far off as it can be heard, from wherever it's listening now
+      run_for(slow_mode ? 3 : 1); tx_t t = last_msg[0]; t.amp = amp_for(15); t.at += 7 + B[1].a.home[0] - home; quiet[0] = 1; replay(&t, now); run_for(slow_mode ? 4 : 1.5); quiet[0] = 0;
+      took += B[1].p.acted != acted;
+      while (B[0].p.busy && B[0].p.waiting) run_for(.05);
+      B[0].p.busy = 0;
+    }
+    held = 0;
+    const int32_t led = B[1].p.peer[0].xtal_hz - was; const uint64_t from = now; int ok = 0;
+    while (!ok && (now - from) / FS < 200 * k) { ok = ping_from(0); if (!ok) run_for(1); }
+    printf("%d held back, %d obeyed, RX led %+d Hz, a real ping answered %s%.0f s later\n", many, took, led, ok ? "" : "NOT in ", (now - from) / FS);
+    bad += !ok || (many == 1 && (now - from) / FS > 12 * k); fflush(stdout);
+  }
+  printf("%s\n", bad ? "FAILED" : "passed");
+  return bad;
 }
 static int breaking(int seed) {
   int bad = 0; const double k = slow_mode ? SLOW : 1;
@@ -877,6 +910,23 @@ static int ping_from(int who) {
   proto_send(&B[who].p, 0, m, 1, raw_ms(now));
   return wait_done(who, slow_mode ? 100 : 20) == R_ANSWERED;
 }
+// One board is carried out into the cold. In the walk test of 29 December its frequency moved about 9 kHz, most of it in two or three minutes. Nothing
+// but check-ins to follow it by.
+static int cooling(double hz, double db, int seed) {
+  for (int i = seed * 7; i; i--) uni();
+  const double g = 20000; db_now = db;
+  boot(0, "1a2b3c4d", "5e6f7081", 1); boot(1, "5e6f7081", "1a2b3c4d", 0); B[1].xtal = g;
+  proto_set_time(&B[0].p, raw_ms(board_time(&B[0])), 1767225600000ull + now / 250);
+  for (int w = 0; w < 2; w++) { const double at = w ? -g : g; B[w].p.check_on = 1; B[w].p.peer[0].has_xtal = 1; B[w].p.peer[0].xtal_hz = (int32_t)at; B[w].a.home[0] = (int)(at / SPOT_HZ + (w ? -.5 : .5)); }
+  int t = 0; for (; t < 3000 && !(sessions_up() && B[0].p.peer[0].reached && B[1].p.peer[0].reached); t++) run_for(.1);
+  if (t == 3000) { printf("never locked\n"); return 1; }
+  run_for(20 + 20 * uni());
+  const uint32_t drops = B[0].p.peer[0].drops + B[1].p.peer[0].drops; const uint64_t from = now; int down = 0;
+  while ((now - from) / FS < 300) { const double e = (now - from) / FS; B[1].xtal = g + hz * (1 - exp(-e / 65)); run_for(.25); down += !(B[0].p.peer[0].reached && B[1].p.peer[0].reached); }
+  const uint32_t n = B[0].p.peer[0].drops + B[1].p.peer[0].drops - drops;
+  printf("moved %.0f Hz as it cooled: %u drop(s), %.0f of 300 s without a lock\n", hz, n, down * .25);
+  return n || down;
+}
 static int drift(double hz, double db) {
   db_now = 10; start(-1700); run_for(slow_mode ? 100 : 30);
   if (!locked(0) || !locked(1)) { printf("never locked\n"); return 1; }
@@ -1047,11 +1097,13 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "chat")) return chatting(argc > 2 ? atoi(argv[2]) : 2, argc > 3 ? atof(argv[3]) : 8);   // up to 4: a board remembers 16
   if (!strcmp(argv[1], "clocks")) return clocks();
   if (!strcmp(argv[1], "attacks")) return attacks();
+  if (!strcmp(argv[1], "heldback")) return heldback(argc > 2 ? atoi(argv[2]) : 0, argc > 3 ? atoi(argv[3]) : 0) != 0;
   if (!strcmp(argv[1], "breaking")) return breaking(argc > 2 ? atoi(argv[2]) : 0) != 0;
   if (!strcmp(argv[1], "wrap")) { db_now = 10; start(800); return wrap(0) + wrap(1); }
   if (!strcmp(argv[1], "replays")) { if (argc > 2) for (int i = atoi(argv[2]) * 7; i; i--) uni(); db_now = 10; start(800); int f = 0; for (int k = 0; k < 4; k++) if (argc < 4 || k == atoi(argv[3])) f += replay_lost(k & 1, k >> 1); return f != 0; }
   if (!strcmp(argv[1], "powercut")) return powercut();
   if (!strcmp(argv[1], "restarts")) return restarts(argc > 2 ? atoi(argv[2]) : 1);
+  if (!strcmp(argv[1], "cooling")) return cooling(argc > 2 ? atof(argv[2]) : 9200, argc > 3 ? atof(argv[3]) : 15, argc > 4 ? atoi(argv[4]) : 1);
   if (!strcmp(argv[1], "drift")) return drift(argc > 2 ? atof(argv[2]) : 1400, argc > 3 ? atof(argv[3]) : 10);
 #ifndef NO_CHECKINS
   if (!strcmp(argv[1], "relock")) return relock(argc > 2 ? atof(argv[2]) : 2500, argc > 3 ? atof(argv[3]) : 10);

@@ -10,6 +10,7 @@ on:
     paths:
       - 'tools/webflasher/**'
       - 'docs/img/rat.svg'
+      - 'llms.txt'
       - '.github/workflows/pages.yml'
   workflow_run:
     workflows: [LoRat app]

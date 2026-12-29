@@ -317,6 +317,8 @@ A board that loses power forgets the time and which numbers have been used. Unti
 
 A locked pair that has nothing to say wouldn't notice that the lock was gone. So when a TX has heard nothing for 10 to 15 seconds, picked at random, it sends a ping by itself: a **check-in**. In slow mode it's 20 to 30 seconds. An RX waits twice as long, so it only asks if its TX has gone quiet. With more peers, each waits longer. A real message goes ahead of a check-in, and check-ins aren't counted as pings.
 
+**While the peer's frequency is moving,** check-ins come three times as often. That's for a minute after a message or answer was 0.7 kHz or more from the last one. A message is heard up to 3.5 kHz off, but an answer only 1.4, so tries 3 and 4 also look for the answer 2.7 kHz to either side. They only do that if the peer has been moving, or if its signal was clear and it hasn't been heard for 10 seconds (20 in slow mode).
+
 If a check-in gets no answer in five tries, the lock has dropped. The board keeps the session for up to 10 minutes and goes on trying with single pings: the RX with short waits, the TX with longer ones. Every fifth try is a "lost" instead, in case the peer has restarted. A message waits until the peer is back. After 10 minutes the session is thrown away. Firmware up to 0.1.52 throws it away at once, and works with this.
 
 With no session, for the next two minutes the board calls "lost" with shorter waits. It listens where the peer last was, and one step either side. For the answer to its own "lost" it takes turns: where the peer was, then 2.7 and 5.5 kHz either side, until it hears the peer. After two minutes it scans, as below.
@@ -325,7 +327,8 @@ With no session, for the next two minutes the board calls "lost" with shorter wa
 
 Anyone can play a recording back on a slightly different frequency, to make a board listen in the wrong place. So:
 
-- **A locked board only follows new messages and answers,** never a repeat, and by at most 0.9 kHz a message. Crystals drift slowly.
+- **A locked board only follows new messages and answers,** never a repeat. A message moves it by 0.5 kHz, plus 0.2 for every 2 seconds since the last one, and never by more than 1.8. Crystals drift slowly. An answer to its own message moves it all the way, as an old one wouldn't fit.
+- **It also keeps a slower idea of where the peer is,** which moves by at most 0.5 kHz a message. If the two differ by more than 1.4 kHz and the peer has gone quiet, it listens at each in turn. So messages that were jammed and played back somewhere else can't strand it for long.
 - **With no lock, a "lost" from somewhere new is followed for one trial's time.** Then the board goes back to where the peer was. A board that has just restarted can really be a few kHz off, so its next "lost" is followed again.
 - **If "lost" was heard in both places meanwhile,** one of them isn't real. The board ignores the new place for three trials' time, and for longer while the peer is still heard in the old one.
 

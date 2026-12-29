@@ -61,7 +61,7 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 46 | [Both boards tried again at the same moment](#46-both-boards-tried-again-at-the-same-moment) | Fix simulated |
 | 47 | [The RSSI doesn't follow the power](#47-the-rssi-doesnt-follow-the-power) | Open: the first fix didn't work on real boards |
 | 48 | [Old recordings could break a lock](#48-old-recordings-could-break-a-lock) | Partly fixed, simulated |
-| 49 | [Cold air moved the frequency](#49-cold-air-moved-the-frequency) | Open. Seen on a board, and in simulation |
+| 49 | [Cold air moved the frequency](#49-cold-air-moved-the-frequency) | Fixed in simulation. Not on a board yet |
 | 50 | [Clear calls, but the answers weren't read](#50-clear-calls-but-the-answers-werent-read) | Open. Seen once on two boards |
 
 ## The radio
@@ -1138,7 +1138,18 @@ Commit: [`63a25ae`](https://github.com/ngentil/LoRat/commit/63a25ae)
 - **0.1.56:** lost in all 10, for 64 seconds on average. The fix in [48](#48-old-recordings-could-break-a-lock) lets a locked board follow by only 0.9 kHz a message, so it's worse here.
 - **With no change in temperature:** neither lost it, in 10 runs each.
 
-**Still open.** There's no fix yet. The idea is to check in more often while things are changing, and to work out where the frequency is heading. This may be part of why the lock drops when a car drives off, but that isn't shown.
+**Fix.** When a peer's frequency moves, a board checks in three times as often. If answers don't come, some tries look for them either side of the usual place. It may also move further towards a message than 0.1.56 let it, the longer it is since the last one. [The protocol](PROTOCOL.md#check-ins-and-getting-a-lock-back) has the rules.
+
+**In simulation, with the fix:** the same 10 cold walks lost the lock in none. With no change in temperature it does no harm, even with a signal so weak that most tries miss.
+
+**What didn't work.**
+
+- **Looking either side without checking in more often.** The lock still dropped in both runs tried.
+- **Keeping 0.1.56's limit of 0.9 kHz a message.** The lock was lost in 4 of 10. The RX heard the TX, but wasn't allowed to follow far enough, and couldn't hear the next one.
+- **Looking either side after any two misses.** Just after a first lock, tries can miss for other reasons, and then good answers were missed too. A peer that was heard a moment ago can't have drifted far, so now it waits.
+- **Letting a message move a board 1.8 kHz at any time.** Someone could jam a few real messages and play them back somewhere else, and the pair took 22 to 107 seconds to find each other again. The limit now depends on the time since the last message, and the board remembers where its peer was before. Four of those in a row now cost about a second in normal mode, and 23 to 34 in slow. That's still slower than 0.1.56, at 2 to 4.
+
+**Still open.** It hasn't been on a real board. The boards now log their temperature and frequency day and night, and [the spreadsheets](https://github.com/ngentil/LoRat/tree/data) are updated about once a day. That should show how much of the drift really is temperature. Whether this is part of why the lock drops when a car drives off isn't known either.
 
 ### 50. Clear calls, but the answers weren't read
 

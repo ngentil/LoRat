@@ -18,8 +18,8 @@ What the simulation said, next to what two real boards did. The real results com
 - **Walking home from about 130 metres**
   - Real boards: 31 pings, all answered first try
 - **Lock kept while a board cools and its frequency moves 9 kHz**
-  - Simulated: Lost in 10 of 10, for about a minute in every five
-  - Real boards: Lost twice in three minutes
+  - Simulated: Kept in 10 of 10 with the fix. Before it, lost in 10 of 10
+  - Real boards: Lost twice in three minutes, before the fix. Not tried with it yet
 - **Lock after a restart, frequency roughly known**
   - Real boards: Under 2 minutes, 8 times out of 9. The other took 153 seconds
 - **Longest a lock has been watched**

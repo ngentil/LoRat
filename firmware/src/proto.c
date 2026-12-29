@@ -311,7 +311,8 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
   for (int i = 0; i < p->npeer && p->check_on && !p->hurry && !p->busy && !p->pend_len; i++) {
     peer_t *q = &p->peer[i];
     if (!q->has_sess || !q->reached) continue;
-    const uint32_t base = PROTO_CHECK_MS * (p->stretch > 1 ? 2 : 1) * (uint32_t)p->npeer * (p->tx ? 1 : 2);
+    const uint32_t base = PROTO_CHECK_MS * (p->stretch > 1 ? 2 : 1) * (uint32_t)p->npeer * (p->tx ? 1 : 2)
+      / (PROTO_MOVED(q, now_ms, 60000) ? 3 : 1);     // its frequency is on the move: keep up with it
     if (!q->check_ms || q->check_ms > base * 3 / 2) q->check_ms = base + rnd32(p) % (base / 2);
     if ((int32_t)(now_ms - q->heard_ms) < (int32_t)q->check_ms) continue;
     q->check_ms = 0;
