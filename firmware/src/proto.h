@@ -7,7 +7,7 @@
 
 #define PROTO_PEERS 4                 // one TX can have up to 4 RXs; an RX has one TX
 #define PROTO_TRIES 5
-#define PROTO_FIRST_MS 2000u            // ...and how much longer the other board's first message may take, four times as long in slow mode
+#define PROTO_FIRST_MS 2500u            // ...and how much longer the other board's first message may take, four times as long in slow mode
 #define PROTO_START_MS(stretch) ((stretch) > 1 ? 1000 : 2000)   // from a new session to its first message, while the other board works out the patterns
                                       // that needs. A slow message leaves it more time to finish while it arrives
 #define PROTO_READY_MS 4000           // how long the other board's first message may take to start: 4 s in firmware before 0.1.52
@@ -39,6 +39,14 @@ typedef struct {
   char name[9];                       // the other board's id: 8 hex digits
   uint8_t pair[32];                   // the pair's key, made from the group key
   uint8_t sess[32];                   // the session key, after a lost clock
+  // A "lost" from a board we're locked to may be an old one played back. So its new session is only on trial until a message arrives in it, and
+  // if none does, the old one goes on as if nothing had happened.
+  uint8_t old_sess[32];
+  uint32_t trial_ms;                  // when that started (0 = not on trial)
+  uint8_t trials;                     // how many in a row, with nothing heard in the old session either
+  int32_t was_xtal; int was_has;      // where it was before that "lost" (air.c)
+  int went_back;                      // the trial is over, for air.c: listen where it was
+  int old_firmware;                   // it answers "lost" the way older firmware does, so there can't be a session until it's updated
   uint32_t kept_ms;                   // when the lock was lost with the session kept, for PROTO_KEEP_MS
   int has_sess;
   uint8_t kept, kept_turn;            // the lock was lost, but the time and the session are still good: ping with them
@@ -131,6 +139,7 @@ typedef struct proto {
   // check-ins: how a lost lock is noticed when there's nothing else to say, and how the pair keeps up with its crystals
   int check_on, checking;             // checking: the message going out is one of these
   int measure;                        // check-ins measure the signal both ways, for the automatic power and gain
+  int no_turns;                       // a PC test: retries as they were, with no turns
   int check_ok;                       // the peer that has just answered one, plus 1, for the board (which clears it)
   // things the board fills in for answers
   int status_byte;                    // battery | health << 2 | output << 4 (restarted is added here)
@@ -139,6 +148,7 @@ typedef struct proto {
   proto_act_fn act;
   uint32_t (*random32)(void);
   void *board;
+  uint32_t slot_was;                  // the last slot seen: slots only go forwards in a session
   // counts
   uint32_t heard, acted, repeats, ignored_old, refused, unknown_bytes;
 } proto_t;
@@ -147,7 +157,7 @@ void proto_init(proto_t *p, const char *me, int tx, uint32_t gap_ms, proto_act_f
 // A peer, with its pair key made from the group key. Returns its index, or -1.
 int proto_add_peer(proto_t *p, const char *name, const uint8_t group_key[32]);
 void pair_key(const uint8_t group_key[32], const char *a, const char *b, uint8_t out[32]);
-void session_key(const uint8_t pair[32], const uint8_t rnd[4], uint8_t out[32]);
+void session_key(const uint8_t pair[32], const uint8_t caller[4], const uint8_t answerer[4], uint8_t out[32]);   // the caller's random bytes, then the answerer's
 void hmac_sha256(const uint8_t *key, size_t kn, const void *msg, size_t n, uint8_t out[32]);
 
 // Forget the partners' crystals and sessions, as if they'd never met, and start asking for them now.

@@ -60,7 +60,7 @@ The fast RAM is nearly full. Anything new should go in flash or PSRAM. `build/fi
 ## Being tried
 
 - **The light:** steady green is locked, slow blue is looking, blue and green in turn is waiting to be heard, fast orange is a dropped lock, slow purple is not set up, slow red is a radio that didn't start, and two red flashes is too hot. A white blink each second is counting down to a restart. A white flash is a message coming in.
-- **Automatic power and gain** (`{"cmd":"set","lorat":{"auto":1}}`: 0 off, 1 watch, 2 on). Off as it comes. Only tried on simulated boards. See [PROTOCOL](../docs/PROTOCOL.md#automatic-power-and-gain).
+- **Automatic power and gain** (`{"cmd":"set","lorat":{"auto":1}}`: 0 off, 1 watch, 2 on). Off as it comes, and best left off. See [PROTOCOL](../docs/PROTOCOL.md#automatic-power-and-gain).
 - **Restart and start from scratch** (`{"cmd":"lorat","do":"restart"}`, with `"who"` as `peer`, `me` or `both`, and `"scratch":1` to forget the frequencies too): see [PROTOCOL](../docs/PROTOCOL.md#restarting-a-peer)
 - **Full reports** (`{"cmd":"lorat","do":"reports"}`, with `"now":true` to ask every peer for one, or `"day":true` and a `"node"` for its last day). `{"cmd":"set","lorat":{"report_min":15}}` asks every 15 minutes. Off as it comes. Only tried on simulated boards: see [PROTOCOL](../docs/PROTOCOL.md#full-reports).
 - **The receive filter** is set to what the chip works out for itself at start-up. It used to be at its widest: see [the challenges log](../docs/CHALLENGES.md#33-the-receive-filter-was-wide-open). For tests, `{"cmd":"lorat","do":"receiver"}` says what the filter and gain stages are, and `"filter"` (0 to 60), `"coarse"` and `"fine"` change them until the next restart.
@@ -70,7 +70,6 @@ The fast RAM is nearly full. Anything new should go in flash or PSRAM. `build/fi
 ## Not done
 
 - **Following a crystal as it warms up.** Answers are read at one fixed shift, from where the peer was last heard. If it moves, answers are missed until the peer's next message is heard, or five misses in a row start the search again.
-- **Keeping the old session key until a message arrives with the new one.** It uses one key at a time.
 - **Wi-Fi packets for the signal report.** Use Espressif's `cert_test` for that step.
 - **The gap between send and listen** stays at 60 ms. The real turnaround is measured and shown, but not used yet.
 - **The decimator's delay** isn't corrected for in the timing.

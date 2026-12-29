@@ -22,7 +22,7 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 7 | [Boards wouldn't start](#7-boards-wouldnt-start) | Board, indirectly |
 | 8 | [Every try at listening stopped early](#8-every-try-at-listening-stopped-early) | Board |
 | 9 | [Slow mode lost a tenth of its samples](#9-slow-mode-lost-a-tenth-of-its-samples) | Board, 6 minutes |
-| 10 | [Old recordings after a power cut](#10-old-recordings-after-a-power-cut) | Simulated |
+| 10 | [Old recordings after a power cut](#10-old-recordings-after-a-power-cut) | Not enough by itself: see [44](#44-old-recordings-could-still-work) |
 | 11 | [The signal report missed the tone](#11-the-signal-report-missed-the-tone) | Simulated |
 | 12 | [App and build faults](#12-app-and-build-faults) | Fixed |
 | 13 | [Reading a message stopped the radio](#13-reading-a-message-stopped-the-radio) | Simulated |
@@ -56,6 +56,10 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 41 | [The radio sometimes didn't start](#41-the-radio-sometimes-didnt-start) | Board |
 | 42 | [A cheap charger spoiled the signal](#42-a-cheap-charger-spoiled-the-signal) | In doubt since [43](#43-a-strong-signal-was-read-worse-than-a-faint-one) |
 | 43 | [A strong signal was read worse than a faint one](#43-a-strong-signal-was-read-worse-than-a-faint-one) | Board, on the TX |
+| 44 | [Old recordings could still work](#44-old-recordings-could-still-work) | Fix simulated |
+| 45 | [A kept session was thrown away at once](#45-a-kept-session-was-thrown-away-at-once) | Fix simulated |
+| 46 | [Both boards tried again at the same moment](#46-both-boards-tried-again-at-the-same-moment) | Fix simulated |
+| 47 | [The RSSI was taken after the message](#47-the-rssi-was-taken-after-the-message) | Fix simulated |
 
 ## The radio
 
@@ -310,7 +314,7 @@ Commit: [`d6bcfd9`](https://github.com/ngentil/LoRat/commit/d6bcfd9)
 
 **Fix.** The RX picks 4 random bytes after every power-up, and they're baked into every pattern from then on. Old recordings don't fit, so there's no wait.
 
-**Still open.** Someone else should check this part.
+**It wasn't enough.** Someone else did check it, and found a way round: see [44](#44-old-recordings-could-still-work).
 
 Commit: [`0f3397d`](https://github.com/ngentil/LoRat/commit/0f3397d)
 
@@ -1008,6 +1012,55 @@ So the usual gain is now 60. That's about 17 dB better than 40 at hearing a fain
 
 **Still open.** The RX needs it too. A board without the fix shouldn't be set above 40.
 
+Commit: [`c16cfbc`](https://github.com/ngentil/LoRat/commit/c16cfbc)
+
+### 44. Old recordings could still work
+
+**Problem.** A security review by another AI tool said that a recorded command could be made to work again. We wrote our own test, and it was right. Firmware up to the version after 0.1.53 has this fault. Nobody is known to have used it.
+
+**Cause.** When a board loses the time it sends "lost" with 4 random bytes, and only those bytes went into the session key ([10](#10-old-recordings-after-a-power-cut)). So playing back an old "lost" made the other board bring the old session back, with its list of used messages wiped. A command recorded in that session then worked a second time. It could also knock a locked pair apart. The protocol said a board keeps its old session until a message arrives in the new one, but the firmware didn't do that.
+
+**Fix.**
+
+- **Both boards put in random bytes,** so an old "lost" always makes a new session.
+- **A "lost" to a locked board is only a trial.** If no message arrives in the new session, the board goes back to the old one, with no drop.
+- **The session ends if the time slots go backwards,** which happens about every 46 days, or when a phone sets the time back.
+- **A peer's frequency is only saved while it's locked,** and at most every 10 minutes. Before that, playbacks at other frequencies could wear out the flash.
+
+**In simulation:** the test that worked on the old firmware fails on the new, in normal and slow mode, from many random starts. It's now one of the project's checks. A first lock in slow mode takes 12.2 seconds on average, up from 10.6, as the answer is longer.
+
+**Both boards must be updated together.** One with the fix and one without can't lock.
+
+**Found on the way.** Just after a lock, a board's clock is only roughly right. Putting it right could take it back over the edge of a slot, and then its next message looked older than the last and all five tries were ignored. A board now never uses an earlier slot than the last one it sent in.
+
+**Still open.** Every board holds the group key, so anyone who gets into one board can work out the keys of the others. The keys can also be read from a board's flash. And none of this has been tried on real boards. **Don't use LoRat for a gate, a lock or anything that matters yet.**
+
+### 45. A kept session was thrown away at once
+
+**Problem.** In simulation, a few locks took a minute or more to come back after the signal was lost.
+
+**Cause.** A board keeps its session for 10 minutes after a drop ([40](#40-a-lost-lock-started-again-from-nothing)). The time of the drop could be a millisecond ahead of the clock it was checked against. The sum then came out as about 49 days, so one board threw its session away at once. The other went on sending pings that it couldn't read.
+
+**Fix.** The two times are compared in a way that allows for either being ahead.
+
+**In simulation,** slow mode, 60 relocks each: 9.9 seconds on average and 27 at worst. Before, it was 13.6 and 60. Whether it ever happened on a real board isn't known, as the clocks there should be the other way round.
+
+### 46. Both boards tried again at the same moment
+
+**Problem.** If both boards sent a message at once, their tries could go on clashing. In slow mode at 10 dB, simulated boards answered 119 of 144 and dropped the lock 26 times.
+
+**Cause.** The random waits between tries were shorter than a message, so both often started again together.
+
+**Fix.** The RX waits long enough to leave its TX a turn. Now 144 of 144 are answered, with no drops. How often real boards clash isn't known.
+
+### 47. The RSSI was taken after the message
+
+**Problem.** On real boards the RSSI read about -95 dBm whatever the power.
+
+**Cause.** By the code, the level was taken once the message had ended, when there was only noise left.
+
+**Fix.** It's the loudest level while the message was coming in. Next: check on a board that it follows the power.
+
 ### 12. App and build faults
 
 | Problem | Fix | Commit |
@@ -1016,7 +1069,7 @@ So the usual gain is now 60. That's about 17 dB better than 40 at hearing a fain
 | Core 0's stack got down to 432 bytes spare on both real boards. Each message read made a 4 KB copy of its reply there | The reply is written straight to where it's sent from. Checked by the compiler's own figures, not on a board | [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65) |
 | A first lock couldn't be timed again without setting a board up from new, and a peer could only be restarted by hand | Restart and [start from scratch](PROTOCOL.md#restarting-a-peer), here or over LoRat. Both boards did it over LoRat on 26 December. The lock after it took nearly 11 minutes: see [30](#30-a-first-lock-took-nearly-11-minutes) | [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65) |
 | "Lock took" said 254 seconds for a lock that took under 90. It added on the earlier lock | A lock held for 20 seconds in slow mode, or 5 in normal, starts the count again | [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65) |
-| The right power and gain depend on the distance, and a fixed setting can swamp a close board or lose a far one | A board can [pick its own](PROTOCOL.md#automatic-power-and-gain), or just watch and log what it would do. Off as it comes. On a simulated link it locked in two cases where fixed settings never did. The first version worked out new gains but never gave them to the radio, and chased every fade. Not tried on real boards | [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295) |
+| The right power and gain depend on the distance, and a fixed setting can swamp a close board or lose a far one | A board can [pick its own](PROTOCOL.md#automatic-power-and-gain), or just watch and log what it would do. Off as it comes. On a simulated link it locked in two cases where fixed settings never did. The first version worked out new gains but never gave them to the radio, and chased every fade. Turned on at a real RX on 26 December, it went badly and was turned off. A new version that kept full power and only turned the gain down was tried in simulation, and dropped. With strong signals fixed ([43](#43-a-strong-signal-was-read-worse-than-a-faint-one)), gain 60 works near and far. Side by side and then walking away, fixed settings stayed locked 94% of the time and the new version 88 to 91% | [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295) |
 | A very clear signal's SNR score was 128, which showed as a negative number | It has room for it now | [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295) |
 | "Run it" in the README failed on a plain Ubuntu: `pip` is refused there, and there's no `python` command | The README uses a private environment. There are also zips for the simulation and a flasher, which set themselves up. Tried on Linux only | [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295) |
 | The light was Ratcomms': a locked board gave one short green blink every 2 seconds, and the app's page described patterns LoRat boards don't show | LoRat has its own, with steady green for locked, and the app shows the same ones. Tested on a simulated board, not seen on a real one yet | [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295) |

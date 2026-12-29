@@ -135,7 +135,7 @@ It hasn't been compared with ESP-NOW yet, and normal mode, which is four times a
 ![How often a weak command is heard, and how close attacks get to fooling the RX](docs/img/results.png)
 
 - **Weak signals:** it heard 99 in 100 commands at a level where fast LoRa shouldn't get through, on paper. The slowest LoRa still reaches further, but takes over a second and carries a whole message, while LoRat is only choosing between about ten commands.
-- **Fakes:** wrong keys, old recordings and flooding never fooled it, in 4,000 tries of each.
+- **Fakes:** wrong keys, old recordings and flooding never fooled the receiver, in 4,000 tries of each. The way boards start a session did have a hole, described [below](#challenges-thus-far).
 - **Interference:** with a fifth of the frequencies drowned out, it only needed a slightly stronger signal.
 
 The simulation leaves out walls, echoes, antennas and real crystals, so expect real life to be worse. You can see the two [side by side](docs/RESULTS.md), and the raw numbers are in [`results.json`](results/results.json).
@@ -145,13 +145,13 @@ The simulation leaves out walls, echoes, antennas and real crystals, so expect r
 Plenty has gone wrong. These are the ones that matter most right now, and [the full log](docs/CHALLENGES.md) has the causes and fixes.
 
 - **Finding each other.** The first real attempt took over 11 minutes. The boards were chasing false tones, couldn't read anything for most of a minute after starting, sent their first answer too late, and called at the same moment. With all that fixed on both boards, 10 first locks took 19 seconds on average, and the slowest took 42.
+- **Old recordings could still work.** A security review found that playing back an old call could bring an old session back, and then an old command worked again. It's fixed in simulation, and both boards need the update together. Until it has been tested on real boards, and each board holds only its own keys, **don't use LoRat for a gate, a lock or anything that matters.**
 - **Losing the lock on the move.** It drops nearly every time the car drives off. Still open.
 - **Strong signals read worse than faint ones.** A fault in our own receiver: a strong tone tied with the spots next to it, and ties count against it. With the fix on one board, it went from reading none of 12 answers to 6 of 7. With the other board's gain turned down until it's updated, the lock then held for four hours overnight without a drop. It also means the receiver can be turned up, so it should hear fainter signals too.
-- **A deaf receiver.** The radio's filter was wide open and let in noise from the whole band. Narrowing it made a clear difference on the board we measured.
 - **Tone strength.** The chip says it sends about 92 mW, close to its Wi-Fi power. Nobody has measured that at the antenna yet.
-- **Getting a lost lock back.** It once took 14 minutes. Boards now hold on to their session for a while instead of starting again. In simulation that's 12 seconds instead of 21 with a clear signal. On real boards it's only had a few tries, with one side updated.
+- **Getting a lost lock back.** It once took 14 minutes. Boards now hold on to their session for a while instead of starting again. One of them could throw it away at once by mistake, and with that fixed simulated relocks take about 10 seconds. On real boards it's only had a few tries, with one side updated.
 - **A clock that jumps.** One board's clock leapt back 14 minutes, then forward 35. LoRat now corrects for it in simulation, but the cause is a mystery.
-- **Choosing the settings.** The best power and gain depend on where the boards are. You can change them over the link, but having it choose for itself needs a rethink.
+- **Choosing the settings.** We tried letting the boards pick their own power and gain. It went badly on a real board, and a new version lost to fixed settings in simulation. Full power and gain 60 is the simple answer for now.
 
 ## Roadmap
 

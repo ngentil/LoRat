@@ -15,9 +15,10 @@ A, B = "1a2b3c4d", "5e6f7081"
 
 def main():
     pair = P.pair_key(GROUP, A, B)
-    rnd = bytes.fromhex("9a01fe33")
-    sess = P.session_key(pair, rnd)
-    v = {"group_key_hex": GROUP.hex(), "a": A, "b": B, "pair_key_hex": pair.hex(), "random_hex": rnd.hex(), "session_key_hex": sess.hex(), "cases": []}
+    rnd, rnd_b = bytes.fromhex("9a01fe33"), bytes.fromhex("5cc20b71")
+    sess = P.session_key(pair, rnd, rnd_b)
+    v = {"group_key_hex": GROUP.hex(), "a": A, "b": B, "pair_key_hex": pair.hex(), "random_hex": rnd.hex(), "answerer_random_hex": rnd_b.hex(),
+         "session_key_hex": sess.hex(), "cases": []}
     cases = [
         ("open, first try", sess, 1234, 0, 0, bytes([P.OPEN]), bytes([P.DONE])),
         ("input 3 on, third try", sess, 1234, 1, 2, P.input_message(3, True), bytes([P.REFUSED])),
@@ -34,8 +35,8 @@ def main():
                            "answer_text": [P.answer(A, B, number, attempt, msg, ans[:i], b, i == len(ans) - 1) for i, b in enumerate(ans)],
                            "message_spots": P.send(key, A, B, slot, number, attempt, msg), "answer_spots": P.reply(key, A, B, slot, number, attempt, msg, ans)})
     v["lost"] = {"tx": B, "rx": A, "try": 1, "random_hex": rnd.hex(), "key": "pair", "slot_given": 1234,
-                 "message_spots": P.send_lost(pair, B, A, 1, rnd), "answer_hex": P.lost_reply(1234).hex(),
-                 "answer_spots": P.reply(pair, B, A, 0, 0, 1, rnd, P.lost_reply(1234))}
+                 "message_spots": P.send_lost(pair, B, A, 1, rnd), "answer_hex": P.lost_reply(1234, rnd_b).hex(),
+                 "answer_spots": P.reply(pair, B, A, 0, 0, 1, rnd, P.lost_reply(1234, rnd_b))}
     (Path(__file__).parent / "protocol-vectors.json").write_text(json.dumps(v, indent=1) + "\n")
 
 

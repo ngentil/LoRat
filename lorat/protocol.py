@@ -33,11 +33,12 @@ def pair_key(group_key: bytes, a: str, b: str) -> bytes:
     return hmac.new(group_key, f"lorat-v1/{lo}/{hi}".encode(), hashlib.sha256).digest()
 
 
-def session_key(pair: bytes, random4: bytes) -> bytes:
-    """After a lost clock: every pattern is made with this until one side loses power again."""
-    if len(random4) != 4:
-        raise ValueError("4 random bytes")
-    return hmac.new(pair, f"v1/session/{random4.hex()}".encode(), hashlib.sha256).digest()
+def session_key(pair: bytes, caller4: bytes, answerer4: bytes) -> bytes:
+    """After a lost clock: every pattern is made with this until one side loses power again. Both boards put in random bytes, so
+    playing an old "lost" back can't bring an old session back."""
+    if len(caller4) != 4 or len(answerer4) != 4:
+        raise ValueError("4 random bytes from each board")
+    return hmac.new(pair, f"v2/session/{caller4.hex()}/{answerer4.hex()}".encode(), hashlib.sha256).digest()
 
 
 def slot_of(ms: int) -> int:
@@ -92,9 +93,12 @@ def reply(key: bytes, tx: str, rx: str, slot: int, number: int, attempt: int, ms
     return [pattern(key, answer(tx, rx, number, attempt, msg, ans[:i], b, i == len(ans) - 1), slot) for i, b in enumerate(ans)]
 
 
-def lost_reply(slot: int) -> bytes:
-    """What answers "lost": done, then the time slot as 4 bytes, highest first. Sent with the pair's key, in slot 0."""
-    return bytes([DONE]) + slot.to_bytes(4, "big")
+def lost_reply(slot: int, random4: bytes) -> bytes:
+    """What answers "lost": done, the time slot as 3 bytes, highest first, then the answerer's own 4 random bytes. Sent with the
+    pair's key, in slot 0."""
+    if len(random4) != 4:
+        raise ValueError("4 random bytes")
+    return bytes([DONE]) + slot.to_bytes(3, "big") + random4
 
 
 def signal_reply(dbm: int, above_noise_db: float) -> bytes:

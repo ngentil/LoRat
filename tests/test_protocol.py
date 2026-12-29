@@ -14,7 +14,7 @@ def test_keys():
     g = bytes.fromhex(V["group_key_hex"])
     pair = P.pair_key(g, V["a"], V["b"])
     assert pair.hex() == V["pair_key_hex"] and P.pair_key(g, V["b"], V["a"]) == pair      # either board makes the same one
-    assert P.session_key(pair, bytes.fromhex(V["random_hex"])).hex() == V["session_key_hex"]
+    assert P.session_key(pair, bytes.fromhex(V["random_hex"]), bytes.fromhex(V["answerer_random_hex"])).hex() == V["session_key_hex"]
 
 
 def test_cases():
@@ -25,6 +25,14 @@ def test_cases():
         assert P.reply(k, c["tx"], c["rx"], c["slot"], c["number"], c["try"], msg, ans) == c["answer_spots"]
     lost = V["lost"]
     assert P.send_lost(keys["pair"], lost["tx"], lost["rx"], lost["try"], bytes.fromhex(lost["random_hex"])) == lost["message_spots"]
+
+
+def test_a_session_needs_both_boards():
+    """An old "lost" played back gets new random bytes from the board that answers, so it can't bring the old session back."""
+    pair = bytes.fromhex(V["pair_key_hex"])
+    assert P.session_key(pair, b"abcd", b"1234") != P.session_key(pair, b"abcd", b"1235")
+    lost = V["lost"]
+    assert bytes.fromhex(lost["answer_hex"]) == P.lost_reply(lost["slot_given"], bytes.fromhex(V["answerer_random_hex"]))
 
 
 def test_answer_belongs_to_its_message():

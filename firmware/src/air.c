@@ -281,9 +281,9 @@ static int snr2_of(const rx_t *r) {
   int per = r->last_score / PIPS - 100;
   return per < 0 ? 0 : per / 3 > 255 ? 255 : per / 3;
 }
-static int dbm_of(const rx_t *r) {
-  int top = 1;
-  for (int i = 0; i < 4; i++) if (r->peak[i] > top) top = r->peak[i];
+static int dbm_of(air_t *a) {            // the loudest while it was being read. By now it has ended, and there's only noise to measure
+  const int top = a->read_top;
+  a->read_top = 0;
   int l = 0;
   while ((1 << (l + 1)) <= top) l++;
   return -110 + 6 * l;                   // uncalibrated: 6 dB a doubling of the raw sample size
@@ -295,6 +295,7 @@ static void quarter(void *ctx) {
   int level = r->peak[0];
   for (int i = 1; i < 4; i++) if (r->peak[i] < level) level = r->peak[i];
   if (level > a->loudest) a->loudest = level;
+  if (!r->reading) { if (!r->done) a->read_top = 0; } else if (level > a->read_top) a->read_top = level;
   a->loud_quarters++;
   a->dwell += 137;
   if (a->meter_end && !a->tuned && !r->reading && !(a->loud_quarters & 3)) rx_tone(r, &a->tone, 0);
@@ -332,16 +333,20 @@ static void heard(air_t *a) {
       a->expecting = 0;
       a->answers_read++;
       // The crystals drift: keep up with the answers too. One that was moved to us says how far, so that comes off again
-      const int moved = a->out.centre ? n == 6 || n == 2 ? (int8_t)r->msg[n - 1] : 127 : 0;
+      const int moved = a->out.centre ? n == 9 || n == 2 ? (int8_t)r->msg[n - 1] : 127 : 0;
       if (a->listen >= 0 && moved != 127) found(a, a->listen, r->bshift - 2 * moved);
-      proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 1, raw_ms(now), raw_ms(now), snr2_of(r), dbm_of(r), &a->out);
+      proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 1, raw_ms(now), raw_ms(now), snr2_of(r), dbm_of(a), &a->out);
       return;
     }
     // An answer waiting to go is in a->out, and there's no room on the stack for another (4 KB). Its sender tries again
     if (a->listen < 0 || a->tx_due) return;
+    // made with a key we've since moved on from
+    if (r->rslot && memcmp(a->keyed, proto_key(a->p, a->listen), 32)) return;
+    peer_t *q = &a->p->peer[a->listen];
+    if (!q->trial_ms) { q->was_xtal = q->xtal_hz; q->was_has = q->has_xtal; }      // a "lost" played back can come from anywhere: see proto.c
     found(a, a->listen, r->bshift);          // how far off its crystal is. The board saves it, so it needn't look again after a power cut
     uint64_t heard = chain_time_of(&a->ch, r->btick - 4 * PIPS);   // when the listen-up started
-    proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 0, raw_ms(now), raw_ms(heard), snr2_of(r), dbm_of(r), &a->out);
+    proto_heard(a->p, a->listen, r->msg, n, r->number, r->attempt, r->rslot, 0, raw_ms(now), raw_ms(heard), snr2_of(r), dbm_of(a), &a->out);
     if (a->out.send) {
       // The answer starts gap_ms after the message ended, by the message's own timing: its listen-up ended at btick, then
       // n bytes of 64 pips each.
@@ -400,6 +405,11 @@ int air_poll(air_t *a, uint64_t now_raw, int budget) {
   if (a->settle_until) { if ((int32_t)(now - a->settle_until) < 0) return 0; a->settle_until = 0; }
   if (a->line_until) { if ((int32_t)(now - a->line_until) < 0) return 0; a->line_until = 0; }
   proto_poll(p, now, &a->out);
+  for (int i = 0; i < p->npeer; i++) if (p->peer[i].went_back) {
+    p->peer[i].went_back = 0;
+    const int h = half_spots(&p->peer[i]);
+    a->home[i] = h >= 0 ? (h + 1) / 2 : -((1 - h) / 2);
+  }
   if (!a->out.send) return 0;
   if (a->pilot_end && !a->out.slot) {       // a "lost": the tone goes in front, on the channel's own spot
     const int n = a->slow ? PILOT_SYMS_SLOW : PILOT_SYMS;

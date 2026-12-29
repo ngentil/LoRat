@@ -97,6 +97,9 @@ Neither board knows the other's frequency yet. Oldest first.
 - **First lock with strong signals fixed, indoors**
   - Simulated: 10.5 seconds on average with a strong signal, down from 15.5
   - Real boards: 13 to 46 seconds, 22 on average over 10, with the fix on the TX only. No quicker than before
+- **First lock with the security fix**
+  - Simulated: 12.2 seconds on average, up from 10.6
+  - Real boards: Not yet
 
 ## Reading a strong signal in slow mode
 
@@ -117,6 +120,9 @@ Neither board knows the other's frequency yet. Oldest first.
 - **Relock after one board restarts, strong signal**
   - Simulated: 9 seconds on average, down from 40
   - Real boards: Not yet
+- **Relock after a lost signal, with the kept session no longer thrown away**
+  - Simulated: 9.9 seconds on average and 27 at worst, down from 13.6 and 60
+  - Real boards: Not yet
 
 ## Either mode
 
@@ -127,5 +133,11 @@ Neither board knows the other's frequency yet. Oldest first.
   - Simulated: All 16, up from none
   - Real boards: An RX's clock jumped twice, before the fix
 - **Automatic power and gain**
-  - Simulated: Settles, and holds the lock
+  - Simulated: No better than fixed settings, and worse when boards start side by side and part
+  - Real boards: Went badly on one RX, and was turned off
+- **An old "lost" and an old command played back**
+  - Simulated: Ignored. It worked before the fix
+  - Real boards: Not yet
+- **Both boards sending at once, in slow mode**
+  - Simulated: 144 of 144 answered, up from 119
   - Real boards: Not yet

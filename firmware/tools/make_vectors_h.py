@@ -9,7 +9,7 @@ def arr(name, spots):
     flat = [s for sym in spots for s in sym]
     out.append(f"static const uint8_t {name}[{len(flat)}] = {{{','.join(map(str, flat))}}};")
     return len(spots)
-out.append(f'static const char VEC_GROUP[] = "{v["group_key_hex"]}", VEC_RANDOM[] = "{v["random_hex"]}";')
+out.append(f'static const char VEC_GROUP[] = "{v["group_key_hex"]}", VEC_RANDOM[] = "{v["random_hex"]}", VEC_RANDOM_B[] = "{v["answerer_random_hex"]}";')
 rows = []
 for i, c in enumerate(v["cases"]):
     nm = arr(f"VEC_M{i}", c["message_spots"]); na = arr(f"VEC_A{i}", c["answer_spots"])

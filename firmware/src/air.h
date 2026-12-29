@@ -103,6 +103,7 @@ typedef struct {
   // the loudness test
   uint32_t meter_end;                   // when it stops listening for a tone (0 = it isn't)
   tone_t tone;                          // the clearest tone since it was last asked
+  int read_top;                         // the same, in the message being read, for its RSSI
   int loudest;                          // the loudest steady sound since the loudness test last asked
   uint32_t loud_quarters;               // and how long that was, in quarter pips
 } air_t;

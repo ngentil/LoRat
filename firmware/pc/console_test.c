@@ -100,12 +100,16 @@ static void restart_test(void) {
   loops(8000); CHECK(fake_restarts == was + 1);
   // from scratch: the frequency and the gain go, the power, key and peer stay
   cmd("{\"cmd\":\"set\",\"lorat\":{\"gain\":60}}");
-  q->xtal_hz = 12345; q->has_xtal = 1; loops(100);
+  q->xtal_hz = 12345; q->has_xtal = q->has_sess = q->reached = 1; lorat_loop();
   CHECK(saved("12345") && saved("\"gain\":60"));
   // Writing to flash stops the board, so a new frequency isn't saved while an answer is waiting to go: it would go out late
+  fake_ms += 601000; q->has_sess = q->reached = 1; q->trial_ms = 0;
   lorat_air()->tx_due = 1; q->xtal_hz = 23456; lorat_loop(); CHECK(!saved("23456"));
-  lorat_air()->tx_due = 0; lorat_loop(); CHECK(saved("23456"));
-  q->xtal_hz = 12345; lorat_loop(); CHECK(saved("12345"));
+  lorat_air()->tx_due = 0; q->has_sess = q->reached = 1; lorat_loop(); CHECK(saved("23456"));
+  q->xtal_hz = 12345; lorat_loop(); CHECK(!saved("12345"));                  // not again within 10 minutes, or it could be made to wear the flash out
+  fake_ms += 601000; q->has_sess = q->reached = 0; lorat_loop(); CHECK(!saved("12345"));      // or from a peer that isn't in touch
+  q->has_sess = q->reached = 1; q->trial_ms = 1; lorat_loop(); CHECK(!saved("12345"));         // or is only on trial
+  q->xtal_hz = 12345; q->trial_ms = 0; q->has_sess = q->reached = 1; lorat_loop(); CHECK(saved("12345"));
   CHECK(p->act(p, 0, scratch, 2, a) == 2 && a[0] == ANS_DONE);
   for (int k = 0; k < 100 && fake_restarts == was + 1; k++) loops(100);      // a real board stops here, so look at once
   CHECK(fake_restarts == was + 2 && !saved("12345") && !saved("\"gain\":60") && saved("\"peers\"") && saved("\"key\""));

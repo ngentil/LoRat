@@ -51,7 +51,8 @@ static int ntx;
 static double db_now = 8, noise_on = 1;
 // Automatic power and gain (twoboards auto): db_now is then what 20 dBm gives. Off, both boards are as they always were.
 static auto_t AU[2]; static int auto_on;
-#define RX_NOISE 1.0                   // what the receiver adds after its gain, against the air's noise at gain 60
+#define RX_NOISE 1.5                   // what the receiver adds after its gain, against the air's noise at gain 60
+// The gains' noise is matched to a real board's: a tone stood 22, 31, 39 and 40 dB over it at gain 40, 50, 60 and 70 (docs/CHALLENGES.md, 43)
 static double gain_of(int who) { return auto_on ? pow(10, (AU[who].gain - 60) / 20.) : 1; }
 static uint64_t rng = 88172645463325252ull;
 static double uni(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return (rng >> 11) * (1.0 / 9007199254740992.0); }
@@ -88,6 +89,7 @@ static uint64_t board_time(board_t *b) {
 
 static double amp_for(double db) { return sqrt(pow(10, db / 10) / (FS * PIP_S)); }
 
+static tx_t last_lost[2], last_msg[2];   // what an eavesdropper would have: the last "lost" and the last message from each board
 static void transmit(board_t *b, int who) {
   b->a.tuned = air_tune(&b->a);          // the receiver comes back on tuned for the answer
   tx_t *t = &txs[ntx++ % MAXTX];
@@ -95,6 +97,7 @@ static void transmit(board_t *b, int who) {
   t->from = who; t->start = now + (b->a.tx_at > t_now + PREP_RAW ? b->a.tx_at - t_now : PREP_RAW); t->n = b->a.out.nsym; t->amp = amp_for(db_now + (auto_on ? AU[who].dbm - 20 : 0)); t->blast = 0; t->at = 0; t->hold = slow_mode ? SLOW : 1;
   t->at = b->a.out.at;
   memcpy(t->spots, b->a.out.spots, sizeof t->spots[0] * t->n);
+  if (b->a.out.expect) *(b->a.out.slot ? &last_msg[who] : &last_lost[who]) = *t;
   b->deaf = 1; b->deaf_from = t->start;
   b->deaf_until = t->start + (uint64_t)ceil(t->n * PIPS * PIP_S * t->hold * FS);
 }
@@ -140,6 +143,10 @@ static void radio(int who, int16_t (*iq)[2]) {
   for (int i = 0; i < CHUNK; i++) {
     if (auto_on) { re[i] = re[i] * g + gauss() * RX_NOISE * .3; im[i] = im[i] * g + gauss() * RX_NOISE * .3; }
     double x = re[i] * lsb + dc, y = im[i] * lsb + dc * .3;
+    if (auto_on) {                       // a real board's numbers: noise a couple of steps high, and the converter full at 1024
+      x = re[i] * 2 + dc; y = im[i] * 2 + dc * .3;
+      x = x > 1024 ? 1024 : x < -1024 ? -1024 : x; y = y > 1024 ? 1024 : y < -1024 ? -1024 : y;
+    }
     iq[i][0] = x > 32767 ? 32767 : x < -32768 ? -32768 : (int16_t)lrint(x);
     iq[i][1] = y > 32767 ? 32767 : y < -32768 ? -32768 : (int16_t)lrint(y);
   }
@@ -364,6 +371,70 @@ static void replay(const tx_t *t, uint64_t at) {
   tx_t *c = &txs[ntx++ % MAXTX];
   *c = *t; c->start = at; c->from = 2;  // from nobody: both boards hear it
 }
+// The "lost" that started this session is played back, then a command that has been acted on already. The board that answered that "lost" must not
+// act on it again, and the pair must carry on. caller: which board starts the session, so the other one is attacked
+static int ping_from(int who);
+// The slot count starts again when the board's 32-bit time runs out, or when a phone sets the time after 46 days (phone). Messages recorded near the start would fit again, so the session must end, and a new one start
+static int wrap(int phone) {
+  boot(0, "1a2b3c4d", "5e6f7081", 1); boot(1, "5e6f7081", "1a2b3c4d", 0); B[1].xtal = 800;
+  proto_set_time(&B[0].p, raw_ms(board_time(&B[0])), 4000000000ull * 442 - 60000);
+  if (!phone) B[0].p.clock_at = raw_ms(board_time(&B[0])) + 60000;      // 60 s until it runs out
+  for (int i = 0; i < 500 && !(sessions_up() && B[0].p.peer[0].reached && B[1].p.peer[0].reached); i++) run_for(.1);
+  uint8_t was[2][32]; for (int w = 0; w < 2; w++) memcpy(was[w], B[w].p.peer[0].sess, 32);
+  const uint32_t top = proto_slot(&B[0].p, raw_ms(board_time(&B[0])));
+  if (phone) { run_for(1); proto_set_time(&B[0].p, raw_ms(board_time(&B[0])), 4000000000ull * 442 + 20000); }
+  int t = 0; for (; t < 200 && proto_slot(&B[0].p, raw_ms(board_time(&B[0]))) >= top; t++) run_for(.5);
+  const double at = now / FS; int in_old = 0;
+  for (t = 0; t < 400; t++) {
+    run_for(.25);
+    for (int w = 0; w < 2; w++) if (proto_slot(&B[w].p, raw_ms(board_time(&B[w]))) < 100 && B[w].p.peer[0].has_sess && !memcmp(was[w], B[w].p.peer[0].sess, 32)) in_old++;
+    if (sessions_up() && B[0].p.peer[0].reached && B[1].p.peer[0].reached && !memcmp(B[0].p.peer[0].sess, B[1].p.peer[0].sess, 32) && memcmp(was[0], B[0].p.peer[0].sess, 32)) break;
+  }
+  const double took = now / FS - at; const int ok = t < 400 && (ping_from(0) || ping_from(0));
+  printf("%s, the slots start again from %u: %s after %.1f s, old session used in the new count %d times, then a ping was %s\n", phone ? "a phone sets the time" : "the time runs out", top, t < 400 ? "a new session" : "NO new session", took, in_old, ok ? "answered" : "NOT answered");
+  return !ok || in_old;
+}
+static int replay_lost(int caller, int cut) {
+  const int them = !caller, id = 700 + caller + 2 * cut; int bad = 0;
+  for (int go = 0; go < 6; go++) {      // it's by chance who calls first, so restart one until it's the right one
+    boot(caller, caller ? "5e6f7081" : "1a2b3c4d", caller ? "1a2b3c4d" : "5e6f7081", !caller); B[caller].xtal = caller ? 800 : 0; if (!caller) proto_set_time(&B[0].p, raw_ms(board_time(&B[0])), 1767225600000ull + now / 250);
+    for (int i = 0; i < 1200 && !(B[0].p.peer[0].reached && B[1].p.peer[0].reached && sessions_up()); i++) run_for(.1);
+    if (B[caller].p.peer[0].lost_answered && !B[them].p.peer[0].lost_answered) break;
+    B[them].p.peer[0].lost_answered = 0;
+  }
+  while (B[0].p.busy || B[1].p.busy) run_for(.05);
+  const tx_t lost = last_lost[caller]; const uint32_t drops = B[them].p.peer[0].drops;
+  uint8_t m[3] = {B_YOURS, (uint8_t)(id >> 8), (uint8_t)id}, sess[32]; memcpy(sess, B[them].p.peer[0].sess, 32);
+  B[them].acted[id] = 0;
+  proto_send(&B[caller].p, 0, m, 3, raw_ms(board_time(&B[caller])));
+  if (wait_done(caller, slow_mode ? 60 : 20) != R_ANSWERED) { printf("the real message didn't get through\n"); return 1; }
+  const tx_t msg = last_msg[caller]; const uint64_t sent = now;
+  if (cut) {                            // it loses power, and starts a new session of its own
+    boot(them, them ? "5e6f7081" : "1a2b3c4d", them ? "1a2b3c4d" : "5e6f7081", !them); B[them].xtal = them ? 800 : 0; if (!them) proto_set_time(&B[0].p, raw_ms(board_time(&B[0])), 1767225600000ull + now / 250);
+    for (int i = 0; i < 300 && !(B[them].p.peer[0].has_sess && B[them].p.has_clock); i++) run_for(.05);
+  }
+  quiet[caller] = 1;                    // the worst case: the real one has nothing to say
+  uint8_t in[32]; memcpy(in, B[them].p.peer[0].sess, 32);
+  int plays = 0;
+  for (; plays < 6; ) {
+    const uint32_t before = B[them].a.ch.rx.heard_lost; plays++;
+    replay(&lost, now + FS / 20); run_for(slow_mode ? 3.4 : 1);
+    if ((uint32_t)B[them].a.ch.rx.heard_lost != before) break;
+  }
+  run_for(slow_mode ? 6 : 2.5);
+  const int moved = memcmp(in, B[them].p.peer[0].sess, 32) != 0, back = !memcmp(sess, B[them].p.peer[0].sess, 32);
+  replay(&msg, now); const double age = (now - sent) / FS; run_for(slow_mode ? 4 : 2);
+  quiet[caller] = 0;
+  const int acts = B[them].acted[id];
+  bad += acts != 1;
+  run_for(slow_mode ? 16 : 8);
+  const int same = !memcmp(in, B[them].p.peer[0].sess, 32), ok = ping_from(caller) || (run_for(20), ping_from(caller));
+  if (!cut) bad += !same || B[them].p.peer[0].drops != drops;
+  bad += !ok;
+  printf("%s attacked%s: its \"lost\" played back %d time(s) %s, then a message %.0f s old: acted on %d time(s) in all%s. Then a ping was %s\n", them ? "RX" : "TX", cut ? " after a power cut" : "", plays,
+         back && moved ? "brought the old session back" : moved ? "started a trial" : "did nothing", age, acts, cut ? "" : same ? ", back in its own session, no drop" : ", NOT back in its own session", ok ? "answered" : "NOT answered");
+  return bad;
+}
 static int attacks(void) {
   int fails = 0;
   db_now = 10;
@@ -402,6 +473,7 @@ static int attacks(void) {
     printf("after a played-back lost the pair %s\n", r == R_ANSWERED ? "found each other again" : "did NOT recover");
     fails += r != R_ANSWERED;
   }
+  for (int k = 0; k < 4; k++) fails += replay_lost(k & 1, k >> 1);
   // 6. the wrong key: a third board with another group's key tries to switch something
   {
     proto_t evil; uint8_t other[32]; memcpy(other, GROUP, 32); other[0] ^= 1;
@@ -817,6 +889,71 @@ static int automatic(double db, int gain) {
          seen[0], seen[1], AU[0].dbm, AU[1].dbm, AU[0].gain, AU[1].gain, d, ok ? "answered" : "NOT answered");
   return !ok;
 }
+// Walking about, over the air. what: 0 out of range and back, 1 fading up and down, 2 side by side and then away, 3 a steady weak signal,
+// 4 gone and back at once.
+// how: 0 the user's own settings, 1 automatic
+static int walk(int what, int how, int seed) {
+  for (int i = 0; i < seed * 7; i++) uni();
+  static const double LONG[] = {480, 600, 600, 600, 480};
+  for (int i = 0; i < 2; i++) { AU[i].gain = 60; AU[i].dbm = 20; }
+  auto_on = 1; db_now = 15; start(-1700); run_for(slow_mode ? 60 : 30);
+  if (!locked(0) || !locked(1)) { printf("never locked\n"); return 1; }
+  uint32_t seen[2]; uint32_t d0 = B[0].p.peer[0].drops + B[1].p.peer[0].drops, a0 = B[0].a.answers_read, m0 = B[0].a.answers_missed;
+  for (int i = 0; i < 2; i++) {
+    auto_defaults(&AU[i].set, slow_mode); auto_start(&AU[i], AUTO_ON, 20, 60, raw_ms(now)); seen[i] = B[i].p.peer[0].readings;
+    B[i].p.check_on = B[i].p.measure = 1;
+  }
+  double fade = 0, up = 0, n = 0, back = -1, stale = 0; int least = 60, top[2] = {-999, -999};
+  const uint64_t t0 = now;
+  for (double t = 0; t < LONG[what]; t = (now - t0) / FS) {
+    fade += -fade * .01 + gauss() * 7 * sqrt(.02);           // 7 dB either way, over about 10 s
+    if (what == 0) db_now = t < 120 ? 30 - t * .3 : t < 180 ? -6 : t < 300 ? -6 + (t - 180) * .3 : 30;
+    if (what == 1) db_now = 10 + fade;
+    if (what == 2) db_now = t < 300 ? 100 : t < 330 ? 100 - (t - 300) * 3 : 10;
+    if (what == 3) db_now = 1;
+    if (what == 4) db_now = t < 90 || (t > 115 && t < 240) || t > 300 ? 25 : -30;      // gone at once, as it was in a car: 25 s, then 60 s
+    run_for(.1);
+    for (int i = 0; i < 2 && how; i++) {
+      peer_t *q = &B[i].p.peer[0];
+      if (q->readings != seen[i]) { seen[i] = q->readings; auto_reading(&AU[i], raw_ms(now), q->snr2_rx, q->dbm_rx, q->snr2_tx, q->read_tries); }
+      auto_poll(&AU[i], raw_ms(now), locked(i));
+#ifndef OLD_AUTO
+#endif
+      if (AU[i].gain < least) least = AU[i].gain;
+    }
+    for (int i = 0; i < 2; i++) if (B[i].p.peer[0].dbm_rx > top[i] && B[i].p.peer[0].dbm_rx) top[i] = B[i].p.peer[0].dbm_rx;
+    const int both = locked(0) && locked(1); up += both; n++;
+    const double age = (raw_ms(now) - B[0].p.peer[0].heard_ms) / 1000.; if (both && age > stale) stale = age;
+    if (what == 0 && t > 210 && both && back < 0) back = t - 210;      // 3 dB again at 210 s
+  }
+  printf("walk %d how %d seed %d: locked %.1f%%, %u drops, read %u missed %u, back after %.0f s, longest unheard while locked %.0f s, least gain %d (strongest level %d and %d), sent %u\n", what, how, seed, 100 * up / n,
+         B[0].p.peer[0].drops + B[1].p.peer[0].drops - d0, B[0].a.answers_read - a0, B[0].a.answers_missed - m0, back, stale, least, top[0], top[1], B[0].a.sent_msgs + B[1].a.sent_msgs);
+  if (getenv("TB_DEBUG")) for (int i = 0; i < 2; i++) for (uint32_t k = AU[i].logged > AUTO_LOG ? AU[i].logged - AUTO_LOG : 0; k < AU[i].logged; k++) {
+    const auto_log_t *l = &AU[i].log[k % AUTO_LOG]; printf("  %.0f s board %d why %d: gain %d (here %d, there %d)\n", l->ms / 1000. - t0 / FS, i, l->why, l->gain, l->rx, l->tx); }
+  return 0;
+}
+// Both boards have something to say at the same moment, again and again. As a check-in is due on both, or two people press at once
+static int clash(int n, double db) {
+  if (getenv("TB_SEED")) for (int i = atoi(getenv("TB_SEED")) * 7; i; i--) uni();
+  db_now = db; start(-1700); run_for(slow_mode ? 60 : 30);
+  if (!locked(0) || !locked(1)) { printf("never locked\n"); return 1; }
+  const int off = getenv("TB_NOTURNS") != 0; B[0].p.no_turns = B[1].p.no_turns = off;
+  int ok[2] = {0, 0}, tries = 0; double took = 0, worst = 0; const uint32_t d0 = B[0].p.peer[0].drops + B[1].p.peer[0].drops;
+  for (int k = 0; k < n; k++) {
+    for (int i = 0; i < 600 && (B[0].p.busy || B[1].p.busy || !locked(0) || !locked(1)); i++) run_for(.1);
+    run_for(slow_mode ? 4 : 1);
+    const uint8_t m[3] = {B_SIGNAL, 60, 60}; const uint64_t t0 = now; int got[2] = {0, 0};
+    for (int i = 0; i < 2; i++) { B[i].p.have_done = 0; if (i) run_for(uni() * (slow_mode ? 1 : .25)); proto_send(&B[i].p, 0, m, 3, raw_ms(now)); }
+    while ((!got[0] || !got[1]) && (now - t0) / FS < 100) {
+      run_for(.05);
+      for (int i = 0; i < 2; i++) if (!got[i] && B[i].p.have_done) { got[i] = 1; ok[i] += B[i].p.done.result == R_ANSWERED; tries += B[i].p.done.tries; }
+    }
+    const double s = (now - t0) / FS; took += s; if (s > worst) worst = s;
+  }
+  const uint32_t d = B[0].p.peer[0].drops + B[1].p.peer[0].drops - d0;
+  printf("both at once, %d times: %d and %d answered, %.1f tries each, both done in %.0f s, %.0f at worst, %u drop(s)%s\n", n, ok[0], ok[1], tries / 2. / n, took / n, worst, d, off ? ", without turns" : "");
+  return !off && (ok[0] != n || ok[1] != n || d);
+}
 static int checkins(void) {
   db_now = 6; start(-1700); run_for(slow_mode ? 100 : 30);
   if (!locked(0) || !locked(1)) { printf("never locked\n"); return 1; }
@@ -863,12 +1000,16 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "chat")) return chatting(argc > 2 ? atoi(argv[2]) : 2, argc > 3 ? atof(argv[3]) : 8);   // up to 4: a board remembers 16
   if (!strcmp(argv[1], "clocks")) return clocks();
   if (!strcmp(argv[1], "attacks")) return attacks();
+  if (!strcmp(argv[1], "wrap")) { db_now = 10; start(800); return wrap(0) + wrap(1); }
+  if (!strcmp(argv[1], "replays")) { if (argc > 2) for (int i = atoi(argv[2]) * 7; i; i--) uni(); db_now = 10; start(800); int f = 0; for (int k = 0; k < 4; k++) if (argc < 4 || k == atoi(argv[3])) f += replay_lost(k & 1, k >> 1); return f != 0; }
   if (!strcmp(argv[1], "powercut")) return powercut();
   if (!strcmp(argv[1], "restarts")) return restarts(argc > 2 ? atoi(argv[2]) : 1);
   if (!strcmp(argv[1], "drift")) return drift(argc > 2 ? atof(argv[2]) : 1400, argc > 3 ? atof(argv[3]) : 10);
 #ifndef NO_CHECKINS
   if (!strcmp(argv[1], "relock")) return relock(argc > 2 ? atof(argv[2]) : 2500, argc > 3 ? atof(argv[3]) : 10);
   if (!strcmp(argv[1], "checkins")) return checkins();
+  if (!strcmp(argv[1], "clash")) return clash(argc > 2 ? atoi(argv[2]) : 6, argc > 3 ? atof(argv[3]) : 10);
+  if (!strcmp(argv[1], "walk")) return walk(argc > 2 ? atoi(argv[2]) : 0, argc > 3 ? atoi(argv[3]) : 2, argc > 4 ? atoi(argv[4]) : 1);
   if (!strcmp(argv[1], "auto")) return automatic(argc > 2 ? atof(argv[2]) : 25, argc > 3 ? atoi(argv[3]) : 60);
 #endif
   if (!strcmp(argv[1], "clockjump")) { keep_off = argc > 2 && !strcmp(argv[2], "nofix"); return clockjump(); }

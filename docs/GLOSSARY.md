@@ -49,7 +49,8 @@ One word for each thing. New things get the standard radio term where there is o
 |---|---|---|
 | **Link key** | The secret both boards get when they're paired | group key, shared key |
 | **Pair key** | Made from the link key and the two boards' names, so every pair has its own | |
-| **Session key** | Made fresh from the pair key when two boards lock, or after a power cut, so old recordings don't work | |
+| **Session key** | Made fresh from the pair key and random bytes from both boards when they lock, or after a power cut, so old recordings don't work | |
+| **Trial session** | A new session with a board that's already locked. If nothing arrives in it, the old one carries on | |
 | **Auth tag** | The proof of who a message is from. In LoRat the whole pattern is the auth tag. Nothing extra is sent | signature |
 
 ## Testing

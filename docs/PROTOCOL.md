@@ -102,7 +102,7 @@ Raw data:     TX [listen up][raw][any 16 bytes]             RX [done]      2.67 
 2. The RX only ever listens for listen-ups. When it hears one, it knows the exact timing and how far apart the two crystals are, so it only has to look in one place for the rest.
 3. The RX takes the bytes one at a time. If one isn't clear enough, it throws the message away and stays quiet.
 4. When the last one is in, the RX acts, then answers. The first answer byte is **done** (0), **refused** (1), **busy** (2) or **unknown** (3). More bytes can follow, up to 64 in all.
-5. No answer: the TX waits 50 to 300 ms, picked at random, and sends it all again with the next try number. Each try after that can wait up to 250 ms longer. In slow mode all these waits are four times as long, as the messages are. Five tries, then it stops.
+5. No answer: the TX waits 50 to 300 ms, picked at random, and sends it all again with the next try number. Each try after that can wait up to 250 ms longer. In slow mode all these waits are four times as long, as the messages are. An RX also leaves its TX a turn between tries, so two boards that both have something to say don't keep clashing. Five tries, then it stops.
 6. The RX remembers the last number it accepted. The same number again gets the same answer again, but **it doesn't act twice**. Lower numbers and older slots are ignored.
 
 **No answer doesn't mean it didn't happen.** The answer can be the part that got lost. The TX says "No answer. It may have worked", never "Failed". Asking for its [status](#built-in-tools) settles it.
@@ -206,7 +206,7 @@ A chat message is up to 280 bytes of UTF-8, which is 140 letters, or fewer if th
 
 ### Automatic power and gain
 
-> **Leave this off for now.** It takes an unclear signal to mean a weak one. Until the fix in [43](CHALLENGES.md#43-a-strong-signal-was-read-worse-than-a-faint-one) it often meant a strong one. It hasn't been tried on real boards since.
+> **Leave this off for now.** It takes an unclear signal to mean a weak one. Until the fix in [43](CHALLENGES.md#43-a-strong-signal-was-read-worse-than-a-faint-one) it often meant a strong one. On a real board it went badly, and hasn't been tried since. In simulation fixed settings now do as well or better: full power and gain 60.
 
 Each board can look after its own TX power and RX gain. It's a setting on each board: **off** (as it comes), **watch** (log what it would do, change nothing) or **on**. The code is [`firmware/src/auto.c`](../firmware/src/auto.c). It works with one peer so far.
 
@@ -299,12 +299,14 @@ These treat each try as a fresh chance. In real life a bad spot stays bad, so mo
 A board that loses power forgets the time and which numbers have been used. Until it knows the time again it must not act on anything. It works the same way round for a TX or an RX:
 
 1. The board that lost its time picks **4 random bytes** and sends them after a "lost" listen-up, `v1/tx>rx/lost`. That has no time slot in it (slot 0), so it works without a clock.
-2. The other board answers with the time slot, as 4 bytes. The random bytes are baked into those patterns, so an old answer doesn't fit.
+2. The other board answers with the time slot, as 3 bytes, and **4 random bytes of its own**. The first board's random bytes are baked into those patterns, so an old answer doesn't fit.
 3. The first board takes the time only if everything fits.
-4. From then on both use a **session key**: HMAC-SHA256 of the pair's key over `v1/session/` and the random bytes in hex. Every listen-up, byte and answer is made with it, until one of them loses power again. Nothing gets longer, so
+4. From then on both use a **session key**: HMAC-SHA256 of the pair's key over `v2/session/`, the first board's random bytes in hex, `/`, and the other's. Every listen-up, byte and answer is made with it, until one of them loses power again. Nothing gets longer, so
    the RX has no more work to do.
 
-- **The other board keeps its old session until a message arrives in the new one.** Otherwise anyone could play back an old "lost" and knock a pair apart.
+- **Both boards put in random bytes.** With only the caller's, playing back an old "lost" brought the old session back on the other board, and commands recorded in it worked again. Firmware up to the version after 0.1.53 has that fault. The new answer can't be read by that firmware, so both boards must be updated together.
+- **The other board keeps its old session until a message arrives in the new one.** Otherwise anyone could play back an old "lost" and knock a pair apart. It listens in the new session for 6.5 seconds in normal mode, or 14 in slow mode, and goes back to the old one if nothing comes. After three of those in a row with nothing heard in the old session, it takes the new one for good, as the peer really has restarted.
+- **If the time slots ever go backwards,** the sessions end, as recorded messages would fit again. The count starts again about every 46 days.
 - **If both have lost the time,** the TX's time wins: from the phone if it has been connected, or counting from 1.
 - **A TX that was asleep** misses the "lost" message. So when a TX gets no answer after its five tries, it sends one of its own.
 - **Two boards that start together** would call together, and neither can hear while it sends. So the RX calls at once and calls often. The TX first listens for 1.5 to 2.5 seconds, or about 0.4 if it has met its RX before. In slow mode that's four times as long.
@@ -325,7 +327,7 @@ Two boards' crystals can put them up to 48 kHz apart, and a receiver only looks 
 1. It tunes its receiver to one place after another, 6.4 kHz apart, and listens for "lost" in each.
 2. In between, it sends its own "lost". It always sends on the channel itself.
 3. When it hears its peer, it remembers how far off that was and stays there. **It answers on the peer's own frequency,** by moving its tones across by what it has just measured.
-4. The peer doesn't know where this board is yet. But it listens on its own frequency for the answer, so it can read it. The answer has one byte more: how many spots it was moved, from -64 to 64. That tells the peer where this board is.
+4. The peer doesn't know where this board is yet. But it listens on its own frequency for the answer, so it can read it. The answer to a "lost" has one byte more: how many spots it was moved, from -64 to 64. That tells the peer where this board is.
 
 So one board hearing the other once is enough. This is for even tries of "lost" (the first, third and fifth). On odd tries the answer goes out on the board's own frequency with no extra byte, which is what firmware before 0.1.44 does and listens for. Newer firmware answers odd tries but, from the version after 0.1.51, doesn't send them. Peers more than 29 kHz apart only have the odd way, as the radio can't move its tones further. For those, a board goes on sending "lost" until the peer shows it can hear, by answering or by sending in the new session.
 

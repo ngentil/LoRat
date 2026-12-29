@@ -48,6 +48,12 @@ test: all ratcomms_tests
 	./twoboards chat 2 8
 	TB_SLOW=1 ./twoboards chat 1 8
 	for s in 1 2 3 4 5 6 7 8; do TB_SLOW=1 ./twoboards clocks 0 0 $$s || exit 1; done
+	./twoboards clash 6 10
+	TB_SLOW=1 ./twoboards clash 6 10
+	./twoboards replays
+	TB_SLOW=1 ./twoboards replays
+	./twoboards wrap
+	TB_SLOW=1 ./twoboards wrap
 	./twoboards powercut
 	./twoboards restarts
 	TB_SLOW=1 ./twoboards restarts
@@ -85,7 +91,7 @@ test: all ratcomms_tests
 	TB_LSB=4 TB_SLOW=1 ./twoboards find -17400 10 3
 	TB_LSB=4 TB_GAP=-17400 TB_SLOW=1 ./twoboards restarts 1
 	TB_LSB=4 TB_GAP=17400 ./twoboards restarts
-	TB_LSB=2 TB_DC=10 TB_MAX=12 TB_SLOW=1 ./twoboards firsts 6 12 1
+	TB_LSB=2 TB_DC=10 TB_MAX=14 TB_SLOW=1 ./twoboards firsts 6 12 1
 	TB_LSB=2 TB_DC=10 TB_MAX=60 TB_APART=8000 TB_SLOW=1 ./twoboards firsts 6 12 2
 	TB_LSB=2 TB_DC=10 ./twoboards firsts 6 12 3
 	TB_LSB=2 TB_DC=10 TB_MAX=60 TB_WHAT=0 TB_SLOW=1 ./twoboards again 5 12 1

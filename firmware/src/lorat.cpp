@@ -1526,18 +1526,19 @@ void lorat_init(const rx_mem_t *mem, void *work) {
   applyConfig();     // outputs off first, before anything can switch them
 }
 
-static void savePeerCrystals() {
+static uint32_t crystalsAt;                          // the last save, so nobody can wear the flash out by playing old calls back at other frequencies
+static void savePeerCrystals(uint32_t now) {
   // Writing to flash stops the board for tens of ms, and a peer that has just been found is waiting for its answer. That can't be late: it's
   // only listened for at one moment. So the save waits until nothing is being sent or read
   if (A.tx_due || A.expecting || A.ch.rx.reading || air_news(&A)) return;
   bool changed = false;
   for (int i = 0; i < P.npeer && i < cfg.nPeers; i++)
-    if (P.peer[i].has_xtal && (!cfg.hasXtal[i] || cfg.xtal[i] != P.peer[i].xtal_hz)) {
-      int32_t diff = cfg.xtal[i] - P.peer[i].xtal_hz;
-      if (!cfg.hasXtal[i] || diff > 500 || diff < -500) changed = true;   // saved when it moves, not every pip
-      cfg.xtal[i] = P.peer[i].xtal_hz; cfg.hasXtal[i] = true;
+    if (P.peer[i].has_xtal && P.peer[i].has_sess && P.peer[i].reached && !P.peer[i].trial_ms) {      // only from one that's in touch
+      const int32_t diff = cfg.xtal[i] - P.peer[i].xtal_hz;
+      if (cfg.hasXtal[i] && ((diff <= 500 && diff >= -500) || (crystalsAt && (int32_t)(now - crystalsAt) < 600000))) continue;   // when it moves, not every pip
+      changed = true; cfg.xtal[i] = P.peer[i].xtal_hz; cfg.hasXtal[i] = true;
     }
-  if (changed) saveConfig();
+  if (changed) { crystalsAt = now | 1; saveConfig(); }
 }
 
 // Chat goes when nothing else wants to: after inputs, tools and tests, and only to a board that's locked. Until then it waits.
@@ -1709,7 +1710,7 @@ void lorat_loop(void) {
   }
   runPoll(range, now, "range");
   runPoll(lt, now, "long");
-  savePeerCrystals();
+  savePeerCrystals(now);
   byePoll(now);
   P.status_byte = 0 | (missingWatch.any(now) ? 1 : 0) << 2 | (cfg.nOut && outOn[0]) << 4;
   lightShow(now);
