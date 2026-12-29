@@ -7,10 +7,10 @@ Every issue so far: what caused it, what we tried, whether it worked, and what i
 ## The score
 
 - ✅ **22** fixed, and seen working on a real board
-- 🧪 **19** fixed or partly fixed, in simulation or on a PC only
-- ⏳ **8** still open, or not measured
+- 🧪 **20** fixed or partly fixed, in simulation or on a PC only
+- ⏳ **7** still open, or not measured
 - ❌ **11** where at least one fix didn't work, or wasn't enough
-- 🔁 **11** where a fix caused a new issue
+- 🔁 **12** where a fix caused a new issue
 
 That's 49 issues, and there's a list of [smaller app and build faults](#app-and-build-faults) too. The mark on each issue is where it stands now. "None found" means nobody has noticed one, not that there isn't one.
 
@@ -461,12 +461,12 @@ The date is when the first fix went in, or when it was seen if there isn't one. 
 
 <a id="issue-50"></a>
 
-#### ⏳ #50. [Clear calls, but the answers weren't read](CHALLENGES.md#50-clear-calls-but-the-answers-werent-read)
+#### 🧪 #50. [Clear calls, but the answers weren't read](CHALLENGES.md#50-clear-calls-but-the-answers-werent-read)
 
-- **Cause:** Not known. The TX heard six clear calls and answered each, and the RX used only the last. The boards' frequencies were close to the furthest apart an answer can reach.
-- **Fix:** None yet. Next is to try it in simulation.
-- **Did it work?** ⏳ Not tried.
-- **New issue?** ❌ None, as there's no fix yet.
+- **Cause:** Most likely the boards' figures for how far apart they were. Past 29.3 kHz an answer wasn't moved at all, so if one board thought they were past it and the other didn't, they never met. The RX's figures weren't saved, so it isn't proven.
+- **Fix:** Move an answer as far as it will go, and listen where that lands.
+- **Did it work?** 🧪 Yes. Back in 16 to 49 seconds, against never in 10 minutes.
+- **New issue?** ✅ Yes, a small one. Past 29.3 kHz a new board and an old one can't read each other's moved answers, so update both.
 
 <a id="issue-43"></a>
 
@@ -559,7 +559,7 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 
 <!-- every commit: written by tools/timeline.py -->
 
-140 so far, oldest first.
+141 so far, oldest first.
 
 ### 23 December 2026
 
@@ -721,3 +721,4 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 - [`f8a9809`](https://github.com/ngentil/LoRat/commit/f8a9809) A timeline: every issue, its cause, each fix and whether it worked, and every commit
 - [`d07fc53`](https://github.com/ngentil/LoRat/commit/d07fc53) A walk test: about 180 metres on foot, 250 at the very edge, and cold air moves the frequency
 - [`22bdd8e`](https://github.com/ngentil/LoRat/commit/22bdd8e) The README links to the boards' daily temperature tables
+- [`470dba4`](https://github.com/ngentil/LoRat/commit/470dba4) A lock now survives a board cooling down, and a short summary of LoRat for AI agents

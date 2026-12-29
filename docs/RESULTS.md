@@ -20,6 +20,9 @@ What the simulation said, next to what two real boards did. The real results com
 - **Lock kept while a board cools and its frequency moves 9 kHz**
   - Simulated: Kept in 10 of 10 with the fix. Before it, lost in 10 of 10
   - Real boards: Lost twice in three minutes, before the fix. Not tried with it yet
+- **Getting back in touch when the boards disagree about being past the 29.3 kHz limit**
+  - Simulated: 16 to 49 seconds with the fix. Before it, not back in 10 minutes
+  - Real boards: Not tried. It may be why the lock took 240 seconds to come back on the walk of 29 December
 - **Lock after a restart, frequency roughly known**
   - Real boards: Under 2 minutes, 8 times out of 9. The other took 153 seconds
 - **Longest a lock has been watched**

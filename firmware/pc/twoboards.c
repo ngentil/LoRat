@@ -639,7 +639,9 @@ static int again(int n, int what, double db) {
     run_for(20 + rand32() % 20000 / 1000.);
     for (int i = 0; i < 600 && !(sessions_up() && B[0].p.peer[0].reached && B[1].p.peer[0].reached); i++) run_for(.5);
     if (what < 2) { const double x = B[what].xtal + (k & 1 ? -1 : 1) * (getenv("TB_JUMP") ? atof(getenv("TB_JUMP")) : 0); boot(what, what ? "5e6f7081" : "1a2b3c4d", what ? "1a2b3c4d" : "5e6f7081", !what); B[what].p.check_on = 1; B[what].xtal = x; }
-    else { db_now = -60; for (int i = 0; i < 400 && (B[0].p.peer[0].reached || B[1].p.peer[0].reached); i++) run_for(.5); run_for(rand32() % 20000 / 1000.); db_now = db; }
+    else { db_now = -60; for (int i = 0; i < 400 && (B[0].p.peer[0].reached || B[1].p.peer[0].reached); i++) run_for(.5); run_for(rand32() % 20000 / 1000.); db_now = db;
+      // TB_THINK: meanwhile the RX has come to believe they're this far apart. On the walk of 29 December the gap had been past 29.3 kHz and come back
+      if (getenv("TB_THINK")) { const double z = atof(getenv("TB_THINK")); peer_t *q = &B[1].p.peer[0]; q->xtal_hz = (int32_t)z; q->sure = (int16_t)(z / 228.882 + .5); B[1].a.home[0] = (int)(z / SPOT_HZ + .5); } }
     const uint64_t from = now; double t = 0;
     for (; t < limit; now += CHUNK) {
       step(0); step(1); warming();

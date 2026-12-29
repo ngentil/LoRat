@@ -9,6 +9,7 @@
 extern "C" {
 #include "air.h"
 #include "auto.h"
+#include "box.h"
 #include "chat.h"
 #include "hw.h"
 #include "json.h"
@@ -44,6 +45,7 @@ struct Cfg {
   OutCfg out[MAX_OUT]; int nOut;
   MapEntry map[Router::MAX_MAPS]; int nMap;
   int ledPin; bool ledLow;
+  int nightFrom, nightTo;        // the light is dim between these, in minutes since midnight. The same: never
   // LoRat
   char peers[PROTO_PEERS][9]; int nPeers;
   uint32_t khz;                  // spot 64, asked for (the radio picks the nearest that fits)
@@ -156,6 +158,9 @@ static const char *configFrom(const jdoc_t *d, int o, Cfg &c, bool wipeLists) {
   if ((t = json_get(d, o, "led")) >= 0) {
     c.ledPin = (int)json_int(d, json_get(d, t, "pin"), c.ledPin);
     c.ledLow = json_bool(d, json_get(d, t, "active_low"), c.ledLow);
+    c.nightFrom = (int)json_int(d, json_get(d, t, "night_from"), c.nightFrom);
+    c.nightTo = (int)json_int(d, json_get(d, t, "night_to"), c.nightTo);
+    if (c.nightFrom < 0 || c.nightFrom > 1439 || c.nightTo < 0 || c.nightTo > 1439) return "night_from and night_to are minutes since midnight, 0 to 1439";
   }
   if (json_get(d, o, "wired") >= 0 || (json_get(d, o, "link") >= 0 && !json_eq(d, json_get(d, o, "link"), "lorat") && !json_eq(d, json_get(d, o, "link"), "espnow")))
     return "LoRat is this board's only link: no cable link, LoRa or Bluetooth";
@@ -320,7 +325,7 @@ static void configTo(jw_t *w, const Cfg &c, bool withKey) {
     jw_hex(w, "group", c.group, 4);
     if (withKey) jw_hex(w, "key", c.key, 32);
   }
-  jw_key_obj(w, "led"); jw_int(w, "pin", c.ledPin); jw_bool(w, "active_low", c.ledLow); jw_end_obj(w);
+  jw_key_obj(w, "led"); jw_int(w, "pin", c.ledPin); jw_bool(w, "active_low", c.ledLow); jw_int(w, "night_from", c.nightFrom); jw_int(w, "night_to", c.nightTo); jw_end_obj(w);
   jw_str(w, "link", "lorat");
   jw_arr(w, "inputs");
   for (int i = 0; i < c.nIn; i++) {
@@ -450,6 +455,7 @@ static void allOutputsOff();
 enum { BYE_RESTART = 0, BYE_SCRATCH = 1, BYE_TELL = 2 };
 static struct { int on;                    // 0 no, 1 the peer is being told, 2 counting down
   int kind; bool both; uint32_t at; } bye;
+static void boxKeep();                 // the black box's last rows, before a restart that's asked for
 static void byeGo(int kind, uint32_t now) { bye.on = 2; bye.kind = kind; bye.at = now + BYE_S * 1000; }
 static int byeAct(int peer, const uint8_t *msg, int len, uint32_t now, uint8_t *ans) {
   ans[1] = (uint8_t)BYE_S;
@@ -470,6 +476,7 @@ static void byePoll(uint32_t now) {
     saveConfig();
   }
   allOutputsOff();
+  boxKeep();
   hw_restart();
 }
 
@@ -488,7 +495,7 @@ static bool saveConfig() {
 static void blankCfg(Cfg &c) {
   memset((void *)&c, 0, sizeof c);         // no temporary copy: the stack is small
   for (int i = 0; i < Router::MAX_MAPS; i++) c.map[i] = MapEntry();
-  c.ledPin = 48; c.missingMin = -1;
+  c.ledPin = 48; c.nightFrom = 20 * 60; c.nightTo = 7 * 60; c.missingMin = -1;
 }
 
 // The settings as saved. There's no second copy in memory to try changes on: a change that's refused puts these back.
@@ -584,6 +591,13 @@ static int act(proto_t *p, int peer, const uint8_t *msg, int len, uint8_t *ans) 
   case B_LEVELS: return levelsAct(peer, msg, len, ans);
   case B_RESTART: return byeAct(peer, msg, len, now, ans);
   case B_REPORT: return reportAct(peer, msg, len, now, ans);
+  case B_CLOCK: {                                                   // a time this board's own phone or PC gave it isn't moved by a peer
+    if (len != 5) return 0;
+    const uint32_t local = (uint32_t)msg[1] << 24 | (uint32_t)msg[2] << 16 | (uint32_t)msg[3] << 8 | msg[4];
+    if (local < 100000000u) { ans[0] = ANS_REFUSED; return 1; }
+    timeKeep.offer(local, now);
+    ans[0] = ANS_DONE; return 1;
+  }
   default:
     return 0;                                                       // unknown: "unknown", and nothing is done
   }
@@ -607,6 +621,7 @@ struct Reports {
   bool on; int peer, page; uint32_t next;
 };
 static Reports *reports;                // in PSRAM, after the chat (0 without PSRAM)
+static Box *box IN_SRAM2;                        // the black box, in PSRAM after the reports
 static void put16(uint8_t *b, uint32_t v) { if (v > 65535) v = 65535; b[0] = (uint8_t)(v >> 8); b[1] = (uint8_t)v; }
 static uint8_t cap8(long v) { return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
 static uint32_t lockedMs(const peer_t &q, uint32_t now) { return q.lock_state == 2 ? now - q.lock_from_ms - q.lock_took_ms : 0; }
@@ -1082,7 +1097,10 @@ static void handleLine(const char *line, int n) {
       long local = json_int(&d, t, 0);
       if (local < 100000000L) return replyError("local must be seconds since 1 Jan 2020");
       timeKeep.set((uint32_t)local, now, TimeKeep::PHONE);
-      proto_set_time(&P, now, ((uint64_t)local + 1577836800ull) * 1000ull);
+      // The time slots follow it too, but not while a peer is locked: moving them would lose the lock
+      bool locked = false;
+      for (int i = 0; i < P.npeer; i++) locked |= P.peer[i].has_sess && P.peer[i].reached;
+      if (!locked) proto_set_time(&P, now, ((uint64_t)local + 1577836800ull) * 1000ull);
     }
     startOk(&w);
     jw_key_obj(&w, "time"); jw_bool(&w, "known", timeKeep.known()); if (timeKeep.known()) jw_uint(&w, "local", timeKeep.local(now)); jw_end_obj(&w);
@@ -1116,6 +1134,26 @@ static void handleLine(const char *line, int n) {
     linkJson(&w, now);
     jw_end_obj(&w); return send(&w);
   }
+  if (!strcmp(cmd, "box")) {                                       // the black box: up to 4 pages as they are, and where it's up to
+    if (!box) return replyError("No black box: it needs the PSRAM");
+    const long from = json_int(&d, json_get(&d, 0, "page"), -1);
+    if (from >= BOX_PAGES) return replyError("page is 0 to 4095");
+    startOk(&w); jw_bool(&w, "on", box->on); jw_int(&w, "pages", BOX_PAGES); jw_int(&w, "next", box->at); jw_uint(&w, "seq", box->p.seq); jw_int(&w, "boot", box->p.boot);
+    jw_uint(&w, "up_ms", now); jw_uint(&w, "local", timeKeep.known() ? timeKeep.local(now) : 0); jw_uint(&w, "written", box->pages); jw_uint(&w, "failed", box->fails);
+    if (from >= 0) {
+      jw_arr(&w, "data");
+      for (int k = 0; k < 4 && from + k < BOX_PAGES; k++) if (boxRead(*box, (int)from + k))
+        for (int j = 0; j < 256; j += 64) jw_hex(&w, nullptr, (const uint8_t *)&box->t + j, 64);      // each page is 4 strings
+      jw_end_arr(&w);
+    }
+    jw_end_obj(&w); return send(&w);
+  }
+  if (!strcmp(cmd, "light") && json_get(&d, 0, "night_from") >= 0) {      // when the light is dim, in minutes since midnight. The same twice: never
+    const long a = json_int(&d, json_get(&d, 0, "night_from"), -1), b = json_int(&d, json_get(&d, 0, "night_to"), -1);
+    if (a < 0 || a > 1439 || b < 0 || b > 1439) return replyError("night_from and night_to are minutes since midnight, 0 to 1439");
+    if (a != cfg.nightFrom || b != cfg.nightTo) { cfg.nightFrom = (int)a; cfg.nightTo = (int)b; if (!saveConfig()) return replyError("Couldn't save that"); }
+    return replyOk();
+  }
   if (!strcmp(cmd, "light")) { long q = json_int(&d, json_get(&d, 0, "quiet"), 0); if (q > 60) q = 60; lightQuietUntil = q ? (now + q * 1000) | 1 : 0; return replyOk(); }
   if (!strcmp(cmd, "blink")) {
     char nd[16] = "";
@@ -1141,7 +1179,7 @@ static void handleLine(const char *line, int n) {
     jw_key_obj(&w, "me"); jw_str(&w, "light", lightNow(now)); jw_end_obj(&w);
     jw_end_obj(&w); return send(&w);
   }
-  if (!strcmp(cmd, "reboot")) { replyOk(); hw_restart(); return; }
+  if (!strcmp(cmd, "reboot")) { replyOk(); boxKeep(); hw_restart(); return; }
   if (!strcmp(cmd, "reset")) {
     blankCfg(cfg);
     allOutputsOff();
@@ -1400,7 +1438,8 @@ int lorat_line_waiting(void) { return lineN > 0; }
 
 #define JSON_WORK 6000
 #define CHAT_WORK ((JSON_WORK + sizeof(chat_t) + 7) & ~(size_t)7)
-static_assert(CHAT_WORK + sizeof(Reports) <= LORAT_WORK, "room for the reports");
+#define BOX_WORK ((CHAT_WORK + sizeof(Reports) + 7) & ~(size_t)7)
+static_assert(BOX_WORK + sizeof(Box) <= LORAT_WORK, "room for the reports and the black box");
 // What a report is made from, kept up to date between them
 static void reportKeep(uint32_t now) {
   if (!reports) return;
@@ -1522,6 +1561,9 @@ void lorat_init(const rx_mem_t *mem, void *work) {
   uint8_t mac[6]; hw_mac(mac);
   nodeId = (uint32_t)mac[2] << 24 | mac[3] << 16 | mac[4] << 8 | mac[5];
   idHex(nodeId, me);
+  timeKeep.forget();
+  box = reports ? (Box *)((char *)work + BOX_WORK) : nullptr;
+  if (box) boxStart(*box, hw_ms());
   loadSaved();
   applyConfig();     // outputs off first, before anything can switch them
 }
@@ -1540,6 +1582,33 @@ static void savePeerCrystals(uint32_t now) {
     }
   if (changed) { crystalsAt = now | 1; saveConfig(); }
 }
+
+// The black box: a row every 5 s once there's a peer to talk to, and a page to flash when nothing is being sent or read.
+static uint8_t since(uint32_t v, uint32_t &was) { const uint32_t d = v - was; was = v; return (uint8_t)(d > 255 ? 255 : d); }
+static void boxPoll(uint32_t now) {
+  if (!box || !box->on || !linkUp || !P.npeer) return;
+  static uint32_t sent IN_SRAM2, read IN_SRAM2, missed IN_SRAM2, heard IN_SRAM2, turn IN_SRAM2;
+  if (boxFull(*box)) {
+    if (A.tx_due || A.expecting || A.ch.rx.reading || air_news(&A)) return;
+    boxWrite(*box, now, timeKeep.known() ? timeKeep.local(now) : 0, (uint16_t)versionEnd());
+  }
+  if ((int32_t)(now - box->next) < 0) return;
+  box->next = now + BOX_ROW_MS;
+  const int i = (int)(turn++ % (uint32_t)P.npeer);
+  const peer_t &q = P.peer[i];
+  BoxRow r;
+  r.up_s = now / 1000;
+  const int c = lastTemp / 10; r.temp_c = (int8_t)(c < -127 ? -127 : c > 127 ? 127 : c);
+  r.snr2 = cap8(q.snr2_rx);
+  const int32_t g = q.has_xtal ? q.xtal_hz / 2 : 0; r.gap_2hz = (int16_t)(g > 32767 ? 32767 : g < -32767 ? -32767 : g);
+  r.tuned = (int8_t)(A.tuned > 127 ? 127 : A.tuned < -127 ? -127 : A.tuned);
+  r.flags = (uint8_t)((q.has_sess ? 1 : 0) | (q.has_sess && q.reached ? 2 : 0) | (q.has_xtal ? 4 : 0) | (timeKeep.known() ? 8 : 0) | (tooHot ? 16 : 0) | (cfg.slow ? 32 : 0) | (i & 3) << 6);
+  r.sent = since(A.sent_msgs + A.sent_answers, sent); r.read = since(A.answers_read, read); r.missed = since(A.answers_missed, missed);
+  r.heard = since(P.heard, heard); r.drops = cap8((long)q.drops); r.gain = cap8(gainNow());
+  boxAdd(*box, r);
+}
+
+static void boxKeep() { if (box && box->on) boxWrite(*box, hw_ms(), timeKeep.known() ? timeKeep.local(hw_ms()) : 0, (uint16_t)versionEnd()); }
 
 // Chat goes when nothing else wants to: after inputs, tools and tests, and only to a board that's locked. Until then it waits.
 static uint32_t chatAt;                              // a short break between parts, so other messages, and the other board, get a turn
@@ -1628,6 +1697,15 @@ static const char *lightNow(uint32_t now) {
   }
   return dropped ? "dropped" : looking ? "looking" : half ? "half" : "locked";
 }
+// Dim at night, if this board knows the time: about an eighth, and never quite off, so a fault still shows
+static bool night(uint32_t now) {
+  const int m = timeKeep.minuteOfDay(now), a = cfg.nightFrom, b = cfg.nightTo;
+  return m >= 0 && a != b && (a < b ? m >= a && m < b : m >= a || m < b);
+}
+static void lamp(uint32_t now, int r, int g, int b) {
+  if (night(now)) { r = (r + 7) / 8; g = (g + 7) / 8; b = (b + 7) / 8; }
+  hw_led((uint8_t)r, (uint8_t)g, (uint8_t)b);
+}
 static void lightShow(uint32_t now) {
   static uint32_t heard, flash;
   if (P.heard != heard) { heard = P.heard; flash = (now + 150) | 1; }
@@ -1636,17 +1714,35 @@ static void lightShow(uint32_t now) {
   if (!strcmp(s, "find")) { const int v = now % 200 < 100 ? 40 : 0; hw_led(v, v, v); }
   else if (!strcmp(s, "input")) peekLight(now);
   else if (!strcmp(s, "off")) hw_led(0, 0, 0);
-  else if (!strcmp(s, "radio")) hw_led(slow ? 30 : 0, 0, 0);
-  else if (!strcmp(s, "unset")) hw_led(slow ? 22 : 0, 0, slow ? 30 : 0);
-  else if (!strcmp(s, "hot")) { const uint32_t x = now % 2000; hw_led(x < 150 || (x >= 300 && x < 450) ? 40 : 0, 0, 0); }
-  else if (!strcmp(s, "restarting")) { const bool on = (bye.at - now) % 1000 > 700; hw_led(on ? 30 : 0, on ? 30 : 0, on ? 30 : 0); }   // once a second
-  else if (flash && (int32_t)(now - flash) < 0) hw_led(30, 30, 30);       // a message came in, over the ones below
-  else if (!strcmp(s, "dropped")) { const bool on = now % 300 < 150; hw_led(on ? 45 : 0, on ? 15 : 0, 0); }
-  else if (!strcmp(s, "looking")) hw_led(0, 0, slow ? 35 : 0);
-  else if (!strcmp(s, "half")) { const bool g = now % 1000 < 500; hw_led(0, g ? 20 : 0, g ? 0 : 35); }
-  else hw_led(0, 14, 0);
+  else if (!strcmp(s, "radio")) lamp(now, slow ? 30 : 0, 0, 0);
+  else if (!strcmp(s, "unset")) lamp(now, slow ? 22 : 0, 0, slow ? 30 : 0);
+  else if (!strcmp(s, "hot")) { const uint32_t x = now % 2000; lamp(now, x < 150 || (x >= 300 && x < 450) ? 40 : 0, 0, 0); }
+  else if (!strcmp(s, "restarting")) { const bool on = (bye.at - now) % 1000 > 700; lamp(now, on ? 30 : 0, on ? 30 : 0, on ? 30 : 0); }   // once a second
+  else if (flash && (int32_t)(now - flash) < 0) lamp(now, 30, 30, 30);       // a message came in, over the ones below
+  else if (!strcmp(s, "dropped")) { const bool on = now % 300 < 150; lamp(now, on ? 45 : 0, on ? 15 : 0, 0); }
+  else if (!strcmp(s, "looking")) lamp(now, 0, 0, slow ? 35 : 0);
+  else if (!strcmp(s, "half")) { const bool g = now % 1000 < 500; lamp(now, 0, g ? 20 : 0, g ? 0 : 35); }
+  else lamp(now, 0, 14, 0);
 }
 
+// A board that was given the time by a phone or a PC tells its peers: a little after each lock, as they may have restarted, and twice a day.
+#define CLOCK_WAIT_MS 30000u
+#define CLOCK_AGAIN_MS 600000u
+#define CLOCK_KEEP_MS 43200000u
+static void clockPoll(uint32_t now) {
+  static uint32_t told[PROTO_PEERS] IN_SRAM2, lock[PROTO_PEERS] IN_SRAM2;      // when each was last told, and which lock that was in
+  if (timeKeep.from() != TimeKeep::PHONE || !linkUp || !radioUp || tooHot || !proto_free(&P) || tool.waiting || trial.on) return;
+  for (int i = 0; i < P.npeer; i++) {
+    const peer_t &q = P.peer[i];
+    if (!q.has_sess || !q.reached || q.lock_state != 2 || (int32_t)(now - q.lock_from_ms - q.lock_took_ms) < (int32_t)CLOCK_WAIT_MS) continue;
+    const uint32_t ago = now - told[i];
+    if (told[i] && ago < (lock[i] == q.lock_from_ms ? CLOCK_KEEP_MS : CLOCK_AGAIN_MS)) continue;
+    const uint32_t t = timeKeep.local(now);
+    const uint8_t m[5] = {B_CLOCK, (uint8_t)(t >> 24), (uint8_t)(t >> 16), (uint8_t)(t >> 8), (uint8_t)t};
+    if (proto_send(&P, i, m, sizeof m, now)) { told[i] = now | 1; lock[i] = q.lock_from_ms; }
+    return;
+  }
+}
 // Called between the radio's runs: inputs, outputs, tools, the clock. The radio itself is air_poll (main.c).
 void lorat_loop(void) {
   uint32_t now = hw_ms();
@@ -1677,6 +1773,7 @@ void lorat_loop(void) {
   reportKeep(now);
   chatPoll(now);
   P.check_on = !tooHot;
+  clockPoll(now);
   levelsPoll(now);
   autoPoll(now);
   if (!tooHot) levelsPing(now);
@@ -1711,6 +1808,7 @@ void lorat_loop(void) {
   runPoll(range, now, "range");
   runPoll(lt, now, "long");
   savePeerCrystals(now);
+  boxPoll(now);
   byePoll(now);
   P.status_byte = 0 | (missingWatch.any(now) ? 1 : 0) << 2 | (cfg.nOut && outOn[0]) << 4;
   lightShow(now);

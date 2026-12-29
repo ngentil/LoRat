@@ -166,9 +166,20 @@ static int tried(const air_t *a, int k, int attempt) {
       (q->snr2_rx < CLEAR_SNR2 || (int32_t)(raw_ms(a->ch.raw) - q->heard_ms) < (int32_t)PROTO_CHECK_MS * (a->slow ? 2 : 1))) return a->home[k];
   return a->home[k] + ((attempt == 2) == !q->down ? AIM : -AIM);
 }
+// An answer that's moved to us lands on our own channel, unless its sender is further off than an answer can be moved: then it falls short by the
+// rest. Before this it wasn't moved at all past the limit, and two boards whose figures were either side of it could never meet.
+// Near the limit our own figure may be a little out, so every other call also looks a bit further on (NEAR_LIMIT, in spots).
+#define NEAR_LIMIT 8
+static int short_by(const air_t *a, int k) {
+  const peer_t *q = &a->p->peer[k];
+  if (!q->has_xtal) return 0;
+  const int s = half_spots(q) / 2, far = s < 0 ? -s : s, over = far > PROTO_AIM_MOST ? far - PROTO_AIM_MOST : 0;
+  const int at = over + (far > PROTO_AIM_MOST - NEAR_LIMIT && (a->aim & 1) ? 5 : 0);
+  return s < 0 ? -at : at;
+}
 int air_tune(const air_t *a) {
   if (a->ch.rx.reading || a->expecting) return a->tuned;
-  if (a->tx_due && a->out.expect && a->out.centre) return 0;   // the answer to this one comes to us
+  if (a->tx_due && a->out.expect && a->out.centre) return short_by(a, a->out.peer);   // the answer to this one comes to us
   if (a->tx_due) return a->out.expect && a->p->peer[a->out.peer].has_xtal ? a->out.slot ? tried(a, a->out.peer, a->out.attempt) : aimed(a, a->out.peer) : a->tuned;   // ready for its answer
   if (a->meter_end || a->listen < 0) return 0;
   // a TX that's in touch with some of its RXs doesn't go looking all over for one that has gone quiet: it'd miss the others
@@ -497,7 +508,7 @@ void air_sent(air_t *a, uint64_t start_raw, uint64_t end_raw) {
   peer_t *q = &a->p->peer[a->out.peer];
   // An answer has no listen-up to find it by, so it can only be read once we know how far off the partner's crystal is. Until then
   // don't try: go on listening for a message of its own.
-  int shift = a->out.centre ? -2 * a->tuned : half_spots(q) - 2 * a->tuned;
+  int shift = a->out.centre ? 2 * (short_by(a, a->out.peer) - a->tuned) : half_spots(q) - 2 * a->tuned;
   if (q->has_xtal && !a->out.slot && !a->out.centre) shift += 2 * (aimed(a, a->out.peer) - a->home[a->out.peer]);   // the answer is looked for there, not where it was
   if (q->has_xtal && a->out.slot) shift += 2 * (tried(a, a->out.peer, a->out.attempt) - a->home[a->out.peer]);
   if ((!q->has_xtal && !a->out.centre) || shift < -LANES || shift > LANES - 1) { proto_no_answer(a->p, raw_ms(end_raw)); return; }

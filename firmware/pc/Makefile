@@ -59,6 +59,8 @@ test: all ratcomms_tests
 	TB_SLOW=1 ./twoboards heldback 7 1
 	TB_SLOW=1 ./twoboards cooling 9200 15 1
 	TB_SLOW=1 ./twoboards cooling -9200 15 2
+	TB_SLOW=1 TB_WHAT=2 TB_XTAL=28000 TB_THINK=30500 TB_MAX=120 ./twoboards again 3 5
+	TB_SLOW=1 TB_WHAT=1 TB_XTAL=31000 TB_MAX=200 ./twoboards again 3 5
 	./twoboards wrap
 	TB_SLOW=1 ./twoboards wrap
 	./twoboards powercut

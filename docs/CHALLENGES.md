@@ -2,7 +2,7 @@
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
 
-What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 29 December 2026, and each entry links to them.
+What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 30 December 2026, and each entry links to them.
 
 By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. The longest lock so far is about 15 hours. A strong signal used to be read worse than a faint one, which was a fault in our own receiver ([43](#43-a-strong-signal-was-read-worse-than-a-faint-one)). The receiver's filter had been wide open all along, and narrowing it made one board hear much better ([33](#33-the-receive-filter-was-wide-open)). A first lock, with neither knowing where the other was, took nearly 11 minutes. Since then two more faults have been fixed, and all of the latest 18 took under 2, both indoors ([35](#35-the-first-answer-went-out-too-late)). With one board in a parked car, they reached about 60 metres. Carried on foot, about 180, and 250 was the very edge ([32](#32-the-lock-drops-when-the-car-drives-off)). Each entry says how far its fix has been checked:
 
@@ -61,8 +61,8 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 46 | [Both boards tried again at the same moment](#46-both-boards-tried-again-at-the-same-moment) | Fix simulated |
 | 47 | [The RSSI doesn't follow the power](#47-the-rssi-doesnt-follow-the-power) | Open: the first fix didn't work on real boards |
 | 48 | [Old recordings could break a lock](#48-old-recordings-could-break-a-lock) | Partly fixed, simulated |
-| 49 | [Cold air moved the frequency](#49-cold-air-moved-the-frequency) | Fixed in simulation. Not on a board yet |
-| 50 | [Clear calls, but the answers weren't read](#50-clear-calls-but-the-answers-werent-read) | Open. Seen once on two boards |
+| 49 | [Cold air moved the frequency](#49-cold-air-moved-the-frequency) | Fixed in simulation. On the TX only |
+| 50 | [Clear calls, but the answers weren't read](#50-clear-calls-but-the-answers-werent-read) | A fault that fits is fixed in simulation. On the TX only |
 
 ## The radio
 
@@ -1149,15 +1149,32 @@ Commit: [`63a25ae`](https://github.com/ngentil/LoRat/commit/63a25ae)
 - **Looking either side after any two misses.** Just after a first lock, tries can miss for other reasons, and then good answers were missed too. A peer that was heard a moment ago can't have drifted far, so now it waits.
 - **Letting a message move a board 1.8 kHz at any time.** Someone could jam a few real messages and play them back somewhere else, and the pair took 22 to 107 seconds to find each other again. The limit now depends on the time since the last message, and the board remembers where its peer was before. Four of those in a row now cost about a second in normal mode, and 23 to 34 in slow. That's still slower than 0.1.56, at 2 to 4.
 
-**Still open.** It hasn't been on a real board. The boards now log their temperature and frequency day and night, and [the spreadsheets](https://github.com/ngentil/LoRat/tree/data) are updated about once a day. That should show how much of the drift really is temperature. Whether this is part of why the lock drops when a car drives off isn't known either.
+**Still open.** It's on the TX only, and hasn't been out in the cold. The boards now log their temperature and frequency day and night, and [the spreadsheets](https://github.com/ngentil/LoRat/tree/data) are updated about once a day. That should show how much of the drift really is temperature. Whether this is part of why the lock drops when a car drives off isn't known either.
 
 ### 50. Clear calls, but the answers weren't read
 
 **Problem.** Late in the same walk the lock took 240 seconds to come back. In the last two and a half minutes of that, the TX heard the RX call "lost" six times, all clearly, with an SNR score of 78 to 126 out of 128. It answered each one. The RX didn't use the first five answers.
 
-**Cause.** Not known. The offset was 27.5 to 28.8 kHz, and an answer can only be moved by 29.3 kHz at most, so being close to that limit may matter. Or the RX simply didn't hear them, as that was the weak way that evening.
+**Cause.** There's a real fault that fits, but it can't be proven, as the RX's own figures weren't saved. A board that calls "lost" can ask for the answer to be moved to its own frequency, and an answer can be moved by 29.3 kHz at most. If the boards were further apart than that, the answer wasn't moved at all. Each board went by its own figure for the offset. So if one thought they were just inside the limit and the other just past it, the answer went to one place and was listened for in another, every time. On the walk the offset had just been past 29.3 kHz, and was coming back.
 
-**Next.** Try relocks in simulation with offsets up to and past the limit.
+**In simulation,** slow mode at 5 dB, before the fix:
+
+- **28.0 kHz apart, and the RX believes 30.5:** not back in 10 minutes.
+- **31.0 kHz apart, and the RX believes 28.8:** back in 48 and 196 seconds.
+- **31.0 kHz apart, both right, and the RX restarts:** 92 seconds.
+
+**Fix.** An answer is now moved as far as it can be, even when that isn't all the way, and the board that asked listens where that would land. Close to the limit, every other call also listens 2.3 kHz further on. A board that hears a "lost" from a peer that far off may also call back, which doesn't depend on the figures.
+
+**In simulation, with the fix:** 16 to 49 seconds, 2 to 59, and 18 to 52, in that order. Boards closer together relock as quickly as before. All 102 checks pass, and it stands up to recorded calls as well as the last version.
+
+**What didn't work.**
+
+- **Taking turns between the two places** near the limit. A pair that agreed took 43 seconds instead of about 16, and one 31 kHz apart took 205.
+- **My first test of it.** It gave the RX the wrong sign, so it believed -29.8 kHz when it was +28.0. Those results were thrown away and done again.
+
+**Update both boards.** Past 29.3 kHz a board with the fix and one without can't read each other's moved answers.
+
+**Still open.** The fix is on the TX only so far, and hasn't had a walk. The next walk's figures will be saved by each board itself: see the [black box](../firmware/README.md#the-black-box).
 
 ### 12. App and build faults
 

@@ -181,11 +181,11 @@ static uint32_t next_call(proto_t *p) { return p->stretch * (p->tx ? 1200 + rnd3
 // Just after a drop: the RX calls as usual, and the TX leaves it room.
 static uint32_t quick_call(proto_t *p) { return p->tx ? p->stretch * (1200 + rnd32(p) % 1800) : next_call(p); }
 
-// How far off this peer is, in whole spots. 127: too far to move an answer to it, or not known
+// How far to move an answer to this peer, in whole spots: as far off as it is, or as far as the radio can. 127: not known
 static int spots_off(const peer_t *q) {
   if (!q->has_xtal) return 127;
   const int s = (int)((q->xtal_hz * 1000LL + (q->xtal_hz < 0 ? -SPOT_MHZ : SPOT_MHZ) / 2) / SPOT_MHZ);
-  return s > PROTO_AIM_MOST || s < -PROTO_AIM_MOST ? 127 : s;
+  return s > PROTO_AIM_MOST ? PROTO_AIM_MOST : s < -PROTO_AIM_MOST ? -PROTO_AIM_MOST : s;
 }
 
 // We've answered its "lost", and it has had time to use the answer, but it hasn't.
@@ -344,7 +344,7 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
     }
   } else { p->slot = 0; p->number = 0; }
   air->send = 1; air->expect = 1; air->peer = p->cur;
-  air->centre = p->lost_msg && !(p->attempt & 1) && (!q->has_xtal || spots_off(q) != 127);
+  air->centre = p->lost_msg && !(p->attempt & 1);
   air->nsym = proto_symbols(p, p->cur, "message", p->slot, p->number, p->attempt, p->msg, p->len, 0, 0, p->lost_msg, air->spots);
   air->slot = p->slot; air->number = p->number; air->attempt = p->attempt;
   memcpy(air->msg, p->msg, p->len); air->len = p->len;
@@ -478,13 +478,15 @@ void proto_heard(proto_t *p, int peer, const uint8_t *msg, int len, int number, 
     const int off = spots_off(q), aim = !(attempt & 1) && off != 127;   // it's listening on its own frequency, and we can answer there
     // With the pilot carrier on: call straight back, while it's listening. It can't read an answer until it has found us, but it can find a "lost". The
     // next one gets an answer, so two boards doing this don't call each other back for ever.
-    if (!aim && p->hurry && !(q->asks++ & 1) && (!p->busy || (p->lost_msg && !p->waiting))) {
+    // The same goes for one so far off that an answer can't be moved all the way: if it doesn't know how far, it can't tell where the answer falls.
+    const int sure = aim && off < PROTO_AIM_MOST && off > -PROTO_AIM_MOST;
+    if (!sure && p->hurry && !(q->asks++ & 1) && (!p->busy || (p->lost_msg && !p->waiting))) {
       q->call_back = 1; p->busy = 0; p->due_ms = now_ms; p->cur = (peer + p->npeer - 1) % p->npeer;
       return;
     }
     // It keeps asking, so it can't read our answers: it may not have found us yet. It listens as soon as it has asked, so that's the best
     // time for a "lost" of our own. Only every other time, on average: two boards both doing this must still answer each other.
-    if (!aim && UNPROVEN(p, q, now_ms) && (rnd32(p) & 1) && (!p->busy || (p->lost_msg && !p->waiting))) {
+    if (!sure && UNPROVEN(p, q, now_ms) && (rnd32(p) & 1) && (!p->busy || (p->lost_msg && !p->waiting))) {
       p->busy = 0; p->due_ms = now_ms; p->cur = (peer + p->npeer - 1) % p->npeer;      // proto_poll starts with the one after cur
       return;
     }

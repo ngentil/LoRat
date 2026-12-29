@@ -3,3 +3,5 @@
 settings,   data, 0x40,     0x9000,   0x2000
 phy_init,   data, phy,      0xf000,   0x1000
 factory,    app,  factory,  0x10000,  0x200000
+# The black box (src/box.h): what the board saw, for walks
+blackbox,   data, 0x41,     0x210000, 0x100000

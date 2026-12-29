@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The board's console on a simulated board: settings, pins, safety rules, and the Ratcomms commands it can't do.
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "lorat_board.h"
 #include "hw.h"
@@ -264,6 +265,61 @@ static void levels_test(void) {
 }
 
 // Full reports: a board's own answer, asking for one from each peer in turn, what's kept, and firmware too old to know the question.
+// The time of day: given over USB, passed on to a peer, taken from one, and the light dim at night
+static int sum(void) { light(); int most = 0; for (int i = 0; i < 200; i++) { fake_ms += 10; lorat_loop(); const int v = fake_led[0] + fake_led[1] + fake_led[2]; if (v > most) most = v; } return most; }
+static void clock_test(void) {
+  proto_t *p = lorat_air()->p; peer_t *q = &p->peer[0]; uint8_t a[MAXLEN + 2];
+  const uint32_t noon = 2546u * 86400u + 12 * 3600, late = noon + 9 * 3600, early = noon + 18 * 3600;    // noon, 9 pm, 6 am
+  #define PUT(t) {B_CLOCK, (uint8_t)((t) >> 24), (uint8_t)((t) >> 16), (uint8_t)((t) >> 8), (uint8_t)(t)}
+  const uint8_t n[5] = PUT(noon), l[5] = PUT(late), e[5] = PUT(early), bad[5] = {B_CLOCK, 0, 0, 0, 1};
+  CHECK(p->act(p, 0, bad, 5, a) == 1 && a[0] == ANS_REFUSED);
+  CHECK(p->act(p, 0, n, 4, a) == 0);
+  const int unknown = sum();                                                // no time yet: never dim
+  CHECK(p->act(p, 0, n, 5, a) == 1 && a[0] == ANS_DONE); const int day = sum();
+  CHECK(p->act(p, 0, l, 5, a) == 1); const int dim = sum();
+  CHECK(p->act(p, 0, e, 5, a) == 1); const int dawn = sum();
+  CHECK(unknown == day && dim > 0 && dim * 4 < day && dawn == dim);         // dim, but never off
+  cmd("{\"cmd\":\"light\",\"night_from\":0,\"night_to\":0}"); CHECK(has("\"ok\":true")); CHECK(sum() == day);      // the same: never dim
+  cmd("{\"cmd\":\"light\",\"night_from\":1440}"); CHECK(has("\"ok\":false"));
+  cmd("{\"cmd\":\"light\",\"night_from\":1200,\"night_to\":420}"); CHECK(has("\"ok\":true")); CHECK(sum() == dim);
+  // passed on by a peer: this board doesn't pass it on again
+  q->has_sess = q->reached = 1; q->lock_state = 2; q->lock_from_ms = fake_ms; q->lock_took_ms = 0; q->heard_ms = fake_ms; p->busy = 0;
+  // given over USB while locked: the slots stay put, and the peer is told once, 30 s in
+  const uint32_t at = p->clock_at; char c[60]; snprintf(c, sizeof c, "{\"cmd\":\"time\",\"local\":%u}", (unsigned)noon);
+  cmd(c); CHECK(has("\"known\":true") && p->clock_at == at);
+  int told = 0; for (int i = 0; i < 1200; i++) { fake_ms += 100; q->heard_ms = fake_ms; q->has_sess = q->reached = 1; lorat_loop(); if (p->busy && p->msg[0] == B_CLOCK) { told++; if (i < 290) told = 99; } p->busy = 0; }
+  CHECK(told == 1);
+  CHECK(p->act(p, 0, l, 5, a) == 1); CHECK(sum() >= 14);                    // a peer never moves a time given over USB
+}
+// The black box: rows go to flash, and a restart, or the power going half way through a page, loses only the newest
+extern uint8_t fake_box[]; extern int fake_box_cut;
+static int num_of(const char *key) { char k[24]; snprintf(k, sizeof k, "\"%s\":", key); const char *p = strstr(fake_out, k); return p ? atoi(p + strlen(k)) : -1; }
+static int magics(int pages) { int n = 0; for (int i = 0; i < pages; i++) n += !memcmp(fake_box + i * 256, "BOX1", 4); return n; }
+static void box_test(void) {
+  uint32_t *work = json_work; rx_mem_t mem = {{0}, 0, 0, 0, 0, 0, 0};
+  for (int t = 0; t < SLOTS; t++) mem.tab[t] = t_tab[t];
+  mem.next = t_next; mem.lost = t_lost; mem.sum = t_sum; mem.looks = t_looks; mem.tone = t_tone;
+  fake_radio = 1; lorat_init(&mem, work);
+  cmd("{\"cmd\":\"config\",\"config\":{\"name\":\"rx\",\"role\":\"RX\",\"group\":\"0a0b0c0d\",\"key\":\"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\",\"lorat\":{\"peers\":[\"11111111\"],\"slow\":true}}}");
+  memset(fake_box, 0xFF, 4096 * 256);
+  lorat_init(&mem, work); lorat_air()->tx_due = 0;
+  cmd("{\"cmd\":\"box\"}"); CHECK(has("\"ok\":true") && num_of("next") == 0 && num_of("boot") == 1);
+  lorat_air()->tx_due = 1; loops(80000); CHECK(magics(16) == 0);            // never while something is being sent
+  lorat_air()->tx_due = 0; loops(200000);
+  const int n = magics(64); CHECK(n >= 3 && n <= 4);
+  cmd("{\"cmd\":\"box\",\"page\":0}"); CHECK(num_of("next") == n && has("\"data\":[\"424f5831"));
+  // the power goes while a page is being written: it's skipped, and the next one goes after it
+  fake_box_cut = 100; loops(75000); fake_box_cut = -1;
+  lorat_init(&mem, work); cmd("{\"cmd\":\"box\"}"); CHECK(num_of("next") == n + 1 && num_of("boot") == 2 && num_of("seq") == n);
+  // round the ring and past its end, restarting now and then: it always carries on from the newest
+  int at = n + 1, seq = n;
+  for (int i = 0; i < 4200; i++) {
+    for (int k = 0; k < 14; k++) { fake_ms += 5000; lorat_loop(); }
+    if (i % 700 == 699) { loops(200); cmd("{\"cmd\":\"box\"}"); at = num_of("next"); seq = num_of("seq"); lorat_init(&mem, work); cmd("{\"cmd\":\"box\"}"); CHECK(num_of("next") == at && num_of("seq") == seq); }
+  }
+  CHECK(seq > 4096 && magics(4096) >= 4080);
+  loops(20000); const uint32_t was = num_of("seq"); cmd("{\"cmd\":\"reboot\"}"); lorat_init(&mem, work); cmd("{\"cmd\":\"box\"}"); CHECK((uint32_t)num_of("seq") > was);   // asked to restart: the last rows are kept
+}
 static void report_test(void) {
   proto_t *p = lorat_air()->p;
   uint8_t a[MAXLEN], q0[4] = {B_REPORT, 0, 60, 90}, q1[4] = {B_REPORT, 1, 60, 90}, q2[2] = {B_REPORT, 2};
@@ -506,9 +562,11 @@ int main(void) {
   settle_test();
   levels_test();
   light_test();
+  clock_test();
   restart_test();
   chat_test();
   report_test();
+  box_test();
   if (!fails) printf("console tests passed\n");
   return fails != 0;
 }

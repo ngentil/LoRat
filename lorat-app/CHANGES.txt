@@ -3,6 +3,12 @@
 # By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at RX gain 35 to 40. Only the owner marks something as tested.
 
 In simulation only. Only the owner marks something as tested
+Fixed: two boards that disagreed about how far apart their frequencies are could stay out of touch for 10 minutes or more. Update both boards
+New: the board's light goes dim at night, from 8 PM to 7 AM. Change the hours on the page that says what the light means
+New: each board keeps a black box of its last 90 hours, through restarts, to find out why a lock dropped. It's read on a computer for now
+New: a board that's given the time, by this phone or a PC, passes it on to the other board
+
+In simulation only. Only the owner marks something as tested
 Fixed: going from a warm room into the cold could lose the lock, as a board's frequency moves when it cools. Boards now keep up with it. If you have 0.1.56, update: it was worse at this
 
 In simulation only. Only the owner marks something as tested

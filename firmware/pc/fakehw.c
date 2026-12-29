@@ -33,6 +33,13 @@ int fake_led[3];
 void hw_led(uint8_t r, uint8_t g, uint8_t b) { fake_led[0] = r; fake_led[1] = g; fake_led[2] = b; }
 int hw_settings_load(char *buf, int cap) { if (fake_settings_n >= cap) return 0; memcpy(buf, fake_settings, fake_settings_n); return fake_settings_n; }
 int hw_settings_save(const char *buf, int n) { if (n >= (int)sizeof fake_settings) return 0; memcpy(fake_settings, buf, n); fake_settings_n = n; return 1; }
+uint8_t fake_box[BOX_PAGES * 256]; int fake_box_cut = -1;   // like the real thing: writing can only clear bits, and clearing 4 KB sets them. cut: the power goes this far in
+int hw_box_read(uint32_t off, void *buf, int n) { memcpy(buf, fake_box + off, n); return 1; }
+int hw_box_write(uint32_t off, const void *buf, int n, int erase) {
+  if (erase) memset(fake_box + off, 0xFF, 4096);
+  for (int i = 0; i < n && i != fake_box_cut; i++) fake_box[off + i] &= ((const uint8_t *)buf)[i];
+  return 1;
+}
 int fake_radio;                         // 1: there's a radio and PSRAM
 int hw_radio_ok(void) { return fake_radio; }
 int hw_psram_ok(void) { return fake_radio; }

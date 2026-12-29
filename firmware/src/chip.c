@@ -92,10 +92,10 @@ SLOW static uint32_t crc32(const uint8_t *p, int n) {
 static uint32_t set_buf[1024] __attribute__((section(".bss2")));   // SRAM2: on the chip, so it can be read while the flash can't. The key passes through it
 // Flash can't be read through the cache while it's being written: both caches are suspended around the ROM calls, and
 // this runs from RAM. Core 1 is waiting in its own RAM loop.
-static int __attribute__((noinline)) flash_write_sector(uint32_t addr, const uint32_t *data, int len) {
+static int __attribute__((noinline)) flash_write_sector(uint32_t addr, const uint32_t *data, int len, int erase) {
   uint32_t ic = Cache_Suspend_ICache(), dc = Cache_Suspend_DCache();
   esp_rom_spiflash_unlock();
-  int ok = esp_rom_spiflash_erase_sector(addr / 4096) == ESP_ROM_SPIFLASH_RESULT_OK &&
+  int ok = (!erase || esp_rom_spiflash_erase_sector(addr / 4096) == ESP_ROM_SPIFLASH_RESULT_OK) &&
            esp_rom_spiflash_write(addr, data, (len + 3) & ~3) == ESP_ROM_SPIFLASH_RESULT_OK;
   // The data cache is not emptied: it holds the PSRAM's newest words, and nothing in it comes from the settings.
   Cache_Resume_DCache(dc);
@@ -136,10 +136,23 @@ SLOW int hw_settings_save(const char *buf, int n) {
   memcpy((uint8_t *)set_buf + sizeof h, buf, n);
   // the older copy is written: a power cut while writing leaves the newer one
   uint32_t addr = (set_seq & 1) ? SET_A : SET_B;
-  int ok = flash_write_sector(addr, set_buf, (int)sizeof h + n);
+  int ok = flash_write_sector(addr, set_buf, (int)sizeof h + n, 1);
   memset(set_buf, 0, sizeof set_buf);
   if (ok) set_seq++;
   return ok;
+}
+#define BOX_AT 0x210000u         // just past the app's partition (partitions.csv)
+SLOW static int box_ok(uint32_t off, int n) { return n > 0 && n <= 256 && !(off & 255) && off < BOX_PAGES * 256u; }
+SLOW int hw_box_read(uint32_t off, void *buf, int n) {
+  if (!box_ok(off, n)) return 0;
+  const int ok = flash_read(BOX_AT + off, set_buf, n);
+  memcpy(buf, set_buf, n);
+  return ok;
+}
+SLOW int hw_box_write(uint32_t off, const void *buf, int n, int erase) {
+  if (!box_ok(off, n) || (erase && (off & 4095))) return 0;
+  memcpy(set_buf, buf, n);
+  return flash_write_sector(BOX_AT + off, set_buf, n, erase);
 }
 
 // ---- the SHA unit -----------------------------------------------------------------------------------------------------

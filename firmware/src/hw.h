@@ -24,6 +24,10 @@ void hw_led(uint8_t r, uint8_t g, uint8_t b); // the board's own light (GPIO48 o
 // settings: one block, kept through a power cut (two copies)
 int hw_settings_load(char *buf, int cap);     // length, or 0 if there are none
 int hw_settings_save(const char *buf, int n); // 1 when saved
+// the black box (box.h): 1 MB of flash past the app. off and n in bytes, 256 at a time
+#define BOX_PAGES 4096
+int hw_box_read(uint32_t off, void *buf, int n);
+int hw_box_write(uint32_t off, const void *buf, int n, int erase);   // erase: clear the 4 KB that starts here first
 // the radio
 int hw_radio_ok(void);
 int hw_psram_ok(void);

@@ -62,12 +62,26 @@ The fast RAM is nearly full. Anything new should go in flash or PSRAM. `build/fi
 ## Being tried
 
 - **The light:** steady green is locked, slow blue is looking, blue and green in turn is waiting to be heard, fast orange is a dropped lock, slow purple is not set up, slow red is a radio that didn't start, and two red flashes is too hot. A white blink each second is counting down to a restart. A white flash is a message coming in.
+- **At night** the light is dim, from 8 PM to 7 AM. `{"cmd":"light","night_from":1200,"night_to":420}` changes the hours, in minutes since midnight. The same number twice means never. It needs the time: a phone or a PC gives it with `{"cmd":"time","local":...}`, in seconds since 1 January 2020 local time, and the board passes it on to its peers.
 - **Automatic power and gain** (`{"cmd":"set","lorat":{"auto":1}}`: 0 off, 1 watch, 2 on). Off as it comes, and best left off. See [PROTOCOL](../docs/PROTOCOL.md#automatic-power-and-gain).
 - **Restart and start from scratch** (`{"cmd":"lorat","do":"restart"}`, with `"who"` as `peer`, `me` or `both`, and `"scratch":1` to forget the frequencies too): see [PROTOCOL](../docs/PROTOCOL.md#restarting-a-peer)
 - **Full reports** (`{"cmd":"lorat","do":"reports"}`, with `"now":true` to ask every peer for one, or `"day":true` and a `"node"` for its last day). `{"cmd":"set","lorat":{"report_min":15}}` asks every 15 minutes. Off as it comes. Only tried on simulated boards: see [PROTOCOL](../docs/PROTOCOL.md#full-reports).
 - **The receive filter** is set to what the chip works out for itself at start-up. It used to be at its widest: see [the challenges log](../docs/CHALLENGES.md#33-the-receive-filter-was-wide-open). For tests, `{"cmd":"lorat","do":"receiver"}` says what the filter and gain stages are, and `"filter"` (0 to 60), `"coarse"` and `"fine"` change them until the next restart.
 - **A peer's power and gain** (`{"cmd":"lorat","do":"levels"}`, with `"dbm"` or `"gain"` to set them). A new setting goes back by itself if no ping is answered in 300 seconds: see [PROTOCOL](../docs/PROTOCOL.md#setting-a-peers-power-and-gain).
 - **The pilot carrier** (`{"cmd":"lorat","do":"pilot"}`, or its page in the app, which shows it live). Finds the peer with a plain tone in front of each "lost". A board that has never heard a peer starts it by itself, and stops once they're locked. Start it on both boards. It stops by itself after 10 minutes. See [the protocol](../docs/PROTOCOL.md#signal-acquisition).
+
+
+## The black box
+
+Each board saves what it sees every 5 seconds: the chip's temperature, how far apart the two frequencies are, the SNR, where it's listening, whether it's locked, and what was sent, heard and missed. It's kept through restarts and flat batteries, for about the last 90 hours the board was on. At most the newest 70 seconds are lost when the power goes.
+
+Read it over USB into a spreadsheet file, with the app closed:
+
+```
+python3 tools/blackbox.py /dev/ttyACM0 walk.csv
+```
+
+It holds no messages, names or keys. It does show when the board was on, and at what times if it knew them. Anyone holding the board can read it.
 
 ## Not done
 

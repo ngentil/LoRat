@@ -83,6 +83,7 @@ The first byte says what kind of message it is. This list is public and still a 
 | 245 to 247 | health, levels, restart | See below |
 | 248 | chat | Part of a longer text, see [chat](#chat) |
 | 249 | report | See [full reports](#full-reports) |
+| 250 | clock | The time of day, from a board that was given it. See [passing on the time](#passing-on-the-time) |
 | The rest | Spare, for later | |
 
 - **A board that doesn't know a byte answers "unknown"** and does nothing. So old boards cope when new names are added.
@@ -228,6 +229,12 @@ It averages four readings, then makes one change at most:
 - **All the numbers are in one list,** `auto_set`, and can be changed over USB without new firmware. The first ones are guesses. `{"cmd":"lorat","do":"auto"}` shows them, and the last 24 changes with the reason for each.
 - It doesn't tune its own numbers. That's done by hand, from logs.
 
+### Passing on the time
+
+A board given the time of day by a phone or a PC passes it on to its peers: byte 250, then 4 bytes, the seconds since 1 January 2020 in local time, big end first. It sends it once a peer has been locked for 30 seconds, again after a new lock (at most every 10 minutes), and otherwise twice a day.
+
+A board takes a peer's time only if no phone or PC has given it one itself, and doesn't pass that on again. The time slots don't follow it: they have their own, [above](#built-in-tools). Older firmware answers "unknown".
+
 ### Dummy messages
 
 Nobody without the key can read LoRat, but anyone with a receiver can see that *something* was sent. Over a few weeks that shows when people come and go. Dummy messages hide the real ones among fakes.
@@ -340,6 +347,8 @@ Two boards' crystals can put them up to 48 kHz apart, and a receiver only looks 
 2. In between, it sends its own "lost". It always sends on the channel itself.
 3. When it hears its peer, it remembers how far off that was and stays there. **It answers on the peer's own frequency,** by moving its tones across by what it has just measured.
 4. The peer doesn't know where this board is yet. But it listens on its own frequency for the answer, so it can read it. The answer to a "lost" has one byte more: how many spots it was moved, from -64 to 64. That tells the peer where this board is.
+
+**Further apart than that,** 64 spots or 29.3 kHz, the answer is moved the full 64 and falls short by the rest. A board that knows its peer is that far off listens where that lands. From 25.6 kHz, every other call listens 5 spots (2.3 kHz) further on, in case its own figure is a little out. Firmware up to 0.1.57 didn't move the answer at all past the limit, so update both boards.
 
 So one board hearing the other once is enough. This is for even tries of "lost" (the first, third and fifth). On odd tries the answer goes out on the board's own frequency with no extra byte, which is what firmware before 0.1.44 does and listens for. Newer firmware answers odd tries but, from the version after 0.1.51, doesn't send them. Peers more than 29 kHz apart only have the odd way, as the radio can't move its tones further. For those, a board goes on sending "lost" until the peer shows it can hear, by answering or by sending in the new session.
 
