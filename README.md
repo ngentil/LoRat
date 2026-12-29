@@ -129,6 +129,7 @@ These come from the boards' own logs, all in slow mode:
 - **Messages:** 750 of 750 answered two rooms apart, and 900 of 900 from a desk to a car parked about 20 metres away.
 - **Holding on:** the longest lock so far is about 15 hours with no drops. It was ended for an update.
 - **Range:** about 180 metres on foot, down a street of houses, with the TX indoors behind two walls and a garage door. At 250 it only locked now and then. From inside a parked car, with older firmware, it was about 60. That's one pair of boards with their own small antennas.
+- **Temperature:** two boards are logging their temperature against their frequency, clarity and missed tries, day and night. [The tables](https://github.com/ngentil/LoRat/tree/data) are updated about once a day.
 
 It hasn't been compared with ESP-NOW yet, and normal mode, which is four times as fast, hasn't read a message on a real board.
 

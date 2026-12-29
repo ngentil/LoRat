@@ -559,7 +559,7 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 
 <!-- every commit: written by tools/timeline.py -->
 
-138 so far, oldest first.
+139 so far, oldest first.
 
 ### 23 December 2026
 
@@ -719,3 +719,4 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 - [`1589e23`](https://github.com/ngentil/LoRat/commit/1589e23) Old recordings no longer work, lost locks come back faster, and boards take turns ([#44](#issue-44), [#45](#issue-45), [#46](#issue-46), [#47](#issue-47))
 - [`63a25ae`](https://github.com/ngentil/LoRat/commit/63a25ae) Old recordings no longer lead a locked board away or split a pair, and the docs match the boards ([#48](#issue-48))
 - [`f8a9809`](https://github.com/ngentil/LoRat/commit/f8a9809) A timeline: every issue, its cause, each fix and whether it worked, and every commit
+- [`d07fc53`](https://github.com/ngentil/LoRat/commit/d07fc53) A walk test: about 180 metres on foot, 250 at the very edge, and cold air moves the frequency
