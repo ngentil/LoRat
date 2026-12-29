@@ -12,7 +12,7 @@ static uint32_t bank[2][16384] __attribute__((aligned(16)));
 static uint8_t o1[2048] __attribute__((aligned(16))),o2[2048] __attribute__((aligned(16)));
 static uint32_t seed=1; static uint32_t dice(void){seed=seed*1664525+1013904223;return seed>>8;}
 int main(void){
-  dsp_config c={.r2=4,.format=0,.shift=4};
+  dsp_config c={.r2=4,.format=0,.shift=1};
   int bad=0,tot=0;
   for(int t=0;t<24;t++){
     for(int i=0;i<16384;i++){uint32_t w=dice(); if(t%4==1)w=(dice()&1)?0x7FDFF:0x80200; if(t%4==2)w=(i>>(t/4+2)&1)?0x7FDFF:0x80200; bank[0][i]=w|(dice()<<20); bank[1][i]=dice();}

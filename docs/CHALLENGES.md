@@ -61,8 +61,9 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 46 | [Both boards tried again at the same moment](#46-both-boards-tried-again-at-the-same-moment) | Fix simulated |
 | 47 | [The RSSI doesn't follow the power](#47-the-rssi-doesnt-follow-the-power) | Open: the first fix didn't work on real boards |
 | 48 | [Old recordings could break a lock](#48-old-recordings-could-break-a-lock) | Partly fixed, simulated |
-| 49 | [Cold air moved the frequency](#49-cold-air-moved-the-frequency) | Fixed in simulation. On the TX only |
-| 50 | [Clear calls, but the answers weren't read](#50-clear-calls-but-the-answers-werent-read) | A fault that fits is fixed in simulation. On the TX only |
+| 49 | [Cold air moved the frequency](#49-cold-air-moved-the-frequency) | Fixed in simulation. On both boards, not tried in the cold |
+| 50 | [Clear calls, but the answers weren't read](#50-clear-calls-but-the-answers-werent-read) | A fault that fits is fixed in simulation. On both boards, not proven |
+| 51 | [Faint signals were rounded away](#51-faint-signals-were-rounded-away) | Fixed in simulation. On the TX only |
 
 ## The radio
 
@@ -1174,7 +1175,32 @@ Commit: [`63a25ae`](https://github.com/ngentil/LoRat/commit/63a25ae)
 
 **Update both boards.** Past 29.3 kHz a board with the fix and one without can't read each other's moved answers.
 
-**Still open.** The fix is on the TX only so far, and hasn't had a walk. The next walk's figures will be saved by each board itself: see the [black box](../firmware/README.md#the-black-box).
+**Still open.** The fix is on both boards since 30 December, but hasn't had a walk. The next walk's figures will be saved by each board itself: see the [black box](../firmware/README.md#the-black-box).
+
+### 51. Faint signals were rounded away
+
+**Problem.** Close to the edge of its range, the simulated receiver needed a signal about 2 dB stronger than the sums said it should.
+
+**Cause.** The chip takes 16 million samples a second and adds them up into 250,000. Adding them up gives finer steps than the radio's own, and then the last four bits were dropped. That left noise only a step or two high, so a faint signal was partly lost to rounding. The setting had been there since the first version of the sample feed, with no reason written down.
+
+**Fix.** Only one bit is dropped now, so samples are eight times finer. The loudest possible signal still fits, with half the scale to spare. The way the boards talk hasn't changed, it's no more work for the chip, and a board with the fix works with one without. The signal strength readings are corrected to match.
+
+**In simulation,** slow mode, with noise as low as a real board's:
+
+- **Pings read at the edge (0 dB), between two half spots:** 63 of 89, up from 21 of 69. A radio with perfect samples read 68 of 95.
+- **The same, right on a half spot:** 78 of 97, up from 36 of 79. The perfect one read 97 of 106. That's 12 points short, and the pass mark was 10.
+- **Ten walks with a weak signal:** the boards locked in all ten, up from five. They had 3 drops of 2 seconds each, against 13 in the five that locked before.
+
+All 102 checks pass.
+
+**On real boards,** it's been on the TX since the morning of 30 December. The TX locked again in 10 seconds. In the 48 minutes after, it read 138 answers and missed 8, with no drops. In 45 minutes on the old code that morning, it read 124 and missed 10. So it does no harm, but two boards this close can't show whether it adds range.
+
+**What didn't work.**
+
+- **Keeping the bits one step later,** where the sample rate changes. It helped about half as much, as the rounding had already been done.
+- **The first build on the TX.** It changed the setting, but the chip's own fast version of that step (`sdr/dsp_fast.S`) has the number built in, so nothing was gained. The signal strength read 18 dB too low, which gave it away. The two are now changed together, and `tools/dsp_check.sh` fails if they differ.
+
+**Still open.** The rest of the gap seems to come from the radio's own steady offset (DC) leaking into the spots. And it needs a walk with the fix on both boards.
 
 ### 12. App and build faults
 
@@ -1204,6 +1230,7 @@ Commit: [`63a25ae`](https://github.com/ngentil/LoRat/commit/63a25ae)
 ## What we've taken from it
 
 - **Test both ends of the scale.** We tested how faint a signal could be read, and never how strong. For days a strong signal looked like a weak one ([43](#43-a-strong-signal-was-read-worse-than-a-faint-one)).
+- **A setting isn't proof.** The first try at [51](#51-faint-signals-were-rounded-away) changed a number the chip never read. Look for a reading that must move if the change is really there.
 - **Simulated boards must be as awkward as real ones.** Ours didn't take breaks, and did hard sums in no time, so they hid two of the worst faults here.
 - **Borrowed code brings its own assumptions.** The gain, the cache and the output tuning were all fine where they came from.
 - **Make the board say what went wrong** before guessing at a fix. The failed-run counts found [25](#25-the-radio-kept-stopping-after-a-lock).

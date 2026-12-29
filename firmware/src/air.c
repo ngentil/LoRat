@@ -342,6 +342,7 @@ static void quarter(void *ctx) {
   // The loudness test: the loudest sound that lasted a whole pip since it was last read. A click fills one quarter, not four
   int level = r->peak[0];
   for (int i = 1; i < 4; i++) if (r->peak[i] < level) level = r->peak[i];
+  level = (level + 4) >> 3;              // the feed keeps three bits more than the level's scale was made for
   if (level > a->loudest) a->loudest = level;
   if (!r->reading) { if (!r->done) a->read_top = 0; } else if (level > a->read_top) a->read_top = level;
   a->loud_quarters++;

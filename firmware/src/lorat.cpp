@@ -1404,7 +1404,7 @@ static void handleLine(const char *line, int n) {
       // the clearest single tone in that time, whatever its frequency: how far above the noise, and how far off the channel. The noise
       // is what's in one spot, 458 Hz wide. Both are against full scale, so they only compare on one board at one gain
       if (A.tone.noise10) {
-        jw_int(&w, "tone_x10", A.tone.db10); jw_int(&w, "noise_x10", A.tone.noise10);
+        jw_int(&w, "tone_x10", A.tone.db10 - 181); jw_int(&w, "noise_x10", A.tone.noise10 - 181);   // the feed's three extra bits taken off
         jw_int(&w, "above_noise_x10", A.tone.db10 - A.tone.noise10); jw_int(&w, "off_hz", (long)A.tone.halves * 22888 / 100);
       }
       jw_bool(&w, "listening", A.meter_end != 0);  // false the first time: ask again after the tone

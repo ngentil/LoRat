@@ -7,12 +7,12 @@ Every issue so far: what caused it, what we tried, whether it worked, and what i
 ## The score
 
 - ✅ **22** fixed, and seen working on a real board
-- 🧪 **20** fixed or partly fixed, in simulation or on a PC only
+- 🧪 **21** fixed or partly fixed, in simulation or on a PC only
 - ⏳ **7** still open, or not measured
 - ❌ **11** where at least one fix didn't work, or wasn't enough
 - 🔁 **12** where a fix caused a new issue
 
-That's 49 issues, and there's a list of [smaller app and build faults](#app-and-build-faults) too. The mark on each issue is where it stands now. "None found" means nobody has noticed one, not that there isn't one.
+That's 50 issues, and there's a list of [smaller app and build faults](#app-and-build-faults) too. The mark on each issue is where it stands now. "None found" means nobody has noticed one, not that there isn't one.
 
 The date is when the first fix went in, or when it was seen if there isn't one. The numbers are from the challenges log, so they aren't in order here.
 
@@ -529,6 +529,17 @@ The date is when the first fix went in, or when it was seen if there isn't one. 
 - **Solution:** Listen first, then ping.
 - **Did it work?** 🧪 Partly. Relocks are back to 22 seconds, but old calls can still block about a third of commands in normal mode, and slow down a first lock.
 
+### 30 December 2026
+
+<a id="issue-51"></a>
+
+#### 🧪 #51. [Faint signals were rounded away](CHALLENGES.md#51-faint-signals-were-rounded-away)
+
+- **Cause:** The last four bits of every sample were dropped, and that's where faint signals are.
+- **Fix:** Keep three of them.
+- **Did it work?** 🧪 Yes. Right at the edge of the range, 141 of 186 pings were read, against 57 of 148 before. On one real board it does no harm, but its range hasn't been tried.
+- **New issue?** ❌ None found.
+
 <a id="issue-12"></a>
 
 ## App and build faults
@@ -559,7 +570,7 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 
 <!-- every commit: written by tools/timeline.py -->
 
-141 so far, oldest first.
+142 so far, oldest first.
 
 ### 23 December 2026
 
@@ -722,3 +733,7 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 - [`d07fc53`](https://github.com/ngentil/LoRat/commit/d07fc53) A walk test: about 180 metres on foot, 250 at the very edge, and cold air moves the frequency
 - [`22bdd8e`](https://github.com/ngentil/LoRat/commit/22bdd8e) The README links to the boards' daily temperature tables
 - [`470dba4`](https://github.com/ngentil/LoRat/commit/470dba4) A lock now survives a board cooling down, and a short summary of LoRat for AI agents
+
+### 30 December 2026
+
+- [`f28169e`](https://github.com/ngentil/LoRat/commit/f28169e) Boards nearly 30 kHz apart can find each other again, each keeps a black box, and the light is dim at night

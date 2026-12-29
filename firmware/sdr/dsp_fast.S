@@ -133,8 +133,8 @@ DSP_NAME(fast_fir):
   rur.accx_0 a7
   addmi a7, a7, 16384
   srai a7, a7, 15
-  addi a7, a7, 8
-  srai a7, a7, 4
+  addi a7, a7, 1                      // the same shift as stream_cfg in feed.c: change both
+  srai a7, a7, 1
   s16i a7, a5, 0
   addi a5, a5, 2
   .endr

@@ -3,6 +3,9 @@
 # By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at RX gain 35 to 40. Only the owner marks something as tested.
 
 In simulation only. Only the owner marks something as tested
+Better: boards hear fainter signals, as the finest part of each sample is no longer thrown away. It should add some range. Update both boards to get it both ways. A board with it still works with one without
+
+In simulation only. Only the owner marks something as tested
 Fixed: two boards that disagreed about how far apart their frequencies are could stay out of touch for 10 minutes or more. Update both boards
 New: the board's light goes dim at night, from 8 PM to 7 AM. Change the hours on the page that says what the light means
 New: each board keeps a black box of its last 90 hours, through restarts, to find out why a lock dropped. It's read on a computer for now

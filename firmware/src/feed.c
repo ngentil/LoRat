@@ -19,7 +19,7 @@
 // It must fit in the half bank capture.c offers while core 1's bank fills.
 #define MOST_COST 110000u
 
-dsp_config stream_cfg = {.r2 = 4, .format = 0, .shift = 4};   // 250 kHz, 16-bit I and Q
+dsp_config stream_cfg = {.r2 = 4, .format = 0, .shift = 1};   // 250 kHz, 16-bit I and Q. A bigger shift rounds off faint signals; 0 could clip loud ones. The chip's own version has it built in (sdr/dsp_fast.S): change both
 volatile uint32_t stream_slips, stream_abort;
 feed_t feed;
 air_t *feed_air;

@@ -140,16 +140,16 @@ static void radio(int who, int16_t (*iq)[2]) {
     re[i] += amp_for(8.5) * cos(ph); im[i] -= amp_for(8.5) * sin(ph);
   }
   // how high the noise comes out in the radio's own numbers. A real board's is only a few steps, so TB_LSB=4 shows what rounding does
-  static double lsb; if (!lsb) lsb = getenv("TB_LSB") ? atof(getenv("TB_LSB")) : 300;
+  static double lsb; if (!lsb) lsb = getenv("TB_LSB") ? atof(getenv("TB_LSB")) * 8 : 300;   // x8: the feed keeps three bits below the radio's step
   // and the radio's own steady offset, in the same numbers. A real board's was 2 to 15, and changed at each restart
-  static double dc = -1; if (dc < 0) dc = getenv("TB_DC") ? atof(getenv("TB_DC")) : 0;
+  static double dc = -1; if (dc < 0) dc = getenv("TB_DC") ? atof(getenv("TB_DC")) * 8 : 0;
   const double g = gain_of(who);
   for (int i = 0; i < CHUNK; i++) {
     if (auto_on) { re[i] = re[i] * g + gauss() * RX_NOISE * .3; im[i] = im[i] * g + gauss() * RX_NOISE * .3; }
     double x = re[i] * lsb + dc, y = im[i] * lsb + dc * .3;
-    if (auto_on) {                       // a real board's numbers: noise a couple of steps high, and the converter full at 1024
-      x = re[i] * 2 + dc; y = im[i] * 2 + dc * .3;
-      x = x > 1024 ? 1024 : x < -1024 ? -1024 : x; y = y > 1024 ? 1024 : y < -1024 ? -1024 : y;
+    if (auto_on) {                       // a real board's numbers: noise a couple of steps high, and the converter full at 1024, all x8
+      x = re[i] * 16 + dc; y = im[i] * 16 + dc * .3;
+      x = x > 8192 ? 8192 : x < -8192 ? -8192 : x; y = y > 8192 ? 8192 : y < -8192 ? -8192 : y;
     }
     iq[i][0] = x > 32767 ? 32767 : x < -32768 ? -32768 : (int16_t)lrint(x);
     iq[i][1] = y > 32767 ? 32767 : y < -32768 ? -32768 : (int16_t)lrint(y);

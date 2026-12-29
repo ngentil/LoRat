@@ -15,6 +15,9 @@ What the simulation said, next to what two real boards did. The real results com
   - Real boards: About 60 metres
 - **Furthest it has worked, carried on foot, with the TX indoors behind two walls and a garage door**
   - Real boards: About 180 metres, 16 pings answered and 3 tries missed. At about 250 it only locked now and then
+- **Pings read right at the edge of the range, with the finer samples**
+  - Simulated: 141 of 186, up from 57 of 148
+  - Real boards: Not tried at a distance. Up close it does no harm, on the TX only
 - **Walking home from about 130 metres**
   - Real boards: 31 pings, all answered first try
 - **Lock kept while a board cools and its frequency moves 9 kHz**
