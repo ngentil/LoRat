@@ -13,6 +13,13 @@ What the simulation said, next to what two real boards did. The real results com
   - Real boards: 900 of 900, 97% first try, at gain 35 to 70
 - **Furthest it has worked, from inside a parked car**
   - Real boards: About 60 metres
+- **Furthest it has worked, carried on foot, with the TX indoors behind two walls and a garage door**
+  - Real boards: About 180 metres, 16 pings answered and 3 tries missed. At about 250 it only locked now and then
+- **Walking home from about 130 metres**
+  - Real boards: 31 pings, all answered first try
+- **Lock kept while a board cools and its frequency moves 9 kHz**
+  - Simulated: Lost in 10 of 10, for about a minute in every five
+  - Real boards: Lost twice in three minutes
 - **Lock after a restart, frequency roughly known**
   - Real boards: Under 2 minutes, 8 times out of 9. The other took 153 seconds
 - **Longest a lock has been watched**

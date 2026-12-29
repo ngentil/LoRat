@@ -8,11 +8,11 @@ Every issue so far: what caused it, what we tried, whether it worked, and what i
 
 - ✅ **22** fixed, and seen working on a real board
 - 🧪 **18** fixed or partly fixed, in simulation or on a PC only
-- ⏳ **7** still open, or not measured
+- ⏳ **9** still open, or not measured
 - ❌ **11** where at least one fix didn't work, or wasn't enough
 - 🔁 **10** where a fix caused a new issue
 
-That's 47 issues, and there's a list of [smaller app and build faults](#app-and-build-faults) too. The mark on each issue is where it stands now. "None found" means nobody has noticed one, not that there isn't one.
+That's 49 issues, and there's a list of [smaller app and build faults](#app-and-build-faults) too. The mark on each issue is where it stands now. "None found" means nobody has noticed one, not that there isn't one.
 
 The date is when the first fix went in, or when it was seen if there isn't one. The numbers are from the challenges log, so they aren't in order here.
 
@@ -281,7 +281,7 @@ The date is when the first fix went in, or when it was seen if there isn't one. 
 
 - **Cause:** Not known. The lock goes from clear to silent as the car drives off.
 - **Fix:** None for the cause yet. Boards now hold on to their session, so it should come back sooner ([#40](#issue-40)).
-- **Did it work?** ⏳ Not tried on the move yet.
+- **Did it work?** ⏳ Partly. On foot it dropped nine times and came back by itself each time, in 1 to 240 seconds. It hasn't been tried in a car since.
 - **New issue?** ❌ None found.
 
 <a id="issue-27"></a>
@@ -450,6 +450,24 @@ The date is when the first fix went in, or when it was seen if there isn't one. 
 
 ### 29 December 2026
 
+<a id="issue-49"></a>
+
+#### ⏳ #49. [Cold air moved the frequency](CHALLENGES.md#49-cold-air-moved-the-frequency)
+
+- **Cause:** A board carried from a warm room into cold air. Its crystal's frequency moved 9 kHz in three minutes, faster than the boards follow it between check-ins.
+- **Fix:** None yet. The idea is to check in more often while it's moving, and work out where it's heading.
+- **Did it work?** ⏳ Not built yet.
+- **New issue?** ❌ None, as there's no fix yet.
+
+<a id="issue-50"></a>
+
+#### ⏳ #50. [Clear calls, but the answers weren't read](CHALLENGES.md#50-clear-calls-but-the-answers-werent-read)
+
+- **Cause:** Not known. The TX heard six clear calls and answered each, and the RX used only the last. The boards' frequencies were close to the furthest apart an answer can reach.
+- **Fix:** None yet. Next is to try it in simulation.
+- **Did it work?** ⏳ Not tried.
+- **New issue?** ❌ None, as there's no fix yet.
+
 <a id="issue-43"></a>
 
 #### ✅ #43. [A strong signal was read worse than a faint one](CHALLENGES.md#43-a-strong-signal-was-read-worse-than-a-faint-one)
@@ -507,7 +525,7 @@ The date is when the first fix went in, or when it was seen if there isn't one. 
 - **Cause:** A locked board followed old messages to other frequencies, and enough old calls in a row could split a pair.
 - **Fix:** Only follow new messages, and ping to check the old session after a false call.
 - **Did it work?** 🧪 It stopped those attacks.
-- **New issue?** ✅ Yes, relocks with a weak signal went from 22 to 48 seconds, as a board can't hear while it pings.
+- **New issue?** ✅ Yes, two. Relocks with a weak signal went from 22 to 48 seconds, as a board can't hear while it pings. And a locked board now follows a fast change of frequency less well ([#49](#issue-49)).
 - **Solution:** Listen first, then ping.
 - **Did it work?** 🧪 Partly. Relocks are back to 22 seconds, but old calls can still block about a third of commands in normal mode, and slow down a first lock.
 
@@ -541,7 +559,7 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 
 <!-- every commit: written by tools/timeline.py -->
 
-137 so far, oldest first.
+138 so far, oldest first.
 
 ### 23 December 2026
 
@@ -700,3 +718,4 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 - [`c16cfbc`](https://github.com/ngentil/LoRat/commit/c16cfbc) Strong signals are read as well as faint ones, and the usual RX gain is 60 ([#43](#issue-43))
 - [`1589e23`](https://github.com/ngentil/LoRat/commit/1589e23) Old recordings no longer work, lost locks come back faster, and boards take turns ([#44](#issue-44), [#45](#issue-45), [#46](#issue-46), [#47](#issue-47))
 - [`63a25ae`](https://github.com/ngentil/LoRat/commit/63a25ae) Old recordings no longer lead a locked board away or split a pair, and the docs match the boards ([#48](#issue-48))
+- [`f8a9809`](https://github.com/ngentil/LoRat/commit/f8a9809) A timeline: every issue, its cause, each fix and whether it worked, and every commit

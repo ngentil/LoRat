@@ -4,7 +4,7 @@
 
 What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 29 December 2026, and each entry links to them.
 
-By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. The longest lock so far is about 15 hours. A strong signal used to be read worse than a faint one, which was a fault in our own receiver ([43](#43-a-strong-signal-was-read-worse-than-a-faint-one)). The receiver's filter had been wide open all along, and narrowing it made one board hear much better ([33](#33-the-receive-filter-was-wide-open)). A first lock, with neither knowing where the other was, took nearly 11 minutes. Since then two more faults have been fixed, and all of the latest 18 took under 2, both indoors ([35](#35-the-first-answer-went-out-too-late)). With one board in a parked car, they reached about 60 metres ([32](#32-the-lock-drops-when-the-car-drives-off)). Each entry says how far its fix has been checked:
+By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. The longest lock so far is about 15 hours. A strong signal used to be read worse than a faint one, which was a fault in our own receiver ([43](#43-a-strong-signal-was-read-worse-than-a-faint-one)). The receiver's filter had been wide open all along, and narrowing it made one board hear much better ([33](#33-the-receive-filter-was-wide-open)). A first lock, with neither knowing where the other was, took nearly 11 minutes. Since then two more faults have been fixed, and all of the latest 18 took under 2, both indoors ([35](#35-the-first-answer-went-out-too-late)). With one board in a parked car, they reached about 60 metres. Carried on foot, about 180, and 250 was the very edge ([32](#32-the-lock-drops-when-the-car-drives-off)). Each entry says how far its fix has been checked:
 
 - **Simulated:** tests on a computer, simulated boards or an emulator only.
 - **Board:** a real board's log shows it working.
@@ -61,6 +61,8 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 46 | [Both boards tried again at the same moment](#46-both-boards-tried-again-at-the-same-moment) | Fix simulated |
 | 47 | [The RSSI doesn't follow the power](#47-the-rssi-doesnt-follow-the-power) | Open: the first fix didn't work on real boards |
 | 48 | [Old recordings could break a lock](#48-old-recordings-could-break-a-lock) | Partly fixed, simulated |
+| 49 | [Cold air moved the frequency](#49-cold-air-moved-the-frequency) | Open. Seen on a board, and in simulation |
+| 50 | [Clear calls, but the answers weren't read](#50-clear-calls-but-the-answers-werent-read) | Open. Seen once on two boards |
 
 ## The radio
 
@@ -767,7 +769,24 @@ So **about 60 metres, from inside a parked car.** It's one evening, one pair of 
 - The RX's self test at start-up once said its message patterns didn't match the test vectors. It worked normally after that.
 - On the RX's second USB socket, replies arrived with the start cut off.
 
-**Next.** Find why moving drops the lock, follow the offset as it wanders, and try an external antenna.
+**On foot, 29 December.** The same boards in slow mode, now on 0.1.55 (the TX on a test build of the same code), 20 dBm and gain 60. The TX was indoors, behind two walls and a garage door. The RX was carried in the open air on a battery bank, with houses in between. The TX sent a ping about every 6 seconds. Distances are straight lines off a map, give or take about 10 metres.
+
+| Where | Pings answered | Tries missed |
+|---|---|---|
+| Up to about 100 metres, as the RX cooled ([49](#49-cold-air-moved-the-frequency)) | 25 | 28 |
+| About 100 metres, once it had cooled | 17 | 3 |
+| About 180 metres | 16 | 3 |
+| About 250 metres | None | 37 |
+| About 250 metres, with the RX held above the head | 11 | 27 |
+| Walking home from about 130 metres | 31 | None |
+
+- **So about 180 metres works, and 250 is the very edge,** with the boards' own small antennas.
+- **It lost touch nine times by the TX's log,** and came back by itself every time: after 1, 2, 5, 25, 25, 39, 81, 178 and 240 seconds.
+- **Moving doesn't always drop it.** It dropped both times the RX was carried on from a stop on the way out, and not once on the way home. On the way home the RX was held up high and the person carrying it faced the TX, so their body may have been in the way before. That's a guess, as the distance changed too.
+- **The TX to RX way was the weak one.** The TX made about 236 tries, and by its own count the RX heard about 116.
+- **Not a fair comparison with the 60 metres above.** That was from inside a car, with older firmware and less gain. And it isn't a range test against ESP-NOW.
+
+**Next.** The same walk with the TX up high and clear of the walls, follow the offset as it wanders ([49](#49-cold-air-moved-the-frequency)), and try an external antenna.
 
 ### 33. The receive filter was wide open
 
@@ -1106,6 +1125,28 @@ The first build for the chip didn't fit: the compiler had merged a function that
 **Still open.** Playing "lost" back can still make a board miss messages for a few seconds at a time, much like jamming. This isn't on a real board yet. It doesn't change what's sent, so a board with it should lock with 0.1.55.
 
 Commit: [`63a25ae`](https://github.com/ngentil/LoRat/commit/63a25ae)
+
+### 49. Cold air moved the frequency
+
+**Problem.** On the walk of 29 December ([32](#32-the-lock-drops-when-the-car-drives-off)), the RX went from a warm room into the night air. The offset between the boards moved from 21.5 to 30.7 kHz in about three minutes, by up to 3.7 kHz in 26 seconds. The lock dropped twice in that time, with the RX about 100 metres away. Once the offset settled, 17 pings were answered there with 3 tries missed.
+
+**Cause.** The RX's crystal, most likely. By its own report the chip went from 46 °C to 26 °C. A board looks for an answer up to 1.4 kHz from where the last one was. Boards that have nothing to say check in about twice a minute, and by then the peer can have moved further than that.
+
+**In simulation,** slow mode at 15 dB, with an offset that moves about as fast and only check-ins to follow it by, 10 runs each:
+
+- **0.1.55:** the lock was lost in all 10, for 53 seconds out of 300 on average.
+- **0.1.56:** lost in all 10, for 64 seconds on average. The fix in [48](#48-old-recordings-could-break-a-lock) lets a locked board follow by only 0.9 kHz a message, so it's worse here.
+- **With no change in temperature:** neither lost it, in 10 runs each.
+
+**Still open.** There's no fix yet. The idea is to check in more often while things are changing, and to work out where the frequency is heading. This may be part of why the lock drops when a car drives off, but that isn't shown.
+
+### 50. Clear calls, but the answers weren't read
+
+**Problem.** Late in the same walk the lock took 240 seconds to come back. In the last two and a half minutes of that, the TX heard the RX call "lost" six times, all clearly, with an SNR score of 78 to 126 out of 128. It answered each one. The RX didn't use the first five answers.
+
+**Cause.** Not known. The offset was 27.5 to 28.8 kHz, and an answer can only be moved by 29.3 kHz at most, so being close to that limit may matter. Or the RX simply didn't hear them, as that was the weak way that evening.
+
+**Next.** Try relocks in simulation with offsets up to and past the limit.
 
 ### 12. App and build faults
 
