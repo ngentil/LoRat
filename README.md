@@ -144,7 +144,7 @@ The simulation leaves out walls, echoes, antennas and real crystals, so expect r
 
 ## Challenges thus far
 
-Plenty has gone wrong. These are the ones that matter most right now, and [the full log](docs/CHALLENGES.md) has the causes and fixes.
+Plenty has gone wrong. These are the ones that matter most right now, and [the full log](docs/CHALLENGES.md) has the causes and fixes. [The timeline](docs/TIMELINE.md) shows every issue in order, and which fixes worked.
 
 - **Finding each other.** The first real attempt took over 11 minutes. The boards were chasing false tones, couldn't read anything for most of a minute after starting, sent their first answer too late, and called at the same moment. With all that fixed on both boards, and a security update since, 10 first locks took 15 seconds on average.
 - **Old recordings could still work.** A security review found that playing back an old call could bring an old session back, and then an old command worked again. It's fixed in simulation, and two real boards lock with the fix. A second review couldn't make an old command work, but found that recordings could break a lock. Most of that is now fixed in simulation. Until someone has tried it on real boards, and each board holds only its own keys, **don't use LoRat for a gate, a lock or anything that matters.**
@@ -180,6 +180,7 @@ Some ideas for later:
 - [Design brief (PDF)](docs/LoRat-design-brief.pdf): how it works and why, with pictures
 - [Protocol](docs/PROTOCOL.md): every message, byte by byte (draft)
 - [Results](docs/RESULTS.md): simulation against real boards
+- [Timeline](docs/TIMELINE.md): every issue, its cause, each fix and whether it worked, and every commit
 - [Challenges log](docs/CHALLENGES.md): everything that went wrong, and what fixed it
 - [Plan](docs/PLAN.md): each step, and what counts as a pass
 - [Experiments](docs/experiments/README.md): bench tests, with the guess written down first

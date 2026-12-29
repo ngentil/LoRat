@@ -1105,6 +1105,8 @@ The first build for the chip didn't fit: the compiler had merged a function that
 
 **Still open.** Playing "lost" back can still make a board miss messages for a few seconds at a time, much like jamming. This isn't on a real board yet. It doesn't change what's sent, so a board with it should lock with 0.1.55.
 
+Commit: [`63a25ae`](https://github.com/ngentil/LoRat/commit/63a25ae)
+
 ### 12. App and build faults
 
 | Problem | Fix | Commit |
