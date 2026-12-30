@@ -8,11 +8,11 @@ Every issue so far: what caused it, what we tried, whether it worked, and what i
 
 - ✅ **22** fixed, and seen working on a real board
 - 🧪 **23** fixed or partly fixed, in simulation or on a PC only
-- ⏳ **7** still open, or not measured
+- ⏳ **8** still open, or not measured
 - ❌ **11** where at least one fix didn't work, or wasn't enough
-- 🔁 **13** where a fix caused a new issue
+- 🔁 **14** where a fix caused a new issue
 
-That's 52 issues, and there's a list of [smaller app and build faults](#app-and-build-faults) too. The mark on each issue is where it stands now. "None found" means nobody has noticed one, not that there isn't one.
+That's 53 issues, and there's a list of [smaller app and build faults](#app-and-build-faults) too. The mark on each issue is where it stands now. "None found" means nobody has noticed one, not that there isn't one.
 
 The date is when the first fix went in, or when it was seen if there isn't one. The numbers are from the challenges log, so they aren't in order here.
 
@@ -558,6 +558,17 @@ The date is when the first fix went in, or when it was seen if there isn't one. 
 - **Did it work?** 🧪 Yes, in an emulator. About 965,000 naps without a hitch, where the old one stuck within 100,000. It has never been seen on a real board.
 - **New issue?** ❌ None found.
 
+### 31 December 2026
+
+<a id="issue-54"></a>
+
+#### ⏳ #54. [Missed messages come in bunches](CHALLENGES.md#54-missed-messages-come-in-bunches)
+
+- **Cause:** Not known yet. Not the TX's heat, and not the new firmware. Noise near the RX is the main suspect.
+- **Fix:** Nothing fixed yet. Boards now record how noisy it is around them, to find out.
+- **Did it work?** ⏳ Not known. The record works on the TX. It has to run on an RX to answer this.
+- **New issue?** ✅ Yes, one, fixed before release. The first version took the other board's signal for noise.
+
 <a id="issue-12"></a>
 
 ## App and build faults
@@ -588,7 +599,7 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 
 <!-- every commit: written by tools/timeline.py -->
 
-143 so far, oldest first.
+144 so far, oldest first.
 
 ### 23 December 2026
 
@@ -756,3 +767,7 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 
 - [`f28169e`](https://github.com/ngentil/LoRat/commit/f28169e) Boards nearly 30 kHz apart can find each other again, each keeps a black box, and the light is dim at night
 - [`eda594d`](https://github.com/ngentil/LoRat/commit/eda594d) Fainter signals are heard: three more bits of every sample are kept
+
+### 31 December 2026
+
+- [`b9afc98`](https://github.com/ngentil/LoRat/commit/b9afc98) An RX can be updated over LoRat, boards have room for two firmwares, and a nap that didn't end is fixed

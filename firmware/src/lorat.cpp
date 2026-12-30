@@ -608,7 +608,8 @@ static int act(proto_t *p, int peer, const uint8_t *msg, int len, uint8_t *ans) 
 // ---- full reports ---------------------------------------------------------------------------------------------------
 // A board asks each of its peers for everything it can say, every so often, and keeps the last day of answers. Slow mode takes 24 bytes at
 // most, so it's two pages. The question carries how well the asker hears the peer, like a signal message. docs/PROTOCOL.md has the bytes.
-#define REPORT_PAGES 2
+#include "noise.h"
+#define REPORT_PAGES 3
 #define REPORT_BYTES 24
 #define REPORT_KEEP 96                  // a day, at one every 15 minutes
 struct ReportRow { uint32_t ms; uint8_t got, snr, dbm, page[REPORT_PAGES][REPORT_BYTES]; };   // got: a bit for each page. snr, dbm: how we heard it
@@ -621,6 +622,7 @@ struct Reports {
   int hot, cold;                        // chip temperature since power-up, x10
   hw_stats_t hw;                        // kept ready: an answer has to go out quickly
   bool on; int peer, page; uint32_t next;
+  Noise noise;
 };
 static Reports *reports;                // in PSRAM, after the chat (0 without PSRAM)
 static Box *box IN_SRAM2;                        // the black box, in PSRAM after the reports
@@ -661,6 +663,7 @@ static int reportAct(int peer, const uint8_t *msg, int len, uint32_t now, uint8_
     r.seen[peer] = 0;                                      // the next report's worst and best start here
     return REPORT_BYTES;
   }
+  if (msg[1] == 2) { noiseReport(r.noise, ans + 2); return REPORT_BYTES; }
   put16(ans + 2, q.first_try); put16(ans + 4, q.after5); put16(ans + 6, q.no_answer);
   put16(ans + 8, P.acted); put16(ans + 10, P.repeats);
   ans[12] = cap8(r.hw.core0_busy_pct); ans[13] = cap8(r.hw.core1_busy_pct); ans[14] = cap8(r.hw.heard_pct);
@@ -1132,6 +1135,7 @@ static void handleLine(const char *line, int n) {
     jw_key_obj(&w, "air");
     jw_uint(&w, "listen_ups_heard", A.ch.rx.heard_listen); jw_uint(&w, "lost_heard", A.ch.rx.heard_lost);
     jw_uint(&w, "too_weak", A.ch.rx.weak); jw_uint(&w, "no_table", A.ch.rx.notable);
+    if (reports) { jw_int(&w, "noise_x2", reports->noise.floor); jw_int(&w, "bursts_pct", reports->noise.burst); }
     jw_uint(&w, "answers_read", A.answers_read); jw_uint(&w, "answers_missed", A.answers_missed);
     jw_uint(&w, "sent", A.sent_msgs); jw_uint(&w, "answered", A.sent_answers);
     jw_uint(&w, "acted", P.acted); jw_uint(&w, "repeats", P.repeats); jw_uint(&w, "old_ignored", P.ignored_old);
@@ -1478,6 +1482,7 @@ static bool otaBusy();
 static void reportKeep(uint32_t now) {
   if (!reports) return;
   Reports &r = *reports;
+  if (linkUp && radioUp) noiseKeep(r.noise, A.ch.rx, A.sent_msgs + A.sent_answers + A.answers_read + A.answers_missed + P.heard + (uint32_t)A.ch.rx.heard_listen, A.tx_due || A.expecting || A.ch.rx.reading, now);
   static uint32_t hwAt;
   if (!hwAt || now - hwAt > 10000) {
     hwAt = now | 1; hw_stats(&r.hw);
@@ -1564,6 +1569,13 @@ static void reportsJson(jw_t *w, uint32_t now) {
         jw_int(w, "run_fails", get16(b + 15)); jw_int(w, "late_sends", get16(b + 17)); jw_int(w, "clock_jumps", b[19]);
         jw_int(w, "inputs", b[20]); jw_int(w, "outputs", b[21]); jw_int(w, "would", get16(b + 22));
       }
+      if (x.got & 4) {
+        const uint8_t *c = x.page[2];
+        jw_int(w, "noise_x2", c[2]); jw_int(w, "noise_low_x2", c[3]); jw_int(w, "noise_high_x2", c[4]); jw_int(w, "bursts_pct", c[5]);
+        jw_arr(w, "noise_mins");                         // each minute, the newest first: [dB over the lowest, worst 5 s of bursts in percent]
+        for (int k = 0; k < c[6] && k < 17; k++) { jw_arr(w, 0); jw_int(w, 0, c[7 + k] >> 4); jw_int(w, 0, (c[7 + k] & 15) * 4); jw_end_arr(w); }
+        jw_end_arr(w);
+      }
     }
     jw_end_obj(w);
   }
@@ -1628,7 +1640,7 @@ static void boxPoll(uint32_t now) {
   static uint32_t sent IN_SRAM2, read IN_SRAM2, missed IN_SRAM2, heard IN_SRAM2, turn IN_SRAM2;
   if (boxFull(*box)) {
     if (A.tx_due || A.expecting || A.ch.rx.reading || air_news(&A)) return;
-    boxWrite(*box, now, timeKeep.known() ? timeKeep.local(now) : 0, (uint16_t)versionEnd());
+    boxWrite(*box, now, timeKeep.known() ? timeKeep.local(now) : 0, (uint16_t)versionEnd(), reports ? noiseBox(reports->noise) : 0);
   }
   if ((int32_t)(now - box->next) < 0) return;
   box->next = now + BOX_ROW_MS;
@@ -1646,7 +1658,7 @@ static void boxPoll(uint32_t now) {
   boxAdd(*box, r);
 }
 
-static void boxKeep() { if (box && box->on) boxWrite(*box, hw_ms(), timeKeep.known() ? timeKeep.local(hw_ms()) : 0, (uint16_t)versionEnd()); }
+static void boxKeep() { if (box && box->on) boxWrite(*box, hw_ms(), timeKeep.known() ? timeKeep.local(hw_ms()) : 0, (uint16_t)versionEnd(), reports ? noiseBox(reports->noise) : 0); }
 
 // Chat goes when nothing else wants to: after inputs, tools and tests, and only to a board that's locked. Until then it waits.
 static bool otaBusy();

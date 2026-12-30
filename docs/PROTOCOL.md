@@ -145,7 +145,7 @@ Someone without the key can't read any of it. They can still see that something 
 
 A board can ask each of its peers for everything it can say, every so often, and keep the last day of answers. It's off to start with. `report_min` in the LoRat settings turns it on: 5 to 1440 minutes. A peer that isn't locked is passed over, and other messages go first.
 
-The question is byte 249, the half wanted (0 or 1), then the RSSI and SNR the asker hears the peer at, as in a Signal message. The answer is "done", the half, then 22 bytes. Numbers of two bytes or more have the big end first, and one that's too big stays at the most it can say.
+The question is byte 249, the page wanted (0 to 2), then the RSSI and SNR the asker hears the peer at, as in a Signal message. The answer is "done", the page, then 22 bytes. Numbers of two bytes or more have the big end first, and one that's too big stays at the most it can say.
 
 | Byte | First half (0) | Second half (1) |
 |---|---|---|
@@ -161,7 +161,16 @@ The question is byte 249, the half wanted (0 or 1), then the RSSI and SNR the as
 | 20, 21 | How long that lock took, in seconds | 20: inputs that are on, a bit each. 21: outputs that are on |
 | 22, 23 | The firmware's build number | 22 and 23: times it would have switched an output |
 
-Only tried on simulated boards. There, in slow mode, 4 of 4 were answered.
+A third page (2) says how noisy it is around the board. An older board refuses it, which does no harm.
+
+| Byte | Third page (2) |
+|---|---|
+| 2 to 4 | The background now, and its lowest and highest since the last report, in half dB. The scale is the board's own and moves with its gain, so compare a board only with itself |
+| 5 | Bursts: how much of the time the whole band was at least 3 dB louder than usual, in percent |
+| 6 | How many minutes follow, up to 17 |
+| 7 to 23 | A byte for each minute, the newest first. Top half: how far the background was above its lowest, in dB. Bottom half: the worst 5 seconds of bursts, in steps of 4% |
+
+The first two pages have been answered by a real board many times. The third has only been tried in simulation.
 
 ### Setting a peer's power and gain
 

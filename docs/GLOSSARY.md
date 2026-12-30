@@ -67,6 +67,8 @@ One word for each thing. New things get the standard radio term where there is o
 | **Dead time** | When a board can't hear: breaks between listening runs, sending, and turning round | deaf time |
 | **RX duty cycle** | How much of the time it can hear, in percent. `heard_pct` in the board's numbers | heard percentage |
 | **Report** | Everything a peer can say about itself, asked for over LoRat every so often. The board keeps the last day of them. Not the link test report | full report |
+| **Background noise** | How loud the band usually is around a board, leaving out any 5 seconds in which the boards themselves were talking. On the board's own scale, in dB. `noise_x2` in the board's numbers is twice that | noise floor in dBm |
+| **Bursts** | How much of the time the whole band is at least 3 dB louder than usual, as Wi-Fi or a microwave oven makes it. `bursts_pct` | |
 | **Health** | A message that asks a peer how it's doing: chip temperature, uptime, locks dropped and clock jumps. It only reads, and changes nothing | |
 | **Automatic power and gain** | A board picking its own TX power and RX gain, from how well the two hear each other. **Watch** logs what it would do and changes nothing | |
 | **Start from scratch** | A restart where a board also forgets its peers' frequencies and its RX gain, as if new. The key, peers, TX power and mode stay | factory reset |

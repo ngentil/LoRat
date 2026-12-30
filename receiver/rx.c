@@ -154,6 +154,9 @@ void spectrum(rx_t *r) {
     if (r->spectra < 8) for (int i = 0; i < BINS; i++) r->usual[h][i] = db[i] * 16;
     v_levels(db, r->usual[h], r->loud[h]);
   }
+  int all = 0;                                       // 16 places spread over the band. A tone is only ever in one of them
+  for (int i = 4; i < BINS; i += BINS / 16) all += r->loud[0][i];
+  r->looked++; r->bursts += all >= (BINS - 4 + BINS / 16 - 1) / (BINS / 16) * (128 + 16);
   if (r->spectra < 2000) r->spectra++;
 }
 // Tenths of a dB, within 0.03 dB. The board's build has no room for the library's log.

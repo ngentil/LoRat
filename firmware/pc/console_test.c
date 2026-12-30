@@ -322,7 +322,7 @@ static void box_test(void) {
 }
 static void report_test(void) {
   proto_t *p = lorat_air()->p;
-  uint8_t a[MAXLEN], q0[4] = {B_REPORT, 0, 60, 90}, q1[4] = {B_REPORT, 1, 60, 90}, q2[2] = {B_REPORT, 2};
+  uint8_t a[MAXLEN], q0[4] = {B_REPORT, 0, 60, 90}, q1[4] = {B_REPORT, 1, 60, 90}, q2[2] = {B_REPORT, 2}, q3[2] = {B_REPORT, 3};
   peer_t *z = &p->peer[0]; const int had = z->has_sess, hadr = z->reached;
   loops(200); p->act(p, 0, q0, 4, a);                                          // start afresh
   p->busy = 0; z->snr2_rx = 80; z->heard_ms = fake_ms; loops(200); z->snr2_rx = 50; z->heard_ms = fake_ms; loops(200); z->snr2_rx = 70; z->heard_ms = fake_ms; loops(200);
@@ -331,7 +331,9 @@ static void report_test(void) {
   CHECK(p->act(p, 0, q0, 4, a) == 24 && a[14] == 70 && a[15] == 70);           // worst and best start again
   CHECK(p->act(p, 0, q1, 4, a) == 24 && a[1] == 1);
   uint8_t pg1[24]; memcpy(pg1, a, 24);
-  CHECK(p->act(p, 0, q2, 2, a) == 1 && a[0] == ANS_REFUSED && p->act(p, 0, q0, 1, a) == 1 && a[0] == ANS_REFUSED);
+  CHECK(p->act(p, 0, q2, 2, a) == 24 && a[0] == ANS_DONE && a[1] == 2);
+  uint8_t pg2[24]; memcpy(pg2, a, 24); pg2[2] = 61; pg2[3] = 60; pg2[4] = 70; pg2[5] = 9; pg2[6] = 2; pg2[7] = 0x5F; pg2[8] = 0x01;
+  CHECK(p->act(p, 0, q3, 2, a) == 1 && a[0] == ANS_REFUSED && p->act(p, 0, q0, 1, a) == 1 && a[0] == ANS_REFUSED);
   cmd("{\"cmd\":\"set\",\"lorat\":{\"report_min\":3}}"); CHECK(has("5 to 1440"));
   cmd("{\"cmd\":\"lorat\",\"do\":\"reports\"}"); CHECK(has("\"every_min\":0") && has("\"kept\":0"));
   loops(1000000); CHECK(!(p->busy && p->msg[0] == B_REPORT));                   // off: it never asks
@@ -340,19 +342,19 @@ static void report_test(void) {
   int rounds = 0;
   for (int k = 0; k < 100; k++) {                                             // more than it keeps
     int pages = 0;
-    for (int t = 0; t < 10000 && pages < 2; t++) {
+    for (int t = 0; t < 10000 && pages < 3; t++) {
       z->has_sess = z->reached = 1; loops(100);
       if (!p->busy || p->msg[0] != B_REPORT) { p->busy = 0; continue; }
       CHECK(p->len == 4 && p->msg[1] == pages);
       p->done.result = R_ANSWERED; p->done.peer = 0; memcpy(p->done.msg, p->msg, 4); p->done.len = 4;
-      memcpy(p->done.ans, pages ? pg1 : pg0, 24); p->done.ans_len = 24; p->have_done = 1; p->busy = 0; pages++; loops(100);
+      memcpy(p->done.ans, pages == 2 ? pg2 : pages ? pg1 : pg0, 24); p->done.ans_len = 24; p->have_done = 1; p->busy = 0; pages++; loops(100);
     }
-    rounds += pages == 2;
+    rounds += pages == 3;
   }
   CHECK(rounds == 100);
   loops(300); p->busy = 0;
   cmd("{\"cmd\":\"lorat\",\"do\":\"reports\"}");
-  CHECK(has("\"kept\":96") && has("\"asked\":200") && has("\"answered\":200") && has("\"snr_min_x2\":50") && has("\"first_try\"") && has("\"next_s\""));
+  CHECK(has("\"kept\":96") && has("\"asked\":300") && has("\"answered\":300") && has("\"noise_x2\":61") && has("\"noise_mins\":[[5,60],[0,4]]") && has("\"snr_min_x2\":50") && has("\"first_try\"") && has("\"next_s\""));
   cmd("{\"cmd\":\"lorat\",\"do\":\"reports\",\"day\":true}"); CHECK(has("\"day\":[[14") && has("]]}"));
   // old firmware says it doesn't know, and one that isn't locked isn't asked
   cmd("{\"cmd\":\"lorat\",\"do\":\"reports\",\"now\":true}"); CHECK(has("\"asking\":true"));
@@ -369,13 +371,13 @@ static void report_test(void) {
       "\"lorat\":{\"peers\":[\"11111111\",\"22222222\",\"33333333\",\"44444444\"],\"slow\":true}}}"); CHECK(has("\"ok\":true"));
   p = lorat_air()->p; loops(100); cmd("{\"cmd\":\"lorat\",\"do\":\"reports\",\"now\":true}");
   int got = 0;
-  for (int t = 0; t < 400 && got < 8; t++) {
+  for (int t = 0; t < 400 && got < 12; t++) {
     for (int i = 0; i < 4; i++) p->peer[i].has_sess = p->peer[i].reached = 1;
     loops(100); if (!p->busy || p->msg[0] != B_REPORT) { p->busy = 0; continue; }
     p->done.result = R_ANSWERED; p->done.peer = p->cur; memcpy(p->done.msg, p->msg, 4); memset(p->done.ans, 255, 24);
     p->done.ans[0] = ANS_DONE; p->done.ans[1] = p->msg[1]; p->done.ans[2] = 1; p->done.ans_len = 24; p->have_done = 1; p->busy = 0; got++;
   }
-  loops(100); CHECK(got == 8);
+  loops(100); CHECK(got == 12);
   cmd("{\"cmd\":\"lorat\",\"do\":\"reports\"}"); printf("four boards' reports: %d bytes\n", (int)strlen(fake_out));
   CHECK(has("\"node\":\"44444444\"") && fake_out[strlen(fake_out) - 2] == '}' && strstr(strstr(fake_out, "44444444"), "\"would\":65535"));
   cmd("{\"cmd\":\"lorat\",\"do\":\"receiver\",\"filter\":32}");

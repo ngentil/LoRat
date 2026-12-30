@@ -11,6 +11,7 @@ firmware/pc/test_auto
 firmware/pc/test_feed
 firmware/pc/test_json
 firmware/pc/test_keep
+firmware/pc/test_noise
 firmware/pc/test_tables
 firmware/pc/test_vectors
 firmware/pc/twoboards

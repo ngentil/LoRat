@@ -2,7 +2,7 @@
 
 > **Disclaimer.** LoRa is a trademark of Semtech Corporation. LoRat isn't LoRa, and isn't made, approved or supported by Semtech or the LoRa Alliance. It's short for Low Rate Authenticated Tones. [Full note](../README.md).
 
-What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 30 December 2026, and each entry links to them.
+What has gone wrong while building LoRat, why, and what was done about it. **LoRat isn't finished, and neither is this list.** It's added to after every board test. It was put together from the commits up to 31 December 2026, and each entry links to them.
 
 By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at the settings that worked, and locked in under 2 minutes, four times out of four. The longest lock so far is about 15 hours. A strong signal used to be read worse than a faint one, which was a fault in our own receiver ([43](#43-a-strong-signal-was-read-worse-than-a-faint-one)). The receiver's filter had been wide open all along, and narrowing it made one board hear much better ([33](#33-the-receive-filter-was-wide-open)). A first lock, with neither knowing where the other was, took nearly 11 minutes. Since then two more faults have been fixed, and all of the latest 18 took under 2, both indoors ([35](#35-the-first-answer-went-out-too-late)). With one board in a parked car, they reached about 60 metres. Carried on foot, about 180, and 250 was the very edge ([32](#32-the-lock-drops-when-the-car-drives-off)). Each entry says how far its fix has been checked:
 
@@ -66,6 +66,7 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 51 | [Faint signals were rounded away](#51-faint-signals-were-rounded-away) | Fixed in simulation. On both boards, not tried at a distance |
 | 52 | [An RX had to be fetched to be updated](#52-an-rx-had-to-be-fetched-to-be-updated) | Built, in simulation and an emulator. Not done between real boards |
 | 53 | [A nap that didn't end](#53-a-nap-that-didnt-end) | Fixed in an emulator. Never seen on a real board |
+| 54 | [Missed messages come in bunches](#54-missed-messages-come-in-bunches) | Open. Boards now record the noise around them, tried on the TX only |
 
 ## The radio
 
@@ -1245,6 +1246,28 @@ How it works byte by byte is in [the protocol](PROTOCOL.md#updating-an-rx).
 **On a real TX,** 25 minutes with the fix: no drops, no lost samples, and core 0 no busier, at 42%.
 
 On a real board the gap is a few instructions, against naps of 5 µs and up, so it may never have happened. We don't claim it explains any lost lock.
+
+### 54. Missed messages come in bunches
+
+**What happened.** Two locked boards miss some answers, and it changes with the hour. Over 30 and 31 December the TX's log had 4,680 answers read and 311 missed: 1 to 3% missed from midnight to 7 AM, and 10 to 15% in some hours of the day. The misses aren't spread out. In 24 turns of 4 minutes on 31 December, six turns had 51 of the 68 misses, and most of the others had one or none.
+
+**Ruled out, by the boards' logs.**
+
+- **The TX getting hot.** It's hotter after a miss because it sends again. Its temperature before a miss makes no difference.
+- **The gap between the boards' frequencies, how busy the computer is, and the number of Wi-Fi networks near the TX.** No pattern in any of them.
+- **The firmware that brought updates over LoRat.** Misses went up on the evening it was installed, but the RX had also been moved. The TX was swapped between old and new in 12 shuffled pairs of turns, with the RX left alone. The old one missed 42 of 743 tries (5.7%), and the new one 26 of 736 (3.5%). Each was worse in five pairs, and two were even.
+
+**What's left.** Noise in the band near the RX that comes and goes, such as Wi-Fi or a microwave oven. It fits, but it isn't shown: no board was recording the noise.
+
+**What was done.** Each board now works out how loud the band usually is around it, and how often the whole band jumps by 3 dB or more. It's in the board's numbers, in the reports an RX sends, and in the black box. The receiver itself isn't changed.
+
+The first try was wrong on a real board. It took the other board's own signal for noise, and read up to 12 dB too high, with bursts of up to 54%. The simulated signal had been too weak to show that. Any 5 seconds with a message in it is now left out, so a board that's talking all the time has no reading.
+
+**How far it's checked.**
+
+- Simulated: twice the noise reads 6.0 dB higher, a tone isn't taken for a burst, and bursts 10% of the time read as 13%
+- Board: on the TX through a quiet hour at night, 119 readings of the background were within 1 dB of each other. Bursts read 2 to 3% at rest. Two of the 119 read 6%, just over the 5% set as the pass mark, so only a clear rise means anything
+- Not done: on an RX, which is where it's needed. Next is to see if the misses there line up with the noise
 
 ### 12. App and build faults
 

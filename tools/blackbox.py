@@ -10,23 +10,25 @@ import argparse, csv, datetime, json, struct, sys, time, zlib
 
 HEAD, ROW, ROWS = struct.Struct("<5I2H2BHI"), struct.Struct("<IbBhb7B"), 14
 COLUMNS = ["boot", "seconds since power-up", "local time", "chip C", "SNR dB", "frequency gap Hz", "tuned to spot", "locked", "state",
-           "sent", "answers read", "answers missed", "heard", "drops since power-up", "RX gain", "slow mode", "peer", "firmware 0.1."]
+           "sent", "answers read", "answers missed", "heard", "drops since power-up", "RX gain", "slow mode", "peer", "firmware 0.1.",
+           "background dB", "highest background dB", "bursts %", "worst bursts %"]   # these four are for the whole 70 seconds. Empty from older firmware
 
 
 def page(raw):
     """(seq, rows) of one 256 byte page, or None if it isn't a whole one."""
     if len(raw) != 256:
         return None
-    magic, seq, crc, local, up_ms, boot, fw, n, fmt, _, _ = HEAD.unpack_from(raw)
+    magic, seq, crc, local, up_ms, boot, fw, n, fmt, _, noise = HEAD.unpack_from(raw)
     if magic != 0x31584F42 or fmt != 1 or n > ROWS or zlib.crc32(raw[:8] + bytes(4) + raw[12:]) != crc:
         return None
+    around = [(noise & 255) / 2, (noise >> 8 & 255) / 2, noise >> 16 & 255, noise >> 24] if noise else [""] * 4
     rows = []
     for i in range(n):
         up, temp, snr2, gap, tuned, flags, sent, read, missed, heard, drops, gain = ROW.unpack_from(raw, HEAD.size + i * ROW.size)
         when = datetime.datetime(2020, 1, 1) + datetime.timedelta(seconds=local - (up_ms // 1000 - up)) if local else ""
         state = "locked" if flags & 2 else "waiting to be heard" if flags & 1 else "looking"
         rows.append([boot, up, when, temp, snr2 / 2, gap * 2 if flags & 4 else "", tuned, int(bool(flags & 2)), state,
-                     sent, read, missed, heard, drops, gain, int(bool(flags & 32)), flags >> 6, fw])
+                     sent, read, missed, heard, drops, gain, int(bool(flags & 32)), flags >> 6, fw, *around])
     return seq, rows
 
 
@@ -40,8 +42,12 @@ def main():
     a.add_argument("port"); a.add_argument("out"); a.add_argument("--hours", type=float, default=3)
     a = a.parse_args()
     import serial
-    s = serial.Serial(); s.port, s.baudrate, s.timeout, s.dtr, s.rts = a.port, 115200, 0.3, False, False
-    s.open()
+    s = serial.Serial(a.port, 115200, timeout=0.3)       # DTR and RTS are left alone: setting them one after the other restarts the board
+    try:                                                 # nor when it's closed again
+        import termios
+        m = termios.tcgetattr(s.fd); m[2] &= ~termios.HUPCL; termios.tcsetattr(s.fd, termios.TCSANOW, m)
+    except ImportError:
+        pass
 
     def ask(**k):
         for _ in range(8):

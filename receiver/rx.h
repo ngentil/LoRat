@@ -101,6 +101,7 @@ typedef struct {
   int8_t lost_ready;                  // the table for "lost" has been worked out for this key
   int heard_listen, heard_lost, weak, notable;   // listen-ups and "lost" heard, bytes not clear enough, first bytes with no table
   int last_score;                     // the score of the last byte read, for signal reports
+  uint32_t looked, bursts;            // looks at the band, and those where all of it was 3 dB or more louder than usual. Counted, never used here
 } rx_t;
 
 #ifdef __XTENSA__

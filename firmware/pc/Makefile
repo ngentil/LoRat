@@ -4,7 +4,10 @@ R = ../../receiver
 CFLAGS = -O2 -g -Wall -Wextra -I$(R) -I../src -I../sdr
 CXXFLAGS = -O2 -g -Wall -Wextra -std=c++17 -I$(R) -I../src -I../ratcomms
 COMMON = ../src/proto.c ../src/air.c ../src/auto.c ../src/chat.c ../src/update.c $(R)/rx.c $(R)/plain.c
-all: twoboards console_test test_json test_vectors test_feed test_tables test_keep test_auto
+all: twoboards console_test test_json test_vectors test_feed test_tables test_keep test_auto test_noise
+test_noise: test_noise.cpp ../src/noise.h $(R)/rx.c $(R)/plain.c $(R)/rx.h
+	$(CC) $(CFLAGS) -c $(R)/rx.c $(R)/plain.c
+	$(CXX) $(CXXFLAGS) -o $@ test_noise.cpp rx.o plain.o -lm
 test_auto: test_auto.c ../src/auto.c ../src/auto.h
 	$(CC) $(CFLAGS) -o $@ test_auto.c ../src/auto.c -lm
 test_keep: test_keep.c ../sdr/keep.h
@@ -40,6 +43,7 @@ test: all ratcomms_tests
 	./test_tables
 	./test_auto
 	./console_test
+	./test_noise
 	./twoboards messages 10 6
 	./twoboards messages 5 50
 	TB_SLOW=1 ./twoboards messages 2 30
@@ -112,4 +116,4 @@ test: all ratcomms_tests
 	TB_SLOW=1 ./twoboards pilot 24000 3 3
 	./twoboards attacks
 clean:
-	rm -f twoboards console_test test_json test_vectors test_feed test_tables test_keep t_router t_rules t_timekeep t_missing *.o
+	rm -f twoboards console_test test_json test_vectors test_feed test_tables test_keep test_noise t_router t_rules t_timekeep t_missing *.o

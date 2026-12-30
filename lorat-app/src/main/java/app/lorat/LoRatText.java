@@ -330,6 +330,14 @@ final class LoRatText {
                     .append("\nInputs on: ").append(ons(b.optInt("inputs"))).append(". Outputs on: ").append(ons(b.optInt("outputs")));
             if (b.optInt("would") > 0) s.append("\nWould have switched ").append(b.optInt("would")).append(" times");
         } else s.append("\n\nThe second half of this report didn't get through");
+        if (b.has("noise_x2")) {
+            org.json.JSONArray m = b.optJSONArray("noise_mins");
+            int worst = 0, when = 0;
+            for (int i = 0; m != null && i < m.length(); i++) if (m.optJSONArray(i).optInt(1) > worst) { worst = m.optJSONArray(i).optInt(1); when = i; }
+            s.append("\n\nBackground noise there: ").append(snr(b.optInt("noise_x2"))).append(", between ").append(snr(b.optInt("noise_low_x2"))).append(" and ").append(snr(b.optInt("noise_high_x2")))
+                    .append(" since the last report\nBursts ").append(b.optInt("bursts_pct")).append("% of the time");
+            if (worst > 0) s.append(", at worst about ").append(worst).append("%, ").append(when == 0 ? "in the minute before the report" : when + " min before the report");
+        }
         return s.append("\n\nReport messages answered: ").append(b.optLong("answered")).append(" of ").append(b.optLong("asked")).toString();
     }
     private static String ons(int bits) {

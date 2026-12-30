@@ -155,6 +155,9 @@ public class LoRatTextTest {
         s = LoRatText.report(rp, 15);
         assert s.startsWith("⚠ Gone quiet") && s.contains("Inputs on: 1, 3. Outputs on: none") && !s.contains("second half") : s;
         assert !LoRatText.reportLate(rp, 0) && !LoRatText.reportLate(rp, 60);
+        rp.put("noise_x2", 120).put("noise_low_x2", 118).put("noise_high_x2", 131).put("bursts_pct", 3).put("noise_mins", new JSONObject("{\"a\":[[0,0],[6,40],[1,4]]}").optJSONArray("a"));
+        s = LoRatText.report(rp, 15);
+        assert s.contains("Bursts 3% of the time, at worst about 40%, 1 min before the report") && s.contains("Background noise there: ") : s;
         s = LoRatText.reportDay(new JSONObject("{\"day\":[[30,40,100,90,0,18990],[15,69,81,103,0,21510],[0,42,120,99,0,19680]]}"));
         assert s.startsWith("3 reports over 30 min 0 s\nChip 40 to 69 °C") && s.endsWith("CFO +19.0 to +21.5 kHz") : s;
         assert LoRatText.reportDay(null).isEmpty();

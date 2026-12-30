@@ -21,7 +21,7 @@ struct BoxRow {                    // 16 bytes. Counts are since the row before,
 struct BoxPage {                   // 256 bytes: one page of flash
   uint32_t magic, seq, crc;        // crc: of the whole page with this at 0
   uint32_t local, up_ms;           // when it was written: seconds since 1 Jan 2020 local time (0 = not known), and since power-up
-  uint16_t boot, fw; uint8_t n, format; uint16_t spare; uint32_t spare2;
+  uint16_t boot, fw; uint8_t n, format; uint16_t spare; uint32_t noise;    // noise: noise.h. 0 = not known
   BoxRow row[BOX_ROWS];
 };
 static_assert(sizeof(BoxRow) == 16 && sizeof(BoxPage) == 256, "the black box's layout");
@@ -64,8 +64,9 @@ static void boxStart(Box &b, uint32_t now) {
 static bool boxFull(const Box &b) { return b.p.n >= BOX_ROWS; }
 static void boxAdd(Box &b, const BoxRow &r) { if (!boxFull(b)) b.p.row[b.p.n++] = r; }
 // Only when nothing is being sent or read: every 16th page stops the board for tens of ms, to clear 4 KB.
-static void boxWrite(Box &b, uint32_t now, uint32_t local, uint16_t fw) {
+static void boxWrite(Box &b, uint32_t now, uint32_t local, uint16_t fw, uint32_t noise) {
   if (!b.p.n) return;
+  b.p.noise = noise;
   b.p.up_ms = now; b.p.local = local; b.p.fw = fw;
   b.p.crc = boxCrc(b.p);
   if (hw_box_write((uint32_t)b.at * 256, &b.p, 256, b.at % 16 == 0)) b.pages++;
