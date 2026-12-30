@@ -13,13 +13,17 @@ static inline __attribute__((always_inline)) void rest(unsigned core, uint32_t c
     if (!rest_ok || cycles < 1200u)     /* 5 us: not worth it */
         return;
     uint32_t start = cpu_cycles(), at = start + cycles, tmp = 1u << 15;
+    /* If the time has already gone by when the timer is set, it wouldn't go off until the count came round again, 18 seconds later: don't sleep */
     __asm__ volatile("wsr %0, ccompare1\n"
                      "wsr %1, intenable\n"
                      "rsync\n"
+                     "rsr %1, ccount\n"
+                     "sub %1, %1, %2\n"
+                     "bgeu %1, %3, 1f\n"
                      "waiti 2\n"
-                     "rsil %1, 15\n"
+                     "1: rsil %1, 15\n"
                      : "+a"(at), "+a"(tmp)
-                     :
+                     : "a"(start), "a"(cycles)
                      : "memory");
     rest_cycles[core] += (cpu_cycles() - start) >> 4;
 }

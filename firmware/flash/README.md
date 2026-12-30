@@ -12,14 +12,24 @@ files are Espressif's standard second-stage bootloader and a standard partition 
 
 `espdr-rx --flash` writes all three (with the receiver image of the package). It **overwrites** the board's flash.
 
+## What LoRat uses
+
+LoRat uses `bootloader.bin` with its own table, `../partitions.csv`: two firmwares and the black box. `make flash-image` puts them together.
+Take the bootloader from that image, never from here, when writing it to a board: the file here says the flash is 2 MB, and `merge-bin` puts
+in the 16 MB. A board with the raw file on it doesn't start.
+
+`bootloader.bin` is LoRat's change (30 Dec 2026): the same as before, with one setting on, so a new firmware that's never confirmed is undone at
+the next start. That's `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`. It's built from ESP-IDF 5.5.5.
+
 ## Where they come from
 
-Built unchanged from ESP-IDF (Apache-2.0): the `examples/get-started/hello_world` project, target `esp32s3`, default configuration, ESP-IDF
+`partition-table.bin`, built unchanged from ESP-IDF (Apache-2.0): the `examples/get-started/hello_world` project, target `esp32s3`, default configuration, ESP-IDF
 `release/v5.5` at commit `2553c5ad` (a v5.5.x tree); the files are `build/bootloader/bootloader.bin` and
 `build/partition_table/partition-table.bin`. To rebuild them:
 
 ```sh
 . $IDF_PATH/export.sh
+# for the bootloader: also put CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y in /tmp/hw/sdkconfig.defaults before set-target
 cp -r $IDF_PATH/examples/get-started/hello_world /tmp/hw && cd /tmp/hw
 idf.py set-target esp32s3 && idf.py build
 ```

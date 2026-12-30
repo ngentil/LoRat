@@ -29,3 +29,6 @@ PilotArt.java
 LinkReport.java
 ChatText.java
 ChatCommands.java
+EspLoader.java
+Delta.java
+UpdateText.java

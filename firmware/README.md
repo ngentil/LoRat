@@ -8,7 +8,7 @@ Firmware for the **ESP32-S3 N16R8** that uses LoRat as its only link. It's a cop
 
 ## How it's built
 
-- Bare metal: no RTOS, no heap, and one interrupt, the timer that wakes a resting core (`sdr/rest.h`). ESP-IDF's own bootloader starts it from the `factory` partition at 0x10000.
+- Bare metal: no RTOS, no heap, and one interrupt, the timer that wakes a resting core (`sdr/rest.h`). ESP-IDF's own bootloader starts it. There's room for two firmwares, at 0x10000 and 0x310000 (`partitions.csv`), so a new one that doesn't work out is undone.
 - Both cores capture the radio. `sdr/dsp_fast.c` cuts 16 million samples a second down to 250,000. It gives the same answers as esp32-sdr-trx's `dsp.c`, bit for bit, for half the work.
 - Between captures core 0 feeds the samples to the receiver (`../receiver`, used as it is), and core 1 adds up patterns while a message is read. Spare time goes to the patterns for the next time slots. Then the cores rest.
 - In the breaks core 0 answers the console and runs the board's job.

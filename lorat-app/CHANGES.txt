@@ -3,6 +3,11 @@
 # By their logs, two real boards two rooms apart answered 750 of 750 messages in slow mode at RX gain 35 to 40. Only the owner marks something as tested.
 
 In simulation only. Only the owner marks something as tested
+New: update an RX over LoRat, from its TX. Plug the phone into the TX, then Link, Update an RX over LoRat. It tests the signal, sends only what changed, and shows how long is left. No RX has been updated this way yet
+New: boards have room for two firmwares, so a new one that doesn't work out is undone by itself. Update both boards by USB once to get this. It keeps their settings. Don't unplug one part way
+Fixed: a board could very rarely stop for 18 seconds. Seen in an emulator, never on a real board
+
+In simulation only. Only the owner marks something as tested
 Better: boards hear fainter signals, as the finest part of each sample is no longer thrown away. It should add some range. Update both boards to get it both ways. A board with it still works with one without
 
 In simulation only. Only the owner marks something as tested

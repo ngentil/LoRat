@@ -159,3 +159,6 @@ Neither board knows the other's frequency yet. Oldest first.
 - **Both boards sending at once, in slow mode**
   - Simulated: 144 of 144 answered, up from 119
   - Real boards: Not yet
+- **Updating an RX over LoRat**
+  - Simulated: Every one arrived with a good signal (10 of 10), and with a blackout, a lost answer or a power cut on the way (30 of 30). Below an SNR score of 40 the TX doesn't start
+  - Real boards: Not yet. In normal mode, close together, 57 of 57 messages were answered at the first try. By that, 2,665 bytes would take about 9 minutes

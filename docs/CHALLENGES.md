@@ -63,7 +63,9 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 48 | [Old recordings could break a lock](#48-old-recordings-could-break-a-lock) | Partly fixed, simulated |
 | 49 | [Cold air moved the frequency](#49-cold-air-moved-the-frequency) | Fixed in simulation. On both boards, not tried in the cold |
 | 50 | [Clear calls, but the answers weren't read](#50-clear-calls-but-the-answers-werent-read) | A fault that fits is fixed in simulation. On both boards, not proven |
-| 51 | [Faint signals were rounded away](#51-faint-signals-were-rounded-away) | Fixed in simulation. On the TX only |
+| 51 | [Faint signals were rounded away](#51-faint-signals-were-rounded-away) | Fixed in simulation. On both boards, not tried at a distance |
+| 52 | [An RX had to be fetched to be updated](#52-an-rx-had-to-be-fetched-to-be-updated) | Built, in simulation and an emulator. Not done between real boards |
+| 53 | [A nap that didn't end](#53-a-nap-that-didnt-end) | Fixed in an emulator. Never seen on a real board |
 
 ## The radio
 
@@ -1200,7 +1202,49 @@ All 102 checks pass.
 - **Keeping the bits one step later,** where the sample rate changes. It helped about half as much, as the rounding had already been done.
 - **The first build on the TX.** It changed the setting, but the chip's own fast version of that step (`sdr/dsp_fast.S`) has the number built in, so nothing was gained. The signal strength read 18 dB too low, which gave it away. The two are now changed together, and `tools/dsp_check.sh` fails if they differ.
 
+It's been on both boards since the evening of 30 December, with 0.1.59.
+
 **Still open.** The rest of the gap seems to come from the radio's own steady offset (DC) leaking into the spots. And it needs a walk with the fix on both boards.
+
+### 52. An RX had to be fetched to be updated
+
+**Problem.** New firmware only went in by USB. An RX up a pole or in a shed had to be fetched every time. Sending all of it over LoRat, about 180 KB, would take half a day or more.
+
+**What was built.**
+
+- **Only the changes are sent.** From 0.1.58 to 0.1.59 that's 2,665 bytes. A bigger step, from 0.1.55 to 0.1.58, is 26,750. The phone or a PC works them out, and the RX puts its new firmware together from them and its old one.
+- **Only a TX can start one.** It tests the signal first, and won't start under an SNR score of 40. If the signal is good enough, both boards agree to go to normal mode, test that too, then give an estimate of the time left. Both go back to slow mode afterwards, or if they lose each other.
+- **Room for two firmwares.** The new one is written beside the old one, checked with SHA-256, then started on trial. If the RX can't find its TX again within 10 minutes, or crashes, it goes back to the old one by itself.
+
+How it works byte by byte is in [the protocol](PROTOCOL.md#updating-an-rx).
+
+**Simulated.** 97 updates between two simulated boards. With a good signal all 10 arrived, and so did all of those with a 3 minute blackout, a lost answer at the worst moment, or the RX's power cut half way. When normal mode didn't work, or the update was for another version, nothing was changed. From a signal of 4 dB up, 24 of 24 arrived. From 3 dB down, 0 of 24 did, and the signal test's limit is set between them. In every run both boards ended in slow mode and locked again, within 52 seconds.
+
+**In an emulator,** with the real startup program: firmware that's never confirmed, crashes, is half written or has one wrong bit always ended with the old one running.
+
+**On real boards,** only parts of it. Both boards on 0.1.59 were put in normal mode by hand on 30 December, close together: 30 of 30 pings, 12 of 12 medium messages and 15 of 15 long ones were answered at the first try. A long one took 9.3 seconds, so 2,665 bytes should take about 9 minutes. The TX has a test build that can send updates. It tested the signal, asked an RX that's too old for this, was told so, and stopped without dropping the lock. **No real board has been updated over LoRat yet.**
+
+**Found on the way.**
+
+- **The start-up notes could lock a board out.** A board that fails to start leaves out the part that failed. With two firmwares, the old one would have read the new one's notes and left out its own radio. Each now only believes its own ([start.c](../firmware/src/start.c)).
+- **The web flasher and the PC one knew a LoRat board by its exact flash layout.** With the new layout, every older board would only have been offered a wipe. They know the old one too now.
+- **The startup program in the repo says the flash is 2 MB.** It's put right when the release is made. Written as it is, the board doesn't start. The installers take it from the release.
+
+**What it can't do.** Every board needs one more update by USB first, to make room. It keeps the settings, and can lose power between any two parts, but not in the middle of one: then it needs USB again. An RX that restarts part way starts the update from the beginning. And the update is only protected by the pair's shared key, so whoever has the TX can update its RXs.
+
+### 53. A nap that didn't end
+
+**Problem.** In the emulator, about one start in a hundred stopped half way, on the released firmware too.
+
+**Cause.** A core with nothing to do sets its own timer and sleeps for a moment ([`sdr/rest.h`](../firmware/sdr/rest.h)). If the time had already gone by when the timer was set, it didn't go off until the count came round again, about 18 seconds later. On a busy PC the emulator can stall right there.
+
+**Fix.** It looks at the clock again after setting the timer, and doesn't sleep if it's late.
+
+**In the emulator,** sleeping over and over: the old one stuck after about 7,000 and 97,000 naps. The new one did 470,000 and 495,000 and was still going when the time was up.
+
+**On a real TX,** 25 minutes with the fix: no drops, no lost samples, and core 0 no busier, at 42%.
+
+On a real board the gap is a few instructions, against naps of 5 µs and up, so it may never have happened. We don't claim it explains any lost lock.
 
 ### 12. App and build faults
 

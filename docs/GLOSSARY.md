@@ -73,6 +73,9 @@ One word for each thing. New things get the standard radio term where there is o
 | **On trial** | A TX power or RX gain set by a peer over LoRat, and not proven yet. The board goes back to the old one if no ping is answered in 300 seconds. `trial_s` in the board's numbers is the time left | |
 | **Part** | A piece of a chat message that fits in one LoRat message: 20 bytes in slow mode, 60 in normal | chunk, packet |
 | **Delivered** | The other board has the whole chat message. It doesn't mean anyone has read it | read, seen |
+| **Update over LoRat** | New firmware for an RX, sent by its TX. Only the changes are sent | OTA |
+| **Changes** | What's different between two firmwares. The RX builds the new one from these and the one it has | patch, delta |
+| **Slot** | A place in the flash for one firmware. There are two, so a new one can be tried and undone. `slot` in the board's numbers. Not a time slot | bank |
 | **Clock jump** | The chip's timer suddenly showing a different time, forwards or back. LoRat notices, as the CPU's cycle counter doesn't agree, and puts it right. `clock_jumps` in the board's numbers | clock reset |
 
 The code still says `pip` for a tone and `xtal` for a CFO in places. Pages in [`experiments`](experiments/README.md) keep the words they were written with, because they aren't edited after a test.

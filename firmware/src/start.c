@@ -23,11 +23,14 @@ typedef struct {
   uint32_t magic, stage, step, skip, late, setup, stops;
   uint32_t stop[STOPS][3];   // every stop since the power came on or Restart: stage, step, set-up and cause, then where
   uint32_t crashed, core, cause, pc, addr, from;
+  uint32_t home;             // where in flash the firmware that wrote this is: there can be two
   uint32_t check;
 } rec_t;
 #define REC ((volatile rec_t *)0x50001000u)   // RTC slow memory: kept through every reset but a power cut
 static char note[640] __attribute__((section(".bss2")));
 static uint32_t skip;
+#define MMU_ENTRY0 (*(volatile uint32_t *)0x600C5000u)
+static uint32_t home(void) { return MMU_ENTRY0 & 0x3FFFu; }
 
 static inline __attribute__((always_inline)) uint32_t sum(void) {
   const volatile uint32_t *p = (const volatile uint32_t *)REC;
@@ -63,7 +66,15 @@ static char *put_num(char *o, uint32_t v) {
 void start_begin(void) {
   uint32_t why = (uint32_t)esp_rom_get_reset_reason(0);
   int by_hand = why == RESET_POWER_ON || why == RESET_USB_UART || why == RESET_USB_JTAG;
-  if (REC->magic == MAGIC && REC->check == sum() && REC->stage && REC->stage <= ST_RUNNING) {
+  const int kept = REC->magic == MAGIC && REC->check == sum() && REC->stage && REC->stage <= ST_RUNNING;
+  if (kept && REC->home != home()) {
+    // The other firmware wrote this, and the board has gone back from it. What it couldn't start says nothing about this one: leaving out the
+    // radio because of it would leave a board nobody can reach
+    char *o = put(note, "The other firmware stopped at: ");
+    o = put(o, NAMES[REC->stage]); o = put(o, " step "); o = put_num(o, REC->step & 0xFF);
+    if (REC->crashed) { o = put(o, " crash "); o = put_num(o, REC->cause & 0xFF); o = put(o, " at "); put_hex(o, REC->pc); }
+    REC->late = 0; REC->setup = 0; REC->stops = 0;
+  } else if (kept) {
     uint32_t st = REC->stage;
     if (by_hand) { REC->late = 0; REC->setup = 0; REC->stops = 0; }   // a clean start: everything gets another go
     else {
@@ -100,6 +111,7 @@ void start_begin(void) {
     }
   } else { REC->late = 0; REC->setup = 0; REC->stops = 0; }
   REC->magic = MAGIC;
+  REC->home = home();
   REC->skip = skip;
   REC->crashed = 0;
   start_stage(ST_BOOT);

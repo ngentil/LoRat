@@ -566,6 +566,7 @@ static void settle() { settleFrom = hw_ms(); A.settle_until = (settleFrom + SETT
 static int peerOfNode(uint32_t id) { for (int i = 0; i < P.npeer; i++) if (idOf(P.peer[i].name) == id) return i; return -1; }
 
 static int reportAct(int peer, const uint8_t *msg, int len, uint32_t now, uint8_t *ans);
+static int otaAct(int peer, const uint8_t *msg, int len, uint32_t now, uint8_t *ans);
 static int act(proto_t *p, int peer, const uint8_t *msg, int len, uint8_t *ans) {
   (void)p;
   uint32_t now = hw_ms();
@@ -591,6 +592,7 @@ static int act(proto_t *p, int peer, const uint8_t *msg, int len, uint8_t *ans) 
   case B_LEVELS: return levelsAct(peer, msg, len, ans);
   case B_RESTART: return byeAct(peer, msg, len, now, ans);
   case B_REPORT: return reportAct(peer, msg, len, now, ans);
+  case B_UPDATE: return otaAct(peer, msg, len, now, ans);
   case B_CLOCK: {                                                   // a time this board's own phone or PC gave it isn't moved by a peer
     if (len != 5) return 0;
     const uint32_t local = (uint32_t)msg[1] << 24 | (uint32_t)msg[2] << 16 | (uint32_t)msg[3] << 8 | msg[4];
@@ -708,7 +710,9 @@ static int peerArg(const jdoc_t *d) {
   if (!s[0]) return P.npeer > 0 ? 0 : -1;
   return peerOfNode(idOf(s));
 }
+static bool otaBusy();
 static const char *startTool(const char *what, int peer, const uint8_t *m, int len) {
+  if (otaBusy()) return "An update is going. Wait for it, or stop it first";
   if (!linkUp) return "This board isn't set up with a peer yet";
   if (!radioUp && *hw_start_note()) return hw_start_note();
   if (!radioUp) return hw_psram_ok() ? "The radio didn't start" : "This board has no PSRAM: LoRat needs an ESP32-S3 N16R8";
@@ -980,6 +984,8 @@ static void linkJson(jw_t *w, uint32_t now) {
 
 static void autoJson(jw_t *w, uint32_t now);
 static const char *lightNow(uint32_t now);
+static void otaCmd(const jdoc_t *d, uint32_t now);
+static void shaOf(const uint8_t *p, uint32_t n, uint8_t out[32]);
 static void handleLine(const char *line, int n) {
   jdoc_t d;
   if (json_parse(&d, line, n, toks, 300) <= 0 || d.t[0].type != J_OBJ) return replyError("bad json");
@@ -1180,6 +1186,32 @@ static void handleLine(const char *line, int n) {
     jw_end_obj(&w); return send(&w);
   }
   if (!strcmp(cmd, "reboot")) { replyOk(); boxKeep(); hw_restart(); return; }
+  if (!strcmp(cmd, "update")) return otaCmd(&d, now);
+  if (!strcmp(cmd, "slot")) {              // which of the two firmwares is running
+    char what[8] = ""; json_str(&d, json_get(&d, 0, "do"), what, sizeof what);
+#ifdef LORAT_NO_RADIO                      // the emulator's tests only: copy this one to the other slot, and try, keep or undo it
+    uint8_t kb[256];
+    if (!strcmp(what, "copy")) {
+      const uint32_t n = (uint32_t)json_int(&d, json_get(&d, 0, "n"), 0); int good = 1;
+      for (uint32_t at = 0; at < n && good; at += 256) good = slot_read(slot_now(), at, kb, 256) && slot_write(at, kb, 256);
+      if (!good) return replyError("couldn't copy");
+    }
+    if (!strcmp(what, "unpack")) {        // the chip's own unpacker, on what the test put in the other slot. The radio's memory is free here
+      uint8_t *mem = (uint8_t *)0x3FCB0000u + 0x10000; const uint32_t n = (uint32_t)json_int(&d, json_get(&d, 0, "n"), 0); uint8_t hh[32]; int good = n > 0 && n <= 0xC000;
+      for (uint32_t at = 0; at < n && good; at += 256) good = slot_read(!slot_now(), at, mem + 0x4000 + at, 256);
+      const uint32_t t = hw_ms(); const int32_t got = good ? hw_unpack(mem + 0x10000, (uint32_t)json_int(&d, json_get(&d, 0, "room"), 0xF000), mem + 0x4000, n, mem, 0x3000) : -9;
+      if (got > 0) shaOf(mem + 0x10000, (uint32_t)got, hh);
+      startOk(&w); jw_int(&w, "got", got); jw_uint(&w, "ms", hw_ms() - t); jw_uint(&w, "len", slot_len(slot_now())); if (got > 0) jw_hex(&w, "sha256", hh, 32); jw_end_obj(&w); return send(&w);
+    }
+    if (!strcmp(what, "try") && !slot_try()) return replyError("couldn't");
+    if (!strcmp(what, "keep") && !slot_judge(1)) return replyError("not on trial");
+    if (!strcmp(what, "undo") && !slot_judge(0)) return replyError("not on trial");
+#endif
+    startOk(&w); jw_int(&w, "slot", slot_now()); jw_bool(&w, "trial", slot_trial());
+    const long n = json_int(&d, json_get(&d, 0, "sha"), 0); uint8_t h[32];
+    if (n > 0 && slot_sha((int)json_int(&d, json_get(&d, 0, "of"), 0), (uint32_t)n, h)) { char x[65]; for (int i = 0; i < 64; i++) x[i] = "0123456789abcdef"[h[i / 2] >> (i & 1 ? 0 : 4) & 15]; x[64] = 0; jw_str(&w, "sha256", x); }
+    jw_end_obj(&w); return send(&w);
+  }
   if (!strcmp(cmd, "reset")) {
     blankCfg(cfg);
     allOutputsOff();
@@ -1440,6 +1472,8 @@ int lorat_line_waiting(void) { return lineN > 0; }
 #define CHAT_WORK ((JSON_WORK + sizeof(chat_t) + 7) & ~(size_t)7)
 #define BOX_WORK ((CHAT_WORK + sizeof(Reports) + 7) & ~(size_t)7)
 static_assert(BOX_WORK + sizeof(Box) <= LORAT_WORK, "room for the reports and the black box");
+#define OTA_WORK LORAT_WORK
+static bool otaBusy();
 // What a report is made from, kept up to date between them
 static void reportKeep(uint32_t now) {
   if (!reports) return;
@@ -1461,7 +1495,7 @@ static void reportKeep(uint32_t now) {
 }
 // Asks for the next page when nothing else wants the radio. A peer that isn't locked is passed over: its last report just gets older.
 static void reportPoll(uint32_t now) {
-  if (!reports) return;
+  if (!reports || otaBusy()) return;
   Reports &r = *reports;
   for (int i = 0; i < P.npeer; i++) if (strcmp(r.forNode[i], P.peer[i].name)) {     // a different board now
     memcpy(r.forNode[i], P.peer[i].name, 9); r.n[i] = r.at[i] = 0; r.asked[i] = r.answered[i] = 0; r.old[i] = false; r.seen[i] = 0;
@@ -1550,6 +1584,8 @@ static void reportDay(jw_t *w, int i, uint32_t now) {
   }
   jw_end_arr(w);
 }
+#include "ota.h"
+static_assert(sizeof(Ota) <= LORAT_OTA, "room for updates");
 static_assert(sizeof(jtok_t) * 300 <= JSON_WORK && JSON_WORK + sizeof(chat_t) <= LORAT_WORK, "room for the JSON and the chat");
 void lorat_init(const rx_mem_t *mem, void *work) {
   toks = (jtok_t *)work;
@@ -1564,6 +1600,8 @@ void lorat_init(const rx_mem_t *mem, void *work) {
   timeKeep.forget();
   box = reports ? (Box *)((char *)work + BOX_WORK) : nullptr;
   if (box) boxStart(*box, hw_ms());
+  ota = box ? (Ota *)((char *)work + OTA_WORK) : nullptr;
+  if (ota) memset(ota, 0, offsetof(Ota, pack));
   loadSaved();
   applyConfig();     // outputs off first, before anything can switch them
 }
@@ -1611,12 +1649,13 @@ static void boxPoll(uint32_t now) {
 static void boxKeep() { if (box && box->on) boxWrite(*box, hw_ms(), timeKeep.known() ? timeKeep.local(hw_ms()) : 0, (uint16_t)versionEnd()); }
 
 // Chat goes when nothing else wants to: after inputs, tools and tests, and only to a board that's locked. Until then it waits.
+static bool otaBusy();
 static uint32_t chatAt;                              // a short break between parts, so other messages, and the other board, get a turn
 static void chatPoll(uint32_t now) {
   if (!chat || !proto_free(&P) || P.have_done) return;
   if (chat->on_air) { chat->on_air = 0; chatAt = now + CHAT_PAUSE_MS(cfg.slow) + rnd32() % 300; }   // nothing is out now, so nothing is coming back
   if ((int32_t)(now - chatAt) < 0) return;
-  if (!linkUp || !radioUp || tooHot || inQn || tool.waiting || range.on || lt.on || trial.on || bye.on) return;
+  if (!linkUp || !radioUp || tooHot || inQn || tool.waiting || range.on || lt.on || trial.on || bye.on || otaBusy()) return;
   unsigned up = 0;
   for (int i = 0; i < P.npeer; i++) up |= (unsigned)(P.peer[i].has_sess && P.peer[i].reached) << i;
   uint8_t m[MAXLEN]; int peer = 0;
@@ -1649,6 +1688,7 @@ static void levelsPing(uint32_t now) {
 // Automatic power and gain (auto.c). The user's own settings are where it starts, and the most power it uses. What it picks isn't saved.
 static uint32_t autoRead;
 static void autoPoll(uint32_t now) {
+  if (otaBusy()) return;                             // what it learns in fast mode says nothing about slow mode
   const int mode = linkUp && cfg.nPeers == 1 && !trial.on ? cfg.autoMode : AUTO_OFF, user = cfg.gain ? cfg.gain : GAIN_USUAL;
   auto_set_t set;
   if (cfg.hasAutoSet) memcpy(&set, cfg.autoSet, sizeof set); else auto_defaults(&set, cfg.slow);
@@ -1731,7 +1771,7 @@ static void lightShow(uint32_t now) {
 #define CLOCK_KEEP_MS 43200000u
 static void clockPoll(uint32_t now) {
   static uint32_t told[PROTO_PEERS] IN_SRAM2, lock[PROTO_PEERS] IN_SRAM2;      // when each was last told, and which lock that was in
-  if (timeKeep.from() != TimeKeep::PHONE || !linkUp || !radioUp || tooHot || !proto_free(&P) || tool.waiting || trial.on) return;
+  if (timeKeep.from() != TimeKeep::PHONE || !linkUp || !radioUp || tooHot || !proto_free(&P) || tool.waiting || trial.on || otaBusy()) return;
   for (int i = 0; i < P.npeer; i++) {
     const peer_t &q = P.peer[i];
     if (!q.has_sess || !q.reached || q.lock_state != 2 || (int32_t)(now - q.lock_from_ms - q.lock_took_ms) < (int32_t)CLOCK_WAIT_MS) continue;
@@ -1742,6 +1782,14 @@ static void clockPoll(uint32_t now) {
     if (proto_send(&P, i, m, sizeof m, now)) { told[i] = now | 1; lock[i] = q.lock_from_ms; }
     return;
   }
+}
+static void otaCmd(const jdoc_t *d, uint32_t now) {
+  if (!ota) return replyError("This board has no PSRAM: LoRat needs an ESP32-S3 N16R8");
+  char what[8] = ""; json_str(d, json_get(d, 0, "do"), what, sizeof what);
+  const char *err = !strcmp(what, "put") ? otaPut(d) : !strcmp(what, "start") ? otaStart(d, now) : nullptr;
+  if (err) return replyError(err);
+  if (!strcmp(what, "stop")) up_stop(&ota->u);
+  jw_t w; startOk(&w); otaJson(&w, now); jw_end_obj(&w); send(&w);
 }
 // Called between the radio's runs: inputs, outputs, tools, the clock. The radio itself is air_poll (main.c).
 void lorat_loop(void) {
@@ -1771,6 +1819,7 @@ void lorat_loop(void) {
     }
   }
   reportKeep(now);
+  otaPoll(now);
   chatPoll(now);
   P.check_on = !tooHot;
   clockPoll(now);
@@ -1788,6 +1837,7 @@ void lorat_loop(void) {
       saveConfig();
     }
     if (chat && dn.msg[0] == B_CHAT) chat_done(chat, &dn, now);
+    else if (ota && dn.msg[0] == B_UPDATE) otaDone(dn, now);
     else if (dn.msg[0] == B_REPORT) reportDone(dn, now);
     else if (tool.waiting && dn.peer == tool.peer) {
       tool.waiting = false; tool.got = dn; tool.have = true;

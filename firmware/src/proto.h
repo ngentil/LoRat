@@ -23,6 +23,7 @@
 // goes first. After a clash, the TX does.
 #define CHAT_QUIET(slow) ((slow) ? 4000u : 2200u)
 #define CHAT_TURN(slow) ((slow) ? 2500u : 900u)
+#define PROTO_LONG(b) ((b) == B_CHAT || (b) == B_UPDATE)   // parts that can outlast a slot, and know their own order
 #define PROTO_MAXSYM (1 + MAXLEN)     // a listen-up and 64 bytes
 
 enum { ANS_DONE = 0, ANS_REFUSED = 1, ANS_BUSY = 2, ANS_UNKNOWN = 3 };
@@ -32,6 +33,7 @@ enum { B_RAW = 0, B_OPEN = 1, B_CLOSE = 2, B_STOP = 3, B_ON = 4, B_OFF = 5, B_IN
        B_RESTART = 247,               // with 1 byte more: 0 restart, 1 start from scratch, 2 "I'm about to restart" (lorat.cpp)
        B_CHAT = 248,                  // part of a chat message (chat.c)
        B_REPORT = 249,                // everything a board can say about itself, a page at a time (lorat.cpp)
+       B_UPDATE = 251,                // a firmware update, from a TX to an RX (update.c)
        B_CLOCK = 250 };               // the time of day, from a board that was given it: 4 bytes, seconds since 1 Jan 2020, local time (lorat.cpp)
 
 // How a message ended, for the board's log and the app.

@@ -22,7 +22,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Firmware PC tests (JSON, vectors, console on a simulated board, Ratcomms router and rules, two simulated boards)
-        run: make -C firmware/pc test
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zlib1g-dev >/dev/null   # stands in for the chip's own unpacker
+          make -C firmware/pc test
       - name: Two simulated boards, 1,000 messages of every kind at 5 dB
         run: |
           cd firmware/pc

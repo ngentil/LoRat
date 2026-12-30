@@ -2,7 +2,9 @@
 // Puts LoRat's firmware on an ESP32-S3 N16R8 from the browser. The same checks and choices as tools/downloads/flasher/flash.py.
 import { ESPLoader, Transport, WebUSBSerialPort } from "./esptool.js";
 
-const APP_AT = 0x10000, TABLE_AT = 0x8000, TABLE_LEN = 0xc00, ESPRESSIF = 0x303a;
+const APP_AT = 0x10000, TABLE_AT = 0x8000, TABLE_LEN = 0xc00, ESPRESSIF = 0x303a, SLOT_AT = 0xe000, TABLE_END = 0x9000;
+// The layout before there was room for two firmwares (up to 0.1.59). Those boards can be updated too
+const OLD_TABLE = "e5e0d1c1be36ce41f2aa056dc1057217f85757b2b637930aab238679029cb17b";
 const $ = (id) => document.getElementById(id);
 const log = (s) => { $("log").textContent += s + "\n"; };
 const show = (id) => { for (const s of ["start", "choose", "work", "end"]) $(s).hidden = s !== id; };
@@ -25,21 +27,29 @@ async function getFirmware() {
   const [full, app, sums] = await Promise.all([get("lorat-esp32s3-n16r8.bin"), get("lorat.bin"), get("SHA256SUMS")]);
   const want = Object.fromEntries(new TextDecoder().decode(sums).trim().split("\n").map((l) => l.trim().split(/\s+\*?/).reverse()));
   for (const [name, data] of [["lorat-esp32s3-n16r8.bin", full], ["lorat.bin", app]]) {
-    const got = [...new Uint8Array(await crypto.subtle.digest("SHA-256", data))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const got = await sha256(data);
     if (got !== want[name]) throw new Plain("The firmware was damaged on the way. Reload the page and try again.");
   }
   return (firmware = { full, app });
 }
 
+const sha256 = async (data) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", data))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 // LoRat's layout is on it already, so the app can be swapped and the settings left alone
 async function hasLorat({ full, app }) {
   const table = await loader.readFlash(TABLE_AT, TABLE_LEN);
-  if (!same(table, full.slice(TABLE_AT, TABLE_AT + TABLE_LEN))) return false;
+  if (!same(table, full.slice(TABLE_AT, TABLE_AT + TABLE_LEN)) && (await sha256(table)) !== OLD_TABLE) return false;
   const head = await loader.readFlash(APP_AT, 0x100);
   return same(head.slice(0x30, 0x70), app.slice(0x30, 0x70));
 }
+
+// An update, in an order that leaves a board that starts if the power goes between two parts: the firmware, then which firmware to start, then the
+// layout and the startup program. The settings are between them and aren't touched
+const parts = ({ full, app }) => [
+  { data: app, address: APP_AT }, { data: full.slice(SLOT_AT, APP_AT), address: SLOT_AT },
+  { data: full.slice(TABLE_AT, TABLE_END), address: TABLE_AT }, { data: full.slice(0, TABLE_AT), address: 0 },
+];
 
 async function disconnect(restart = false) {             // restart: or the board sits waiting for a flasher, with its light off
   if (restart) try { await loader?.after("hard_reset"); } catch (e) { log(String(e)); }     // it drops off USB as it restarts
@@ -101,11 +111,12 @@ async function install(fresh) {
   show("work");
   writing = true;
   try {
-    const { full, app } = await getFirmware();
+    const fw = await getFirmware(), list = fresh ? [{ data: fw.full, address: 0 }] : parts(fw);
+    const size = list.reduce((n, p) => n + p.data.length, 0), before = (i) => list.slice(0, i).reduce((n, p) => n + p.data.length, 0);
     await loader.writeFlash({
-      fileArray: [fresh ? { data: full, address: 0 } : { data: app, address: APP_AT }],
+      fileArray: list,
       flashMode: "keep", flashFreq: "keep", flashSize: "keep", eraseAll: fresh, compress: true,
-      reportProgress: (_, done, total) => { $("doing").textContent = done < total ? "Installing..." : "Checking it..."; $("bar").value = (100 * done) / total; },
+      reportProgress: (i, done, total) => { $("doing").textContent = done < total ? "Installing..." : "Checking it..."; $("bar").value = (100 * (before(i) + (list[i].data.length * done) / total)) / size; },
     });                                                  // it reads the flash back and compares: it throws if they differ
   } catch (e) { return failed(e); }
   writing = false;

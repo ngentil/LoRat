@@ -7,12 +7,12 @@ Every issue so far: what caused it, what we tried, whether it worked, and what i
 ## The score
 
 - ✅ **22** fixed, and seen working on a real board
-- 🧪 **21** fixed or partly fixed, in simulation or on a PC only
+- 🧪 **23** fixed or partly fixed, in simulation or on a PC only
 - ⏳ **7** still open, or not measured
 - ❌ **11** where at least one fix didn't work, or wasn't enough
-- 🔁 **12** where a fix caused a new issue
+- 🔁 **13** where a fix caused a new issue
 
-That's 50 issues, and there's a list of [smaller app and build faults](#app-and-build-faults) too. The mark on each issue is where it stands now. "None found" means nobody has noticed one, not that there isn't one.
+That's 52 issues, and there's a list of [smaller app and build faults](#app-and-build-faults) too. The mark on each issue is where it stands now. "None found" means nobody has noticed one, not that there isn't one.
 
 The date is when the first fix went in, or when it was seen if there isn't one. The numbers are from the challenges log, so they aren't in order here.
 
@@ -540,6 +540,24 @@ The date is when the first fix went in, or when it was seen if there isn't one. 
 - **Did it work?** 🧪 Yes. Right at the edge of the range, 141 of 186 pings were read, against 57 of 148 before. On one real board it does no harm, but its range hasn't been tried.
 - **New issue?** ❌ None found.
 
+<a id="issue-52"></a>
+
+#### 🧪 #52. [An RX had to be fetched to be updated](CHALLENGES.md#52-an-rx-had-to-be-fetched-to-be-updated)
+
+- **Cause:** New firmware only went in by USB, so an RX had to be fetched every time.
+- **Fix:** The TX sends only the changes, after a signal test. The RX builds the new firmware beside the old one, and goes back by itself if it doesn't work out.
+- **Did it work?** 🧪 Yes, between simulated boards. No real RX has been updated this way yet.
+- **New issue?** ✅ Yes, two, both fixed before release. A board's notes about a failed start could have made its old firmware leave the radio out, and the computer flashers no longer knew older boards.
+
+<a id="issue-53"></a>
+
+#### 🧪 #53. [A nap that didn't end](CHALLENGES.md#53-a-nap-that-didnt-end)
+
+- **Cause:** A core set its timer and slept. If the time had already gone by, it slept until the count came round, about 18 seconds.
+- **Fix:** Look at the clock again first, and don't sleep if it's late.
+- **Did it work?** 🧪 Yes, in an emulator. About 965,000 naps without a hitch, where the old one stuck within 100,000. It has never been seen on a real board.
+- **New issue?** ❌ None found.
+
 <a id="issue-12"></a>
 
 ## App and build faults
@@ -570,7 +588,7 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 
 <!-- every commit: written by tools/timeline.py -->
 
-142 so far, oldest first.
+143 so far, oldest first.
 
 ### 23 December 2026
 
@@ -737,3 +755,4 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 ### 30 December 2026
 
 - [`f28169e`](https://github.com/ngentil/LoRat/commit/f28169e) Boards nearly 30 kHz apart can find each other again, each keeps a black box, and the light is dim at night
+- [`eda594d`](https://github.com/ngentil/LoRat/commit/eda594d) Fainter signals are heard: three more bits of every sample are kept

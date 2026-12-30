@@ -3,7 +3,7 @@
 R = ../../receiver
 CFLAGS = -O2 -g -Wall -Wextra -I$(R) -I../src -I../sdr
 CXXFLAGS = -O2 -g -Wall -Wextra -std=c++17 -I$(R) -I../src -I../ratcomms
-COMMON = ../src/proto.c ../src/air.c ../src/auto.c ../src/chat.c $(R)/rx.c $(R)/plain.c
+COMMON = ../src/proto.c ../src/air.c ../src/auto.c ../src/chat.c ../src/update.c $(R)/rx.c $(R)/plain.c
 all: twoboards console_test test_json test_vectors test_feed test_tables test_keep test_auto
 test_auto: test_auto.c ../src/auto.c ../src/auto.h
 	$(CC) $(CFLAGS) -o $@ test_auto.c ../src/auto.c -lm
@@ -19,9 +19,9 @@ HEADERS = $(wildcard ../src/*.h $(R)/*.h)
 twoboards: twoboards.c $(COMMON) $(HEADERS) ../sdr/keep.h
 	$(CC) $(CFLAGS) -o $@ twoboards.c $(COMMON) -lm
 console_test: console_test.c fakehw.c ../src/json.c $(COMMON) ../src/lorat.cpp ../ratcomms/router.cpp ../ratcomms/missing.cpp $(wildcard ../src/*.h $(R)/*.h)
-	$(CC) $(CFLAGS) -c console_test.c fakehw.c ../src/json.c $(COMMON)
+	$(CC) $(CFLAGS) -c console_test.c fakehw.c ../src/json.c ../src/delta.c $(COMMON)
 	$(CXX) $(CXXFLAGS) -c ../src/lorat.cpp ../ratcomms/router.cpp ../ratcomms/missing.cpp
-	$(CXX) -o $@ console_test.o fakehw.o json.o proto.o air.o auto.o chat.o rx.o plain.o lorat.o router.o missing.o -lm
+	$(CXX) -o $@ console_test.o fakehw.o json.o proto.o air.o auto.o chat.o update.o rx.o plain.o lorat.o router.o missing.o delta.o -lm -lz
 # feed.c itself, with a simulated clock and receiver (fake/platform.h takes the place of sdr/platform.h)
 test_feed: test_feed.c ../src/feed.c ../src/feed.h ../src/air.h ../sdr/stream.h fake/platform.h
 	$(CC) -O2 -g -Wall -Wextra -Ifake -I$(R) -I../src -I../sdr -o $@ test_feed.c ../src/feed.c

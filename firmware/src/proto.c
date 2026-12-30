@@ -333,7 +333,7 @@ void proto_poll(proto_t *p, uint32_t now_ms, proto_air_t *air) {
   // We answered its "lost", so its first message is on the way, to set its clock. With one of our own sent now as well, two boards with the same
   // waits between tries can talk over each other until both give up. It goes first; if nothing comes, ours goes anyway.
   if (!p->lost_msg && !p->attempt && !q->reached && q->unreached_ms && (int32_t)(now_ms - q->unreached_ms) < (int32_t)(PROTO_READY_MS + PROTO_FIRST_MS * p->stretch)) { p->due_ms = now_ms + 100; return; }
-  if (!p->lost_msg && p->msg[0] == B_CHAT && (int32_t)(now_ms - q->heard_ms) < (int32_t)CHAT_QUIET(p->stretch > 1)) { p->due_ms = q->heard_ms + CHAT_QUIET(p->stretch > 1); return; }
+  if (!p->lost_msg && PROTO_LONG(p->msg[0]) && (int32_t)(now_ms - q->heard_ms) < (int32_t)CHAT_QUIET(p->stretch > 1)) { p->due_ms = q->heard_ms + CHAT_QUIET(p->stretch > 1); return; }
   if (!p->lost_msg) {
     if (p->number < 0) {                                // a number in this slot, kept for every try
       uint32_t s = proto_slot(p, now_ms);
@@ -380,7 +380,7 @@ void proto_no_answer(proto_t *p, uint32_t now_ms) {
   }
   // A part of a chat message can take longer than a slot to send, and a board only listens for this slot and the ones either side. So each try
   // is a new message in the slot it's sent in. Chat knows its own parts, so none is taken twice (chat.c). Nothing else may do this.
-  if (!p->lost_msg && p->msg[0] == B_CHAT) {
+  if (!p->lost_msg && PROTO_LONG(p->msg[0])) {
     p->number = -1;
     p->due_ms = now_ms + CHAT_QUIET(p->stretch > 1) + (p->tx ? 0 : CHAT_TURN(p->stretch > 1)) + rnd32(p) % 300;
     return;

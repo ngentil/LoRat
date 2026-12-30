@@ -152,7 +152,7 @@ Plenty has gone wrong. These are the ones that matter most right now, and [the f
 - **Losing the lock on the move.** It drops nearly every time the car drives off. On foot it dropped nine times on the way out, and came back by itself each time, in 1 second to 4 minutes. Walking home it held. One slow return may have been a fault with boards nearly 30 kHz apart, now fixed in simulation. Boards also keep a black box now, so the next walk should show why.
 - **Cold air moves the frequency.** Carried out of a warm room, one board's frequency moved 9 kHz in three minutes, and the lock dropped twice. Boards now check in more often while that's happening, and look further for an answer. That fixed it in simulation, but it hasn't been out in the cold on real boards yet. Skip firmware 0.1.56, which is worse at this than the ones either side of it.
 - **Strong signals read worse than faint ones.** A fault in our own receiver: a strong tone tied with the spots next to it, and ties count against it. With the fix on both boards and the gain turned up to 60, the lock held for over an hour without a drop. The extra gain should let it hear fainter signals too, but that hasn't been tried at a distance yet.
-- **Faint signals were rounded away.** The boards threw away the finest part of every sample, just where faint signals are. With that fixed, a simulated receiver at the edge of its range reads about twice as many pings. It's on one real board, where it does no harm, but whether it adds range needs a walk.
+- **Faint signals were rounded away.** The boards threw away the finest part of every sample, just where faint signals are. With that fixed, a simulated receiver at the edge of its range reads about twice as many pings. It's on both real boards, where it does no harm, but whether it adds range needs a walk.
 - **Tone strength.** The chip says it sends about 92 mW, close to its Wi-Fi power. Nobody has measured that at the antenna yet.
 - **Getting a lost lock back.** It once took 14 minutes. Boards now hold on to their session for a while instead of starting again. One of them could throw it away at once by mistake, and with that fixed simulated relocks take about 10 seconds. On real boards it's only had a few tries.
 - **The RSSI is wrong.** It hardly changes when the other board turns its power down. Our first fix didn't work on real boards. Go by the SNR for now.
@@ -164,13 +164,13 @@ Roughly in this order, though a failed step could change it.
 1. **Hold a lock for days** in slow mode, and always pair in under 2 minutes. The dream is to pair as fast as ESP-NOW.
 2. **Measure the tone's real strength** against the chip's own Wi-Fi. If it's too weak, the plan has to change. [Here's how](docs/experiments/01-tone-power.md).
 3. **Find out why the odd ping still fails.**
-4. **Get normal mode working** on real boards.
+4. **Get normal mode working** on real boards. In a first short test, close together, all 57 messages got through at the first try.
 5. **Test the security over the air** with wrong keys, old recordings and flooding.
-6. **Test the range next to ESP-NOW.** The target is three times as far outside, and twice as far indoors.
+6. **Update a real RX over LoRat.** Only the changes are sent, and it takes minutes to hours. It works between simulated boards. Each board first needs one more update by USB, which keeps its settings.
+7. **Test the range next to ESP-NOW.** The target is three times as far outside, and twice as far indoors.
 
 Some ideas for later:
 
-- **Firmware updates over LoRat.** Even sending only the changes would take hours, so everything above has to work first.
 - **Battery and motor sensing,** so a board can report its own power use, or whether a pump is really running.
 - **A small mesh for commands only,** where one board passes a command on to another that's out of reach. That starts with a single repeater.
 - **A second radio,** the Semtech LR2021 at 915 MHz, which is being looked into.

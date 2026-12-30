@@ -56,3 +56,32 @@ int hw_temp_x10(void) { return 350; }
 uint32_t hw_clock_jumps(void) { return 0; }
 void hw_stats(hw_stats_t *s) { memset(s, 0, sizeof *s); }
 int hw_selftest(char *why, int cap, void *scratch, int n) { (void)scratch; (void)n; snprintf(why, cap, "simulated board"); return 1; }
+// Two firmwares, as chip.c keeps them
+uint8_t fake_slot[2][SLOT_BYTES]; int fake_slots, fake_at, fake_trial, fake_next, fake_bad_flash;   // fake_slots: this board has two
+int slot_now(void) { return fake_slots ? fake_at : -1; }
+int slot_trial(void) { return fake_trial; }
+int slot_try(void) { if (!fake_slots || fake_trial) return 0; fake_next = 1; return 1; }
+int slot_judge(int good) { if (!fake_trial) return 0; fake_trial = 0; fake_next = good ? 0 : 1; return 1; }
+int slot_write(uint32_t off, const void *data, int n) { if (!fake_slots || n > 1024 || (off & 255)) return 0; if (!(off & 4095)) memset(fake_slot[!fake_at] + off, 0xFF, 4096); memcpy(fake_slot[!fake_at] + off, data, n); if (fake_bad_flash && off == 8192) fake_slot[!fake_at][off] ^= 1; return 1; }
+int slot_read(int which, uint32_t off, void *data, int n) { if (!fake_slots || (which & ~1) || n > 1024 || (off & 3)) return 0; memcpy(data, fake_slot[which] + off, n); return 1; }
+uint32_t fake_len[2];
+uint32_t slot_len(int which) { return fake_slots && !(which & ~1) ? fake_len[which] : 0; }
+#include "rx.h"
+int slot_sha(int which, uint32_t len, uint8_t *out) {
+  uint32_t h[8] = {0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19};
+  if (!fake_slots) return 0;
+  for (uint32_t off = 0, end = (len + 9 + 63) & ~63u; off < end; off += 64) {
+    uint8_t b[64] = {0}; for (int k = 0; k < 64; k++) if (off + k < len) b[k] = fake_slot[which][off + k]; else if (off + k == len) b[k] = 0x80;
+    if (off + 64 == end) { b[60] = (uint8_t)(len >> 21); b[61] = (uint8_t)(len >> 13); b[62] = (uint8_t)(len >> 5); b[63] = (uint8_t)(len << 3); }
+    rx_sha_block(h, b);
+  }
+  for (int i = 0; i < 32; i++) out[i] = (uint8_t)(h[i / 4] >> (24 - 8 * (i & 3)));
+  return 1;
+}
+#include <zlib.h>
+int32_t hw_unpack(uint8_t *to, uint32_t room, const uint8_t *from, uint32_t n, void *work, uint32_t workroom) {
+  (void)work; (void)workroom; uint8_t spare;
+  z_stream z = {0}; z.next_in = (uint8_t *)from; z.avail_in = n; z.next_out = room ? to : &spare; z.avail_out = room ? room : 1;
+  if (inflateInit2(&z, -15)) return -1;
+  const int r = inflate(&z, Z_FINISH); inflateEnd(&z); return r == Z_STREAM_END ? (int32_t)z.total_out : -1;
+}

@@ -11,7 +11,9 @@ from setup_env import ensure
 HERE = Path(__file__).resolve().parent
 FW = HERE / "firmware"
 FULL, APP = FW / "lorat-esp32s3-n16r8.bin", FW / "lorat.bin"
-APP_AT, TABLE_AT, TABLE_LEN = 0x10000, 0x8000, 0xC00
+APP_AT, TABLE_AT, TABLE_LEN, TABLE_END, SLOT_AT = 0x10000, 0x8000, 0xC00, 0x9000, 0xE000
+# The layout before there was room for two firmwares (up to 0.1.59). Those boards can be updated too
+OLD_TABLE = "e5e0d1c1be36ce41f2aa056dc1057217f85757b2b637930aab238679029cb17b"
 
 
 def esptool(port: str, *args: str, show: bool = True) -> str:
@@ -67,7 +69,19 @@ def has_lorat(port: str) -> bool:
         esptool(port, "read-flash", hex(TABLE_AT), hex(TABLE_LEN), str(f), show=False)
         table = f.read_bytes()
         esptool(port, "read-flash", hex(APP_AT), "0x100", str(f), show=False)
-        return table == FULL.read_bytes()[TABLE_AT:TABLE_AT + TABLE_LEN] and f.read_bytes()[0x30:0x70] == APP.read_bytes()[0x30:0x70]
+        known = table == FULL.read_bytes()[TABLE_AT:TABLE_AT + TABLE_LEN] or hashlib.sha256(table).hexdigest() == OLD_TABLE
+        return known and f.read_bytes()[0x30:0x70] == APP.read_bytes()[0x30:0x70]
+
+
+def update(port: str) -> None:
+    """In an order that leaves a board that starts if the power goes between two parts: the firmware, then which firmware to start, then the layout and
+    the startup program. The settings are between them and aren't touched."""
+    full = FULL.read_bytes()
+    with tempfile.TemporaryDirectory() as d:
+        for i, (at, data) in enumerate([(APP_AT, APP.read_bytes()), (SLOT_AT, full[SLOT_AT:APP_AT]), (TABLE_AT, full[TABLE_AT:TABLE_END]), (0, full[:TABLE_AT])]):
+            f = Path(d) / f"part{i}.bin"
+            f.write_bytes(data)
+            esptool(port, "write-flash", hex(at), str(f))
 
 
 def main() -> None:
@@ -86,7 +100,7 @@ def main() -> None:
         print("It doesn't have LoRat on it, so this is a fresh install. Everything on the board is replaced.")
         a = "2"
     if a == "1":
-        esptool(port, "write-flash", hex(APP_AT), str(APP))
+        update(port)
     elif a == "2":
         if input("Type WIPE to go on, or anything else to stop: ").strip() != "WIPE":
             sys.exit("Stopped. Nothing was changed.")

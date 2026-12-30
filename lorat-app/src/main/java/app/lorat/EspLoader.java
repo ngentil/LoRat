@@ -207,15 +207,23 @@ class EspLoader {
     /**
      * New firmware, keeping the board's settings: the app into the first slot, then the slot choice, so the board starts what
      * was just written. Without the second part a board last updated over Bluetooth would go on starting its other slot.
-     * full: the whole image (from address 0); it holds both parts.
+     * Then the partition table and the startup program, if the board has others: a board needs these for room for two firmwares, and so for
+     * updates over LoRat. The settings are between them and stay. In this order, the power going between two parts leaves a board that starts.
+     * full: the whole image (from address 0); it holds all the parts. The startup program has to come from it: the file by itself has the wrong flash size in it.
      */
     void update(byte[] full, int flashSize, Progress pr) throws IOException {
         write(java.util.Arrays.copyOfRange(full, APP, full.length), APP, flashSize, pr);
         write(java.util.Arrays.copyOfRange(full, SLOT_CHOICE, APP), SLOT_CHOICE, flashSize, (s, pc) -> {});
+        for (int[] part : new int[][]{{TABLE, SETTINGS}, {0, TABLE}}) {
+            byte[] want = java.util.Arrays.copyOfRange(full, part[0], part[1]);
+            if (md5(want).equals(boardMd5(part[0], want.length))) continue;
+            Trace.log("esp", String.format("the board has another one at 0x%X", part[0]));
+            write(want, part[0], flashSize, (s, pc) -> {});
+        }
         done();
     }
 
-    private static final int SLOT_CHOICE = 0xE000, APP = 0x10000;
+    private static final int TABLE = 0x8000, SETTINGS = 0x9000, SLOT_CHOICE = 0xE000, APP = 0x10000;
 
     /** Only after the last part: on some chips this ends the installer. 1 = no restart, we do that ourselves. */
     private void done() throws IOException {
@@ -267,18 +275,20 @@ class EspLoader {
         }
 
         pr.step("Checking", 100);
-        byte[] m = new byte[16];
-        put(m, 0, offset); put(m, 4, image.length);
-        byte[] r = command(FLASH_MD5, m, 0, Math.max(8000, image.length / 1024 * 30));
-        String got;
-        if (r.length >= 32) got = new String(r, 0, 32, "US-ASCII").toLowerCase();
-        else got = hex(r, 0, Math.min(16, r.length));
-        String want;
-        try {
-            want = hex(MessageDigest.getInstance("MD5").digest(image), 0, 16);
-        } catch (Exception e) { throw new IOException(e); }
+        String got = boardMd5(offset, image.length), want = md5(image);
         Trace.log("esp", "SPI_FLASH_MD5 module " + got + " · image " + want + (got.equals(want) ? " ✓" : " ✗"));
         if (!got.equals(want)) throw new IOException("Check failed: what's on the board doesn't match. Try again.");
+    }
+
+    /** The MD5 of what's in the board's flash now. */
+    private String boardMd5(int offset, int length) throws IOException {
+        byte[] m = new byte[16];
+        put(m, 0, offset); put(m, 4, length);
+        byte[] r = command(FLASH_MD5, m, 0, Math.max(8000, length / 1024 * 30));
+        return r.length >= 32 ? new String(r, 0, 32, "US-ASCII").toLowerCase() : hex(r, 0, Math.min(16, r.length));
+    }
+    private static String md5(byte[] b) throws IOException {
+        try { return hex(MessageDigest.getInstance("MD5").digest(b), 0, 16); } catch (java.security.NoSuchAlgorithmException e) { throw new IOException(e); }
     }
 
     // ---------- packets ----------

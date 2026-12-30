@@ -84,6 +84,7 @@ The first byte says what kind of message it is. This list is public and still a 
 | 248 | chat | Part of a longer text, see [chat](#chat) |
 | 249 | report | See [full reports](#full-reports) |
 | 250 | clock | The time of day, from a board that was given it. See [passing on the time](#passing-on-the-time) |
+| 251 | update | New firmware for an RX. See [updating an RX](#updating-an-rx) |
 | The rest | Spare, for later | |
 
 - **A board that doesn't know a byte answers "unknown"** and does nothing. So old boards cope when new names are added.
@@ -234,6 +235,29 @@ It averages four readings, then makes one change at most:
 A board given the time of day by a phone or a PC passes it on to its peers: byte 250, then 4 bytes, the seconds since 1 January 2020 in local time, big end first. It sends it once a peer has been locked for 30 seconds, again after a new lock (at most every 10 minutes), and otherwise twice a day.
 
 A board takes a peer's time only if no phone or PC has given it one itself, and doesn't pass that on again. The time slots don't follow it: they have their own, [above](#built-in-tools). Older firmware answers "unknown".
+
+### Updating an RX
+
+In simulation only so far, apart from the signal test. A TX sends an RX the changes between its firmware and a new one. Byte 251, then a step or a piece. A TX refuses all of it: it's only updated by USB.
+
+| Second byte | Name | What follows |
+|---|---|---|
+| 0 | ask | The size (3 bytes), the first 8 bytes of the changes' SHA-256, then the first 4 of the old firmware's and of the new one's. The answer has how much the RX has already, and how clearly it hears the TX. Or why not: another version, no room, too big, or busy |
+| 1 | fast | Go to normal mode |
+| 2 | finish | It's all sent: check it and put it together |
+| 3 | start | Restart on the new one |
+| 4 | stop | Forget it |
+| 128 and up | piece | The top bit, then where it goes (23 bits), 1 byte of the changes' SHA-256, and up to 59 bytes in normal mode. The answer is how much the RX has without gaps |
+
+1. **Signal test.** The TX asks up to 4 times. If either board's SNR score for the other is under 40, that's the end of it.
+2. **Normal mode.** They agree on it, then both change. The first 5 pieces must get through in 10 tries, or they go back to slow.
+3. **Pieces, in order.** From their times the TX works out how long is left.
+4. **Together.** The RX checks the SHA-256 of the changes, builds the new firmware beside the old one, and checks what's in its flash.
+5. **On trial.** It restarts on the new one, and keeps it once it's been locked for 10 seconds. After 10 minutes without that, it goes back.
+
+If they lose each other, the RX goes back to slow mode after 90 seconds and the TX after 75, find each other there, and carry on where they were. The TX gives up after 30 minutes without getting anywhere. Chat, reports and other traffic wait. An RX that's holding an output on refuses to restart.
+
+It's sent like every other message, with the pair's key and used once. There's no separate signature on the firmware, so whoever has the TX can update its RXs.
 
 ### Dummy messages
 

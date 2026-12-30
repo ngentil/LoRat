@@ -21,6 +21,7 @@
 //   twoboards checkins              15 minutes of check-ins (5 at normal speed): the lock holds, and pings sent into them get through
 //   twoboards chat <n> <dB>         n long messages each way, both at once: how long do they take, and does every one arrive once?
 //   twoboards restarts [1]          each board restarts, then starts from scratch (1: it says so first). TB_GAP=<Hz> sets how far apart they are
+//   twoboards update <bytes> <dB> <seed> <what>   a firmware update, TX to RX, with something going wrong (see update)
 //   TB_NOSEEK=1: without the pilot carrier starting by itself
 //   twoboards powercut              each board loses power in turn; they must find each other again
 #include <math.h>
@@ -31,6 +32,7 @@
 #include "auto.h"
 #include "chat.h"
 #include "keep.h"
+#include "update.h"
 
 #define FS 250000.0
 #define PIP_S (65536.0 / 30e6)
@@ -58,7 +60,11 @@ static auto_t AU[2]; static int auto_on;
 static double gain_of(int who) { return auto_on ? pow(10, (AU[who].gain - 60) / 20.) : 1; }
 static uint64_t rng = 88172645463325252ull;
 static double uni(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return (rng >> 11) * (1.0 / 9007199254740992.0); }
+#ifdef TB_QUICK                         // both halves of each pair of random numbers, for long runs: the same noise, but other numbers than without it
+static double gauss(void) { static double kept; static int have; if (have) { have = 0; return kept; } double u, v, q; do { u = 2 * uni() - 1; v = 2 * uni() - 1; q = u * u + v * v; } while (q >= 1 || q == 0); q = sqrt(-2 * log(q) / q); kept = v * q; have = 1; return u * q; }
+#else
 static double gauss(void) { double u = uni() + 1e-12, v = uni(); return sqrt(-2 * log(u)) * cos(2 * M_PI * v); }
+#endif
 static uint32_t rand32(void) { return (uint32_t)(uni() * 4294967296.0); }
 
 typedef struct board {
@@ -97,7 +103,7 @@ static void transmit(board_t *b, int who) {
   b->a.tuned = air_tune(&b->a);          // the receiver comes back on tuned for the answer
   tx_t *t = &txs[ntx++ % MAXTX];
   uint64_t t_now = board_time(b);
-  t->from = who; t->start = now + (b->a.tx_at > t_now + PREP_RAW ? b->a.tx_at - t_now : PREP_RAW); t->n = b->a.out.nsym; t->amp = amp_for(db_now + (auto_on ? AU[who].dbm - 20 : 0)); t->blast = 0; t->at = 0; t->hold = slow_mode ? SLOW : 1;
+  t->from = who; t->start = now + (b->a.tx_at > t_now + PREP_RAW ? b->a.tx_at - t_now : PREP_RAW); t->n = b->a.out.nsym; t->amp = amp_for(db_now + (auto_on ? AU[who].dbm - 20 : 0)); t->blast = 0; t->at = 0; t->hold = b->a.slow ? SLOW : 1;
   t->at = b->a.out.at;
   memcpy(t->spots, b->a.out.spots, sizeof t->spots[0] * t->n);
   if (held && !who && b->a.out.slot && b->a.out.expect) t->amp = 0;   // jammed, but recorded
@@ -158,9 +164,15 @@ static void radio(int who, int16_t (*iq)[2]) {
 
 // ---- the boards -----------------------------------------------------------------------------------------------------
 static chat_t CH[2];
+static up_t UP[2]; static int updating;
+static up_view_t up_view(int w) {
+  const peer_t *q = &B[w].p.peer[0];
+  return (up_view_t){raw_ms(now), q->has_sess && q->reached, B[w].a.slow, slow_mode, B[w].p.maxlen, q->heard_ms, q->snr2_rx};
+}
 static int act(proto_t *p, int peer, const uint8_t *msg, int len, uint8_t *ans) {
   board_t *b = p->board;
   if (msg[0] == B_CHAT) { ans[0] = (uint8_t)chat_heard(&CH[b - B], peer, msg, len, raw_ms(now)); return 1; }
+  if (msg[0] == B_UPDATE && updating) { const up_view_t v = up_view((int)(b - B)); return up_heard(&UP[b - B], peer, msg, len, &v, ans); }
   (void)peer;
   if (msg[0] >= B_YOURS && msg[0] <= B_YOURS_END && len == 3) {
     int id = msg[1] << 8 | msg[2];
@@ -200,7 +212,7 @@ static void boot(int who, const char *name, const char *other, int tx) {
 static double core0_part = .10, core1_part = .40;
 static void work(board_t *b) {
   rx_t *r = &b->a.ch.rx;
-  if (!slow_mode) { while (rx_work(r) || r->job.want != r->job.done) rx_row_piece(&r->job); return; }
+  if (!b->a.slow) { while (rx_work(r) || r->job.want != r->job.done) rx_row_piece(&r->job); return; }
   if (!r->reading) { b->spare0 = b->spare1 = 0; return; }
   b->spare0 += CHUNK * 4 * core0_part; b->spare1 += CHUNK * 4 * core1_part;
   while (b->spare1 > 0 && r->job.want != r->job.done) { rx_row_piece(&r->job); b->spare1 -= 25; }
@@ -1091,12 +1103,92 @@ static int settles(void) {
   return t > 5;
 }
 
+// A firmware update from the TX to the RX, over the air. updatePoll (lorat.cpp) does the same on a board. what: 0 nothing goes wrong, 1 three
+// minutes of silence part way, 2 the RX's answer to "go fast" is never heard, 3 fast mode never works, 4 the RX loses power part way, 5 the changes arrive
+// for another version, 6 the new firmware is no good and the RX goes back. bytes: how long the changes are
+static int up_check(const char *what, int ok) { if (!ok) printf("  FAILED: %s\n", what); return !ok; }
+static int update(int bytes, double db, int what) {
+  static uint8_t file[1 << 18], got[1 << 18];
+  static const char *const NAMES[] = {"off", "ask", "agree", "settle", "send", "finish", "start", "back", "done", "failed"};
+  const uint8_t old_fw[4] = {1, 2, 3, 4}, new_fw[4] = {5, 6, 7, 8}, other[4] = {9, 9, 9, 9};
+  if (bytes < 1 || bytes > (int)sizeof file) return 2;
+  db_now = 10; start(-1700);
+  if (!sessions_up()) { printf("sessions never started\n"); return 1; }
+  run_for(60); db_now = db; run_for(60);
+  updating = 1;
+  for (int i = 0; i < bytes; i++) file[i] = (uint8_t)rand32();
+  up_init(&UP[0], 1, old_fw, 0, 0); up_init(&UP[1], 0, what == 5 ? other : old_fw, got, sizeof got);
+  for (int w = 0; w < 2; w++) { B[w].p.check_on = 1; B[w].p.have_done = 0; }
+  int bad = up_check("an RX mustn't be able to start one", up_begin(&UP[1], 0, file, (uint32_t)bytes, file, old_fw, new_fw, 0, raw_ms(now)) == UPW_NOT_RX);
+  const char *limit = getenv("TB_CLEAR");
+  bad += up_check("it didn't start", up_begin(&UP[0], 0, file, (uint32_t)bytes, file, old_fw, new_fw, limit ? atoi(limit) : 0, raw_ms(now)) == 0);
+  const uint32_t from = raw_ms(now);
+  int eta = -1, was = -1, hit = 0, went_fast = 0; uint32_t eta_at = 0, sent = 0, built = 0, quiet_to = 0, sending_ms = 0; double keep_db = db;
+  while (up_active(&UP[0]) && raw_ms(now) - from < 6 * 3600000u) {
+    run_for(0.02);
+    const uint32_t ms = raw_ms(now);
+    for (int w = 0; w < 2; w++) {
+      up_view_t v = up_view(w); proto_t *p = &B[w].p; air_t *a = &B[w].a; up_t *u = &UP[w];
+      if (p->have_done) {
+        p->have_done = 0;
+        if (getenv("TB_DEBUG")) fprintf(stderr, "%7.1f board %d %02x %02x result %d tries %d ans %d %d clear %d\n", (ms - from) / 1000., w, p->done.msg[0], p->done.msg[1], p->done.result, p->done.tries, p->done.ans[0], p->done.ans[1], v.clear);
+        up_done(u, &p->done, &v);
+      }
+      const int slow = up_slow(u, &v);
+      if (slow != a->slow && !a->tx_due && !a->expecting && !a->ch.rx.reading && !B[w].deaf && !air_news(a) && !(w == 0 && u->on_air)) {
+        if (getenv("TB_DEBUG")) fprintf(stderr, "%7.1f board %d goes %s\n", (ms - from) / 1000., w, slow ? "slow" : "fast");
+        air_set_slow(a, slow); went_fast |= !slow << w; v = up_view(w);
+      }
+      if (!w && proto_free(p)) {
+        uint8_t m[MAXLEN]; const int len = up_next(u, &v, m);
+        if (len && proto_send(p, u->peer, m, len, ms)) { up_sent(u); if (m[1] & 128) sent += (uint32_t)len - UP_HEAD; }
+      }
+    }
+    if (UP[0].state != was) { was = UP[0].state; if (getenv("TB_DEBUG")) fprintf(stderr, "%7.1f %s, %u of %d, clear %d\n", (ms - from) / 1000., NAMES[was], UP[0].have, bytes, UP[0].weakest); }
+    if (UP[0].state == UP_SEND && !sending_ms) sending_ms = ms;
+    if (eta < 0 && UP[0].state == UP_SEND && UP[0].pieces >= UP_TEST) { eta = up_eta_s(&UP[0], ms); eta_at = ms; }
+    // what goes wrong
+    if (what == 1 && !hit && UP[0].have > (uint32_t)bytes / 2) { hit = 1; quiet_to = ms + 180000; db_now = -60; }
+    if (what == 1 && hit == 1 && (int32_t)(ms - quiet_to) >= 0) { hit = 2; db_now = keep_db; }
+    if (what == 2 && UP[0].state == UP_AGREE && hit < 1) { quiet[1] = 1; hit = 1; }       // its answers don't go out
+    if (what == 2 && hit == 1 && UP[0].state != UP_AGREE) { quiet[1] = 0; hit = 2; }
+    if (what == 3) db_now = B[0].a.slow && B[1].a.slow ? keep_db : -60;
+    if (what == 4 && !hit && UP[0].have > (uint32_t)bytes / 2) {                          // and forgets what it had
+      hit = 1; boot(1, "5e6f7081", "1a2b3c4d", 0); B[1].p.check_on = 1; up_init(&UP[1], 0, old_fw, got, sizeof got);
+    }
+    if (UP[1].build == UPB_WANTED) { if (!built) built = ms; if (ms - built > 6000) { UP[1].build = memcmp(got, file, (size_t)bytes) ? UPB_BAD : UPB_READY; UP[1].build_why = UPW_BROKEN; } }
+    if (UP[1].go_ms && (int32_t)(ms - UP[1].go_ms) >= 0) {                                 // the RX restarts on the new one, in its own mode
+      boot(1, "5e6f7081", "1a2b3c4d", 0); B[1].p.check_on = 1; up_init(&UP[1], 0, what == 6 ? old_fw : new_fw, got, sizeof got);
+    }
+  }
+  const uint32_t end = raw_ms(now); const int state = UP[0].state, why = UP[0].why;
+  db_now = keep_db; quiet[1] = 0;
+  int back = -1;                         // both in their own mode, and a ping answered
+  for (uint32_t t = raw_ms(now); raw_ms(now) - t < 300000 && back < 0;) {
+    run_for(0.05);
+    for (int w = 0; w < 2; w++) { const up_view_t v = up_view(w); const int s = up_slow(&UP[w], &v); air_t *a = &B[w].a;
+      if (s != a->slow && !a->tx_due && !a->expecting && !a->ch.rx.reading && !B[w].deaf && !air_news(a)) air_set_slow(a, s); }
+    if (B[0].a.slow == slow_mode && B[1].a.slow == slow_mode && B[0].p.peer[0].reached && B[1].p.peer[0].reached && proto_free(&B[0].p)) {
+      const uint8_t b = B_PING; proto_send(&B[0].p, 0, &b, 1, raw_ms(now));
+      if (wait_done(0, 100) == R_ANSWERED) back = (int)((raw_ms(now) - t) / 1000);
+    }
+  }
+  bad += up_check("the two boards aren't back together", back >= 0);
+  if (state == UP_DONE) bad += up_check("what arrived isn't what was sent", !memcmp(got, file, (size_t)bytes));
+  const int took = (int)((end - from) / 1000), real = eta >= 0 ? (int)((end - eta_at) / 1000) : -1;
+  printf("{\"what\": %d, \"db\": %.1f, \"bytes\": %d, \"state\": \"%s\", \"why\": %d, \"took_s\": %d, \"eta_s\": %d, \"was_s\": %d, \"resumed\": %d, \"sent\": %u, \"weakest\": %d, \"fast\": %d, \"back_s\": %d, \"bad\": %d}\n",
+         what, db, bytes, NAMES[state], why, took, eta, real, UP[0].resumed, sent, UP[0].weakest, went_fast, back, bad);
+  const int want = what == 3 || what == 5 || what == 6 ? UP_FAILED : UP_DONE;
+  return bad || (getenv("TB_ANY") ? 0 : state != want);
+}
+
 int main(int argc, char **argv) {
   if (argc < 2) { fprintf(stderr, "usage: twoboards messages <n> <dB> | attacks | powercut\n"); return 2; }
   slow_mode = getenv("TB_SLOW") != 0;
   if (argc > 4) rng ^= strtoull(argv[4], 0, 10) * 0x9E3779B97F4A7C15ull;
   if (!strcmp(argv[1], "messages")) return messages(argc > 2 ? atoi(argv[2]) : 20, argc > 3 ? atof(argv[3]) : 5);
   if (!strcmp(argv[1], "chat")) return chatting(argc > 2 ? atoi(argv[2]) : 2, argc > 3 ? atof(argv[3]) : 8);   // up to 4: a board remembers 16
+  if (!strcmp(argv[1], "update")) return update(argc > 2 ? atoi(argv[2]) : 2665, argc > 3 ? atof(argv[3]) : 12, argc > 5 ? atoi(argv[5]) : 0);
   if (!strcmp(argv[1], "clocks")) return clocks();
   if (!strcmp(argv[1], "attacks")) return attacks();
   if (!strcmp(argv[1], "heldback")) return heldback(argc > 2 ? atoi(argv[2]) : 0, argc > 3 ? atoi(argv[3]) : 0) != 0;

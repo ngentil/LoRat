@@ -155,6 +155,104 @@ SLOW int hw_box_write(uint32_t off, const void *buf, int n, int erase) {
   return flash_write_sector(BOX_AT + off, set_buf, n, erase);
 }
 
+// ---- two firmwares ---------------------------------------------------------------------------------------------------
+// The one that's running, and room for another beside it (partitions.csv). A new one is written to the other slot and checked, then started
+// on trial: the bootloader goes back by itself after any restart, unless slot_keep was called first. The slot choice is ESP-IDF's: two
+// sectors, each with a number that only goes up. The highest good one wins, and says which slot by odd or even.
+#define TABLE_AT 0x8000u
+#define CHOICE_AT 0xE000u
+static const uint32_t SLOT_AT[2] = {0x10000u, 0x310000u};
+typedef struct { uint32_t seq; uint8_t label[20]; uint32_t state, crc; } choice_t;
+SLOW static uint32_t seq_crc(uint32_t seq) { uint32_t c = 0; for (int b = 0; b < 4; b++) { c ^= seq >> 8 * b & 255; for (int k = 0; k < 8; k++) c = c & 1 ? (c >> 1) ^ 0xEDB88320u : c >> 1; } return ~c; }
+SLOW static int choice_read(int i, choice_t *c) {
+  if (!flash_read(CHOICE_AT + 4096u * i, set_buf, sizeof *c)) return 0;
+  memcpy(c, set_buf, sizeof *c);
+  return c->seq && c->seq != 0xFFFFFFFFu && c->crc == seq_crc(c->seq) && c->state != 3 && c->state != 4;     // 3 bad, 4 given up on
+}
+SLOW static int choice_write(int i, uint32_t seq, uint32_t state) {
+  choice_t c; memset(&c, 0xFF, sizeof c); c.seq = seq; c.state = state; c.crc = seq_crc(seq);
+  memcpy(set_buf, &c, sizeof c);
+  return flash_write_sector(CHOICE_AT + 4096u * i, set_buf, sizeof c, 1);
+}
+SLOW int slot_now(void) {        // 0 or 1. -1: this board was set up with room for only one
+  static int8_t has;
+  if (!has) {
+    has = -1;
+    if (flash_read(TABLE_AT, set_buf, 512)) for (int e = 0; e < 16; e++) {
+      const uint32_t *p = set_buf + 8 * e;
+      if (p[0] == 0x110050AAu && p[1] == SLOT_AT[1] && p[2] == SLOT_BYTES) has = 1;         // an app, slot 1, where we expect it
+    }
+  }
+  if (has < 0) return -1;
+  return (*(volatile uint32_t *)0x600C5000u & 0x3FFFu) >= SLOT_AT[1] >> 16;
+}
+SLOW int slot_trial(void) {      // 1: this one is on trial
+  const int me = slot_now(); choice_t c;
+  if (me < 0) return 0;
+  for (int i = 0; i < 2; i++) if (choice_read(i, &c) && (int)((c.seq - 1) & 1) == me && c.state == 1) return 1;
+  return 0;
+}
+SLOW int slot_write(uint32_t off, const void *data, int n) {      // into the other slot, 1 KB at most, in order: each 4 KB is cleared as it's reached
+  const int me = slot_now();
+  if (me < 0 || n <= 0 || n > 1024 || (off & 255) || off + (uint32_t)n > SLOT_BYTES) return 0;
+  memset(set_buf, 0xFF, (size_t)(n + 3) & ~(size_t)3); memcpy(set_buf, data, (size_t)n);
+  return flash_write_sector(SLOT_AT[!me] + off, set_buf, n, !(off & 4095));
+}
+SLOW int slot_read(int which, uint32_t off, void *data, int n) {
+  if (slot_now() < 0 || (which & ~1) || n <= 0 || n > 1024 || (off & 3) || off + (uint32_t)n > SLOT_BYTES || !flash_read(SLOT_AT[which] + off, set_buf, n)) return 0;
+  memcpy(data, set_buf, (size_t)n); return 1;
+}
+SLOW int slot_sha(int which, uint32_t len, uint8_t *out) {       // of what's really in the flash
+  uint32_t h[8] = {0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19};
+  if (!len || len > SLOT_BYTES) return 0;
+  for (uint32_t off = 0, end = (len + 9 + 63) & ~63u; off < end; off += 64) {
+    uint32_t w[16] = {0}; uint8_t *b = (uint8_t *)w;
+    if (off < len && !slot_read(which, off, w, 64)) return 0;
+    for (int k = 0; k < 64; k++) if (off + (uint32_t)k >= len) b[k] = off + (uint32_t)k == len ? 0x80 : 0;
+    if (off + 64 == end) { b[59] = (uint8_t)(len >> 29); b[60] = (uint8_t)(len >> 21); b[61] = (uint8_t)(len >> 13); b[62] = (uint8_t)(len >> 5); b[63] = (uint8_t)(len << 3); }
+    rx_sha_block(h, b);
+  }
+  for (int i = 0; i < 32; i++) out[i] = (uint8_t)(h[i / 4] >> (24 - 8 * (i & 3)));
+  return 1;
+}
+SLOW uint32_t slot_len(int which) {       // by the parts it says it has: ESP-IDF's image format
+  uint32_t h[6];
+  if ((which & ~1) || !slot_read(which, 0, h, 24) || (h[0] & 255) != 0xE9) return 0;
+  const int parts = h[0] >> 8 & 255, hashed = h[5] >> 24;
+  uint32_t at = 24;
+  for (int i = 0; i < parts; i++) { uint32_t p[2]; if (parts > 16 || !slot_read(which, at, p, 8) || p[1] > SLOT_BYTES) return 0; at += 8 + p[1]; if (at > SLOT_BYTES - 64) return 0; }
+  return (at + 16) / 16 * 16 + (hashed ? 32 : 0);                 // a check byte ends the last 16, then its SHA-256
+}
+// The chip's own unpacker. Its one-call version keeps 11 KB on the stack, and there are only 6, so it's given memory of its own here.
+extern int tinfl_decompress(void *state, const uint8_t *in, size_t *inn, uint8_t *start, uint8_t *next, size_t *room, uint32_t flags);
+SLOW int32_t hw_unpack(uint8_t *to, uint32_t room, const uint8_t *from, uint32_t n, void *work, uint32_t workroom) {
+  if (workroom < 11264) return -1;
+  size_t in = n, out = room;
+  *(uint32_t *)work = 0;
+  const int r = tinfl_decompress(work, from, &in, to, to, &out, 4);        // 4: the whole output is here, not a window on it
+  return r == 0 && in <= n && out <= room ? (int32_t)out : -1;
+}
+SLOW int slot_try(void) {        // the other one next, once. Restart after this
+  const int me = slot_now(); choice_t c[2];
+  if (me < 0 || slot_trial()) return 0;                          // one that's on trial itself can't start another
+  int ok[2]; for (int i = 0; i < 2; i++) ok[i] = choice_read(i, &c[i]);
+  int mine = -1; for (int i = 0; i < 2; i++) if (ok[i] && (int)((c[i].seq - 1) & 1) == me && (mine < 0 || c[i].seq > c[mine].seq)) mine = i;
+  // This one has to be in the list too, marked good, or there'd be nothing to go back to
+  if (mine < 0 || c[mine].state != 2) {
+    uint32_t top = 0; for (int i = 0; i < 2; i++) if (ok[i] && c[i].seq > top) top = c[i].seq;
+    if (mine < 0) mine = ok[0] && !ok[1] ? 1 : 0;
+    c[mine].seq = top + 1 + (((top & 1) != (uint32_t)me));
+    if (!choice_write(mine, c[mine].seq, 2)) return 0;
+  }
+  return choice_write(!mine, c[mine].seq + 1, 0);
+}
+SLOW int slot_judge(int good) {  // the trial's over. Not good: restart after this, and the other one starts
+  const int me = slot_now(); choice_t c;
+  if (me < 0) return 0;
+  for (int i = 0; i < 2; i++) if (choice_read(i, &c) && (int)((c.seq - 1) & 1) == me && c.state == 1) return choice_write(i, c.seq, good ? 2 : 3);
+  return 0;
+}
+
 // ---- the SHA unit -----------------------------------------------------------------------------------------------------
 #define SHA_BASE 0x6003B000u
 #define SHA_MODE (SHA_BASE + 0x00)

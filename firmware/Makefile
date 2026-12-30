@@ -62,7 +62,7 @@ SDK_CFLAGS := $(COMMON_FLAGS) -Os -std=gnu17 -freorder-blocks -fstrict-volatile-
 ASFLAGS := -g -mlongcalls -mtext-section-literals -Isdr
 
 SDR_SOURCES := app_desc.c capture.c dsp_fast.c libc.c platform.c radio.c
-SRC_SOURCES := air.c auto.c chat.c chip.c feed.c flashcode.c json.c main.c proto.c selftest.c start.c
+SRC_SOURCES := air.c auto.c chat.c chip.c feed.c flashcode.c json.c main.c proto.c selftest.c start.c update.c delta.c
 SDK_SOURCES := \
 	$(IDF)/esp_hw_support/port/esp32s3/rtc_clk.c \
 	$(IDF)/esp_hw_support/port/esp32s3/rtc_init.c \
@@ -92,6 +92,7 @@ qemu-test:
 	$(MAKE) BUILD=build-qemu EXTRA_CFLAGS=-DLORAT_NO_RADIO=1 build-qemu/lorat.bin build-qemu/partitions.bin
 	sh tools/dsp_check.sh $(QEMU)
 	python3 tools/qemu_check.py $(QEMU) $(BOOTLOADER) build-qemu
+	python3 tools/qemu_slots.py $(QEMU) $(BOOTLOADER) build-qemu
 	for n in 1 2 3 5; do $(MAKE) BUILD=build-qemu-$$n EXTRA_CFLAGS="-DLORAT_NO_RADIO=1 -DLORAT_CRASH_AT=$$n" build-qemu-$$n/lorat.bin build-qemu-$$n/partitions.bin && \
 	  python3 tools/qemu_crash.py $(QEMU) $(BOOTLOADER) build-qemu-$$n $$n || exit 1; done
 

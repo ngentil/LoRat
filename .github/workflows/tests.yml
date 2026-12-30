@@ -14,7 +14,9 @@ jobs:
       - name: Protocol, receiver and simulator
         run: python -m pytest -q
       - name: Firmware on the PC
-        run: make -C firmware/pc test
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zlib1g-dev >/dev/null   # stands in for the chip's own unpacker
+          make -C firmware/pc test
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

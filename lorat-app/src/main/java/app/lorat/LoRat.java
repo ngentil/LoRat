@@ -184,6 +184,7 @@ final class LoRat extends LivePage {
         a.row(l, Screens.RANGE, "Walk away with one board and see how far it gets", v -> rangeTest());
         a.row(l, Screens.LONG, "A message every 30 seconds, for hours", v -> longTest());
         a.row(l, Screens.STATS, "Everything the board has counted", v -> new StatsPage(a).show());
+        a.row(l, UpdateText.ROW, "New firmware for the other board, from the TX. No cable", v -> { if (!LinkCheck.inUse(a)) new UpdatePage(a).show(); });
         words("What the words mean", LoRatText.LINK_WORDS);
         a.back(a::boardPage);
         watch(top, partsText, parts);

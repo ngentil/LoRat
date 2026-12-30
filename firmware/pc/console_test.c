@@ -9,7 +9,7 @@
 extern uint32_t fake_ms; extern int fake_restarts; extern char fake_out[]; extern int fake_out_n;
 extern int fake_pin_mode[], fake_pin_level[], fake_pin_in[];
 extern int fake_radio, fake_gain, fake_led[]; extern char fake_settings[]; extern int fake_settings_n;
-static uint32_t json_work[LORAT_WORK / 4];
+static uint32_t json_work[(LORAT_WORK + LORAT_OTA) / 4];
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n   last answer: %s\n", __LINE__, #c, fake_out); fails++; } } while (0)
 
@@ -385,6 +385,125 @@ static void report_test(void) {
   fake_radio = 0;
   (void)had; (void)hadr;
 }
+// A firmware update over LoRat. The other board is update.c's own TX half, talking straight to this board's act(). OTA_OLD, OTA_NEW and OTA_CHANGES:
+// two real firmwares and the changes between them (tools/delta.py); without them a small pair made up here is used.
+#include "update.h"
+extern uint8_t fake_slot[2][SLOT_BYTES]; extern uint32_t fake_len[2]; extern int fake_slots, fake_at, fake_trial, fake_next, fake_bad_flash;
+static uint32_t rd_file(const char *f, uint8_t *to, uint32_t cap) { FILE *h = f ? fopen(f, "rb") : 0; if (!h) return 0; uint32_t n = (uint32_t)fread(to, 1, cap, h); fclose(h); return n; }
+static uint8_t o_new[1 << 19], o_file[1 << 18]; static uint32_t o_newn, o_filen;
+static void p4(uint8_t *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> 8 * i); }
+static void made_up(void) {                              // 3000 bytes copied, 100 new: stored, not packed
+  fake_len[0] = 5000; fake_slot[0][0] = 0xE9; for (int i = 1; i < 5000; i++) fake_slot[0][i] = (uint8_t)(i * 7 ^ i >> 5);
+  uint8_t *f = o_file; memset(f, 0, 200); memcpy(f, "LRD1", 4);
+  memcpy(o_new, fake_slot[0], 3000); for (int i = 0; i < 100; i++) o_new[3000 + i] = (uint8_t)(200 - i); o_newn = 3100;
+  const uint8_t ctl[] = {0, 0xF0, 0x2E, 0, 0xC8, 1, 0, 0};           // 0 new, 3000 copied (2 x 3000 = 0x1770), hop 0; 100 new, 0 copied, hop 0
+  const uint8_t *part[4] = {ctl, o_new + 3000, ctl, ctl}; const uint32_t len[4] = {sizeof ctl, 100, 0, 0};
+  p4(f + 4, 5000); p4(f + 8, 3100); uint32_t at = 108;
+  for (int k = 0; k < 4; k++) { p4(f + 12 + 4 * k, len[k]); p4(f + 28 + 4 * k, len[k] + 5); f[at++] = 1; f[at++] = (uint8_t)len[k]; f[at++] = (uint8_t)(len[k] >> 8); f[at++] = (uint8_t)~len[k]; f[at++] = (uint8_t)(~len[k] >> 8); memcpy(f + at, part[k], len[k]); at += len[k]; }
+  o_filen = at;
+  slot_sha(0, 5000, f + 44); memcpy(fake_slot[1], o_new, 3100); slot_sha(1, 3100, f + 76); memset(fake_slot[1], 0xFF, 5000);
+}
+static void rx_board(void) {
+  rx_mem_t mem = {{0}, 0, 0, 0, 0, 0, 0};
+  for (int t = 0; t < SLOTS; t++) mem.tab[t] = t_tab[t];
+  mem.next = t_next; mem.lost = t_lost; mem.sum = t_sum; mem.looks = t_looks; mem.tone = t_tone;
+  fake_ms = 1000; fake_radio = 1; lorat_init(&mem, json_work);
+  peer_t *q = &lorat_air()->p->peer[0]; q->has_sess = q->reached = 1; q->lock_state = 2;
+  for (int i = 0; i < 90; i++) { fake_ms += 100; q->has_sess = q->reached = 1; q->heard_ms = fake_ms; lorat_loop(); }
+}
+// Runs the TX's half against this board until it's over. spoil: this byte of the changes arrives wrong. Returns the TX's last state
+static up_t T; static int went_fast;
+static int run_update(int spoil, int most) {
+  proto_t *p = lorat_air()->p; peer_t *q = &p->peer[0];
+  const int was = fake_restarts;
+  const uint8_t run[4] = {0}; uint8_t id[32], seen[256];
+  { uint8_t *keep = fake_slot[1] + (1 << 20); memcpy(keep, o_file, o_filen); uint32_t h[8]; (void)h; memcpy(seen, fake_slot[1], 256); }
+  // the SHA-256 of the changes, by the fake flash's own sum
+  { static uint8_t save[1 << 18]; memcpy(save, fake_slot[1], o_filen); memcpy(fake_slot[1], o_file, o_filen); slot_sha(1, o_filen, id); memcpy(fake_slot[1], save, o_filen); }
+  up_init(&T, 1, run, 0, 0); went_fast = 0;
+  CHECK(!up_begin(&T, 0, o_file, o_filen, id, o_file + 44, o_file + 76, 60, fake_ms));
+  up_view_t v = {fake_ms, 1, 1, 1, 24, fake_ms, 200};
+  for (int i = 0; i < most && up_active(&T); i++) {
+    v.now = fake_ms; v.heard_ms = fake_ms; v.slow = up_slow(&T, &v); v.maxlen = v.slow ? 24 : 64;
+    proto_done_t d = {0};
+    const int n = up_next(&T, &v, d.msg);
+    if (n) {
+      up_sent(&T); d.len = n;
+      if (T.state == UP_SEND) went_fast |= !lorat_air()->slow;
+      if (v.slow == lorat_air()->slow) {
+        uint8_t m[MAXLEN]; memcpy(m, d.msg, MAXLEN);
+        if ((m[1] & 128) && spoil >= 0) { const int at = (m[1] & 127) << 16 | m[2] << 8 | m[3]; if (spoil >= at && spoil < at + n - 5) m[5 + spoil - at] ^= 4; }
+        q->heard_ms = fake_ms; q->snr2_rx = 200;
+        d.result = R_ANSWERED; d.tries = 1; d.ans_len = p->act(p, 0, m, n, d.ans);
+      } else { d.result = R_NO_ANSWER; d.tries = 5; }
+      up_done(&T, &d, &v);
+    }
+    for (int k = 0; k < 5; k++) { fake_ms += 100; p->busy = 0; q->has_sess = q->reached = 1; if (v.slow != lorat_air()->slow) {} lorat_loop(); }
+    if (fake_restarts != was && T.state == UP_BACK) break;
+  }
+  return T.state;
+}
+static void update_test(void) {
+  const uint8_t ask[21] = {B_UPDATE, UPO_ASK, 0, 1, 0};
+  uint8_t a[MAXLEN];
+  // a board set up with one slot, as every board is now, says so
+  fake_slots = 0; rx_board(); proto_t *p = lorat_air()->p;
+  CHECK(p->act(p, 0, ask, 21, a) == 2 && a[0] == ANS_REFUSED && a[1] == UPW_NO_ROOM);
+  cmd("{\"cmd\":\"update\",\"do\":\"start\",\"size\":500}"); CHECK(has("Only a TX"));
+  fake_slots = 1; fake_at = fake_trial = fake_next = 0;
+  uint32_t on = rd_file(getenv("OTA_OLD"), fake_slot[0], SLOT_BYTES);
+  if (on) { fake_len[0] = on; o_newn = rd_file(getenv("OTA_NEW"), o_new, sizeof o_new); o_filen = rd_file(getenv("OTA_CHANGES"), o_file, sizeof o_file); } else made_up();
+  rx_board(); p = lorat_air()->p;
+  cmd("{\"cmd\":\"update\"}"); CHECK(has("\"slot\":0") && has("\"running\":\"") && has("\"state\":\"none\""));
+  int was = fake_restarts;
+  CHECK(run_update(-1, 40000) == UP_BACK && went_fast);
+  loops(6000); CHECK(fake_restarts == was + 1 && fake_next == 1);
+  CHECK(!memcmp(fake_slot[1], o_new, o_newn));               // what's in the other slot is the new firmware, byte for byte
+  // the new one starts, on trial: it says it's the new one, and is kept once it's locked
+  fake_at = 1; fake_len[1] = o_newn; fake_trial = 1; fake_next = 0; rx_board(); p = lorat_air()->p;
+  uint8_t again[21] = {B_UPDATE, UPO_ASK, 0, 1, 0}; memcpy(again + 13, o_file + 44, 4); memcpy(again + 17, o_file + 76, 4);
+  CHECK(p->act(p, 0, again, 21, a) == 2 && a[0] == ANS_REFUSED && a[1] == UPW_HAS_IT);
+  for (int i = 0; i < 200; i++) { fake_ms += 100; p->peer[0].has_sess = p->peer[0].reached = 1; lorat_loop(); }
+  CHECK(!fake_trial && !fake_next);
+  // never locks: it goes back by itself after 10 minutes, and not before
+  fake_trial = 1; rx_board(); p = lorat_air()->p; was = fake_restarts;
+  for (int i = 0; i < 5700; i++) { fake_ms += 100; p->peer[0].has_sess = p->peer[0].reached = 0; lorat_loop(); }
+  if (getenv("DBG")) printf("ms %u restarts %d was %d trial %d\n", fake_ms, fake_restarts, was, fake_trial);
+  CHECK(fake_restarts == was && fake_trial);
+  for (int i = 0; i < 400; i++) { fake_ms += 100; p->peer[0].has_sess = p->peer[0].reached = 0; lorat_loop(); }
+  CHECK(fake_restarts > was && !fake_trial && fake_next == 1);
+  // one wrong byte anywhere on the way, or in the flash: it isn't started
+  for (int k = 0; k < 4; k++) {
+    fake_at = fake_trial = fake_next = 0; rx_board(); was = fake_restarts; fake_bad_flash = k == 3 && o_newn > 8192;
+    if (k == 3 && !fake_bad_flash) break;
+    CHECK(run_update(k == 0 ? 50 : k == 1 ? (int)o_filen - 1 : k == 2 ? 130 : -1, 40000) == UP_FAILED && (T.why == UPW_BROKEN || T.why == UPW_OTHER_VERSION));
+    loops(8000); CHECK(fake_restarts == was && !fake_next);
+  }
+  fake_bad_flash = 0;
+  // it goes back to slow mode by itself if the TX disappears part way
+  fake_at = fake_trial = fake_next = 0; rx_board(); p = lorat_air()->p; run_update(-1, 60); CHECK(!lorat_air()->slow || o_filen < 300);
+  for (int i = 0; i < 1000; i++) { fake_ms += 100; lorat_loop(); } CHECK(lorat_air()->slow);
+  // a TX: takes the changes over USB, and never over LoRat
+  fake_at = 0; rx_board();
+  cmd("{\"cmd\":\"config\",\"config\":{\"name\":\"tx\",\"role\":\"TX\",\"group\":\"0a0b0c0d\",\"key\":\"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\",\"lorat\":{\"peers\":[\"11111111\"],\"slow\":true}}}");
+  p = lorat_air()->p; loops(9000); p->busy = 0;
+  memcpy(again + 13, o_file + 44, 4); again[17] = 1;
+  CHECK(p->act(p, 0, again, 21, a) == 2 && a[0] == ANS_REFUSED && a[1] == UPW_NOT_RX);
+  cmd("{\"cmd\":\"update\",\"do\":\"start\",\"size\":500}"); CHECK(has("isn't a LoRat update"));
+  for (uint32_t at = 0; at < o_filen; at += 500) {
+    static char l[1200]; int n = snprintf(l, sizeof l, "{\"cmd\":\"update\",\"do\":\"put\",\"at\":%u,\"data\":\"", at);
+    for (uint32_t k = at; k < at + 500 && k < o_filen; k++) n += snprintf(l + n, sizeof l - n, "%02x", o_file[k]);
+    snprintf(l + n, sizeof l - n, "\"}"); cmd(l); CHECK(has("\"ok\":true"));
+  }
+  char l[100]; snprintf(l, sizeof l, "{\"cmd\":\"update\",\"do\":\"start\",\"size\":%u}", o_filen);
+  cmd(l); CHECK(has("signal test"));
+  cmd(l); CHECK(has("going already"));
+  cmd("{\"cmd\":\"lorat\",\"do\":\"ping\"}"); CHECK(has("An update is going"));
+  p->busy = 0; p->peer[0].has_sess = p->peer[0].reached = 1; loops(200); CHECK(p->busy && p->msg[0] == B_UPDATE && p->len == 21);
+  cmd("{\"cmd\":\"update\",\"do\":\"stop\"}"); CHECK(has("Stopped") && has("\"failed\""));
+  fake_radio = 0; fake_slots = 0;
+}
+
 int main(void) {
   lorat_init(0, json_work);
   cmd("{\"cmd\":\"info\"}");
@@ -566,7 +685,7 @@ int main(void) {
   restart_test();
   chat_test();
   report_test();
-  box_test();
+  box_test(); update_test();
   if (!fails) printf("console tests passed\n");
   return fails != 0;
 }

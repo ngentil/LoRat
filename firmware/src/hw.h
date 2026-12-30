@@ -27,6 +27,13 @@ int hw_settings_save(const char *buf, int n); // 1 when saved
 // the black box (box.h): 1 MB of flash past the app. off and n in bytes, 256 at a time
 #define BOX_PAGES 4096
 int hw_box_read(uint32_t off, void *buf, int n);
+// Two firmwares (chip.c): the one running, and the other slot
+#define SLOT_BYTES 0x200000u
+int slot_now(void); int slot_trial(void); int slot_try(void); int slot_judge(int good);
+int slot_write(uint32_t off, const void *data, int n); int slot_read(int which, uint32_t off, void *data, int n);
+int slot_sha(int which, uint32_t len, uint8_t *out);
+uint32_t slot_len(int which);                  // how long the firmware in it is, 0 if there isn't one
+int32_t hw_unpack(uint8_t *to, uint32_t room, const uint8_t *from, uint32_t n, void *work, uint32_t workroom);   // raw deflate: what came out, or below 0
 int hw_box_write(uint32_t off, const void *buf, int n, int erase);   // erase: clear the 4 KB that starts here first
 // the radio
 int hw_radio_ok(void);
