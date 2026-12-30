@@ -64,9 +64,9 @@ By their logs, two real boards two rooms apart answered 750 of 750 messages in s
 | 49 | [Cold air moved the frequency](#49-cold-air-moved-the-frequency) | Fixed in simulation. On both boards, not tried in the cold |
 | 50 | [Clear calls, but the answers weren't read](#50-clear-calls-but-the-answers-werent-read) | A fault that fits is fixed in simulation. On both boards, not proven |
 | 51 | [Faint signals were rounded away](#51-faint-signals-were-rounded-away) | Fixed in simulation. On both boards, not tried at a distance |
-| 52 | [An RX had to be fetched to be updated](#52-an-rx-had-to-be-fetched-to-be-updated) | Built, in simulation and an emulator. Not done between real boards |
+| 52 | [An RX had to be fetched to be updated](#52-an-rx-had-to-be-fetched-to-be-updated) | Done once between real boards, close together. Not tried at a distance |
 | 53 | [A nap that didn't end](#53-a-nap-that-didnt-end) | Fixed in an emulator. Never seen on a real board |
-| 54 | [Missed messages come in bunches](#54-missed-messages-come-in-bunches) | Open. Boards now record the noise around them, tried on the TX only |
+| 54 | [Missed messages come in bunches](#54-missed-messages-come-in-bunches) | Open. Both boards now record the noise around them, no answer yet |
 
 ## The radio
 
@@ -1223,7 +1223,9 @@ How it works byte by byte is in [the protocol](PROTOCOL.md#updating-an-rx).
 
 **In an emulator,** with the real startup program: firmware that's never confirmed, crashes, is half written or has one wrong bit always ended with the old one running.
 
-**On real boards,** only parts of it. Both boards on 0.1.59 were put in normal mode by hand on 30 December, close together: 30 of 30 pings, 12 of 12 medium messages and 15 of 15 long ones were answered at the first try. A long one took 9.3 seconds, so 2,665 bytes should take about 9 minutes. The TX has a test build that can send updates. It tested the signal, asked an RX that's too old for this, was told so, and stopped without dropping the lock. **No real board has been updated over LoRat yet.**
+**On real boards, first in parts.** Both boards on 0.1.59 were put in normal mode by hand on 30 December, close together: 30 of 30 pings, 12 of 12 medium messages and 15 of 15 long ones were answered at the first try. A long one took 9.3 seconds, so 2,665 bytes should take about 9 minutes. A test build on the TX tested the signal, asked an RX that's too old for this, was told so, and stopped without dropping the lock.
+
+**On real boards, all of it, once.** On 31 December an RX running from a battery bank went from 0.1.60 to 0.1.61 over LoRat, by the boards' logs. The 11,821 bytes of changes took 43 minutes from the signal test to the new firmware being confirmed. The TX's first estimate, 3 minutes in, was 46 and a half minutes more. 201 pieces took 204 tries, and the lock never dropped until the RX restarted. It locked again by itself inside a minute, said it was on build 61, and had kept its power, gain and mode. It was sent from a PC with `tools/update_rx.py`: the app's own page for it hasn't been used on real boards. The boards were close together with a strong signal, so a weak one, and going back to the old firmware, are still only simulated.
 
 **Found on the way.**
 
@@ -1267,7 +1269,7 @@ The first try was wrong on a real board. It took the other board's own signal fo
 
 - Simulated: twice the noise reads 6.0 dB higher, a tone isn't taken for a burst, and bursts 10% of the time read as 13%
 - Board: on the TX through a quiet hour at night, 119 readings of the background were within 1 dB of each other. Bursts read 2 to 3% at rest. Two of the 119 read 6%, just over the 5% set as the pass mark, so only a clear rise means anything
-- Not done: on an RX, which is where it's needed. Next is to see if the misses there line up with the noise
+- Not done: comparing it with the misses near the RX, which is where it's needed. The RX has had it since the morning of 31 December
 
 ### 12. App and build faults
 

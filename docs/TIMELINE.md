@@ -6,8 +6,8 @@ Every issue so far: what caused it, what we tried, whether it worked, and what i
 
 ## The score
 
-- ✅ **22** fixed, and seen working on a real board
-- 🧪 **23** fixed or partly fixed, in simulation or on a PC only
+- ✅ **23** fixed, and seen working on a real board
+- 🧪 **22** fixed or partly fixed, in simulation or on a PC only
 - ⏳ **8** still open, or not measured
 - ❌ **11** where at least one fix didn't work, or wasn't enough
 - 🔁 **14** where a fix caused a new issue
@@ -542,11 +542,11 @@ The date is when the first fix went in, or when it was seen if there isn't one. 
 
 <a id="issue-52"></a>
 
-#### 🧪 #52. [An RX had to be fetched to be updated](CHALLENGES.md#52-an-rx-had-to-be-fetched-to-be-updated)
+#### ✅ #52. [An RX had to be fetched to be updated](CHALLENGES.md#52-an-rx-had-to-be-fetched-to-be-updated)
 
 - **Cause:** New firmware only went in by USB, so an RX had to be fetched every time.
 - **Fix:** The TX sends only the changes, after a signal test. The RX builds the new firmware beside the old one, and goes back by itself if it doesn't work out.
-- **Did it work?** 🧪 Yes, between simulated boards. No real RX has been updated this way yet.
+- **Did it work?** ✅ Yes. A real RX was updated this way on 31 December, in 43 minutes, close to its TX. A weak signal has only been simulated.
 - **New issue?** ✅ Yes, two, both fixed before release. A board's notes about a failed start could have made its old firmware leave the radio out, and the computer flashers no longer knew older boards.
 
 <a id="issue-53"></a>
@@ -599,7 +599,7 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 
 <!-- every commit: written by tools/timeline.py -->
 
-144 so far, oldest first.
+145 so far, oldest first.
 
 ### 23 December 2026
 
@@ -771,3 +771,4 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 ### 31 December 2026
 
 - [`b9afc98`](https://github.com/ngentil/LoRat/commit/b9afc98) An RX can be updated over LoRat, boards have room for two firmwares, and a nap that didn't end is fixed
+- [`ea670b9`](https://github.com/ngentil/LoRat/commit/ea670b9) Boards record how noisy it is around them, to find why messages go missing in bunches
