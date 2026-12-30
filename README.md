@@ -7,6 +7,6 @@ Temperature, frequency and signal from two real boards, as spreadsheets. Tap one
 - [What changes together](https://github.com/ngentil/LoRat/raw/data/what-changes-together.xlsx): every pair of columns that rises and falls together
 - [Readings, 2026-12](https://github.com/ngentil/LoRat/raw/data/readings-2026-12.xlsx): every column, as 10 minute averages
 
-Each has a Notes sheet that says what the columns mean. The readings are in order of temperature, and leave out times.
+Each has a Notes sheet that says what the columns mean. The readings are in order of time, and the time is local time.
 
 What LoRat is, and how it works: [the main page](https://github.com/ngentil/LoRat).
