@@ -533,7 +533,7 @@ After the first jump the RX still heard its TX asking for a new session, but it 
 
 **Still open.** Why the timer jumps. Nothing in the firmware sets it. Both jumps came while the app wasn't talking to the RX, so the phone's USB power or sleep may have something to do with it. That's a guess. It doesn't explain the ping that failed at 00:49 either, as the clock was right after that.
 
-Commit: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070)
+Commit: [`e558c95`](https://github.com/ngentil/LoRat/commit/e558c95)
 
 ### 28. A dropped lock took 14 minutes to come back
 
@@ -590,7 +590,7 @@ The next ping was answered every time. Two mistakes were found on the way. The f
 
 **Still open.** Whether drift is what drops the lock on real boards. A 1 kHz drift didn't drop it in the old code on simulated boards, so it takes a big one. A sudden 5 kHz jump can still take over 2 minutes in slow mode. Neither fix has been tried between two real boards yet.
 
-Commits: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070), then [`8d31794`](https://github.com/ngentil/LoRat/commit/8d31794) for big jumps
+Commits: [`e558c95`](https://github.com/ngentil/LoRat/commit/e558c95), then [`aa270ff`](https://github.com/ngentil/LoRat/commit/aa270ff) for big jumps
 
 ### 29. Too loud, not too quiet
 
@@ -628,7 +628,7 @@ Commits: [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070), then [`8d
 **What else it shows.**
 
 - **The dBm reading can't be trusted.** It said about -95 whether the TX sent 0 or 20 dBm. Earlier RSSI figures in this log came from the same reading.
-- The usual gain, 60, was above the 50 that failed here, so a new pair might never have locked. It became 40 ([`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65)), and is 60 again with the fix in 43.
+- The usual gain, 60, was above the 50 that failed here, so a new pair might never have locked. It became 40 ([`767871b`](https://github.com/ngentil/LoRat/commit/767871b)), and is 60 again with the fix in 43.
 - Automatic power and gain takes an unclear signal to mean a weak one. Here it meant the opposite, so leave it off. On 26 December, with it on at the RX, the lock dropped once, and of two messages to the RX one took 3 tries and one got no answer. With it off, the next 8 were all answered first try. That's a short test, not proof. A peer can turn it off over LoRat from 0.1.46, which is only simulated so far.
 
 **A longer hold.** From 27 to 28 December, 0.1.46 on the TX indoors and 0.1.47 on the RX in a parked car about 20 metres away, both at 20 dBm and gain 40 in slow mode. The lock held for about 15 hours with no drops, by both boards' counts, until the TX was updated. In the last hour and a half, 180 of 180 checks were answered, 135 first try. The RX's chip went from 69 °C in the morning to 40 °C at night, and the offset between the boards stayed within about 19 to 21.5 kHz.
@@ -718,7 +718,7 @@ At 18.5 kHz the old code followed 149 false tones in 18 runs, and the new code n
 
 **Still open.** How quick it is from further away. A peer within 1.4 kHz of a steady tone is harder to find while that place is left out. Why one restart took 153 seconds isn't known. Real Wi-Fi could hide the tone, which leaves the ordinary scan.
 
-Commits: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09), [`db1dbd9`](https://github.com/ngentil/LoRat/commit/db1dbd9) for the false tone, [`20f4640`](https://github.com/ngentil/LoRat/commit/20f4640) for the third fix, [`ca62bd6`](https://github.com/ngentil/LoRat/commit/ca62bd6) for the fourth
+Commits: [`0ec9319`](https://github.com/ngentil/LoRat/commit/0ec9319), [`fb09ecc`](https://github.com/ngentil/LoRat/commit/fb09ecc) for the false tone, [`566e4d7`](https://github.com/ngentil/LoRat/commit/566e4d7) for the third fix, [`a75f622`](https://github.com/ngentil/LoRat/commit/a75f622) for the fourth
 
 ### 31. Long messages kept failing
 
@@ -742,7 +742,7 @@ Commits: [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09), [`db1dbd9
 
 **Still open.** Full-length messages from the TX, and both sides at once, on real boards. Other messages longer than about 20 bytes, such as raw data, still keep one slot for every try, so their later tries can fail the same way. Nothing in the app sends those now.
 
-Commit: [`d361e64`](https://github.com/ngentil/LoRat/commit/d361e64)
+Commit: [`dab46df`](https://github.com/ngentil/LoRat/commit/dab46df)
 
 ### 32. The lock drops when the car drives off
 
@@ -818,7 +818,7 @@ Clarity is the SNR score, out of about 128. It isn't a measured SNR.
 - At gain 60 the filter made no difference to clarity: about 58 with any of the three. That was the fault in [43](#43-a-strong-signal-was-read-worse-than-a-faint-one).
 - Whether it adds range. That needs a walk.
 
-Commit: [`35f5f92`](https://github.com/ngentil/LoRat/commit/35f5f92)
+Commit: [`da9eb8e`](https://github.com/ngentil/LoRat/commit/da9eb8e)
 
 ### 34. Deaf for most of a minute after every start
 
@@ -848,7 +848,7 @@ Commit: [`35f5f92`](https://github.com/ngentil/LoRat/commit/35f5f92)
 
 **On both boards,** later that day, with 0.1.50 and the RX brought indoors: 10 first locks took 48 to 83 seconds, 62 on average. The "lost" behind the RX's real tone was read all 10 times. The RX's tone was about 30 dB above the noise there, up from 13 to 17 dB in the car.
 
-Commit: [`c39e913`](https://github.com/ngentil/LoRat/commit/c39e913)
+Commit: [`c8a8729`](https://github.com/ngentil/LoRat/commit/c8a8729)
 
 ### 35. The first answer went out too late
 
@@ -872,7 +872,7 @@ The TX's first answer was used in all 18 of the locks with the fix.
 
 **Still open.** The RX has the same fault until it's updated. In the slower locks the TX called it several times before it could read an answer. Next: both fixes on both boards.
 
-Commit: [`79e45d6`](https://github.com/ngentil/LoRat/commit/79e45d6)
+Commit: [`69e7bd6`](https://github.com/ngentil/LoRat/commit/69e7bd6)
 
 ### 36. False tones at the edges of the search
 
@@ -890,7 +890,7 @@ Commit: [`79e45d6`](https://github.com/ngentil/LoRat/commit/79e45d6)
 
 **On both boards,** 0.1.51, indoors: 10 first locks took 22 to 67 seconds, 38 on average. That's the same as with the fixes on the TX only, so something else was taking the time: see [37](#37-both-boards-called-at-once).
 
-Commit: [`79e45d6`](https://github.com/ngentil/LoRat/commit/79e45d6)
+Commit: [`69e7bd6`](https://github.com/ngentil/LoRat/commit/69e7bd6)
 
 ### 37. Both boards called at once
 
@@ -922,7 +922,7 @@ Commit: [`79e45d6`](https://github.com/ngentil/LoRat/commit/79e45d6)
 
 **On both real boards,** 0.1.52, indoors: 11 to 42 seconds, 19 on average over 10 first locks. That's half the 38 it took before. Two of the restarts asked for between those tries never happened: one was refused and one got no answer. Why isn't known.
 
-**Commit:** [`e2dc8ba`](https://github.com/ngentil/LoRat/commit/e2dc8ba).
+**Commit:** [`fffc3ab`](https://github.com/ngentil/LoRat/commit/fffc3ab).
 
 **What didn't work.** A wait of 0.3 seconds before the first message looked best at first. But in normal mode, with a weak signal and the boards 30 kHz apart, some pairs didn't meet in 15 minutes. At 2 seconds all 6 met within 23. A shorter tone in front of each call saved time too, but was missed more often.
 
@@ -938,7 +938,7 @@ Commit: [`79e45d6`](https://github.com/ngentil/LoRat/commit/79e45d6)
 
 **Found on the way.** The start-up check of the message patterns said they were wrong after most restarts. They weren't. It ran in memory that the radio was already writing to. It now runs before the radio starts, and passes on the TX.
 
-**Commit:** [`e2dc8ba`](https://github.com/ngentil/LoRat/commit/e2dc8ba).
+**Commit:** [`fffc3ab`](https://github.com/ngentil/LoRat/commit/fffc3ab).
 
 ### 39. Switching the radio took too long
 
@@ -950,7 +950,7 @@ Commit: [`79e45d6`](https://github.com/ngentil/LoRat/commit/79e45d6)
 
 **On a real board,** the TX: 36 ms down to 0.8 to send, and 21.5 down to 3.7 to listen again. Messages were sent on time and check-ins went on being answered. Once every 2 minutes or so, one message still takes the old time.
 
-Commit: [`3af6e80`](https://github.com/ngentil/LoRat/commit/3af6e80)
+Commit: [`670d20b`](https://github.com/ngentil/LoRat/commit/670d20b)
 
 ### 40. A lost lock started again from nothing
 
@@ -971,7 +971,7 @@ Commit: [`3af6e80`](https://github.com/ngentil/LoRat/commit/3af6e80)
 
 That's too few to be sure of, and only one side lost its signal. It hasn't been tried on both boards, or with a board really going out of range. This brings a lock back sooner. It doesn't stop it dropping.
 
-Commit: [`3af6e80`](https://github.com/ngentil/LoRat/commit/3af6e80)
+Commit: [`670d20b`](https://github.com/ngentil/LoRat/commit/670d20b)
 
 ### 41. The radio sometimes didn't start
 
@@ -983,7 +983,7 @@ Commit: [`3af6e80`](https://github.com/ngentil/LoRat/commit/3af6e80)
 
 **How it was checked.** The retry was patched into the failing build without moving anything else. The first try failed in 10 of 20 starts, and the second worked every time. Without the patch, the same build failed 6 of 15.
 
-Commit: [`3af6e80`](https://github.com/ngentil/LoRat/commit/3af6e80)
+Commit: [`670d20b`](https://github.com/ngentil/LoRat/commit/670d20b)
 
 ### 42. A cheap charger spoiled the signal
 
@@ -1036,7 +1036,7 @@ So the usual gain is now 60. That's about 17 dB better than 40 at hearing a fain
 
 **Still open.** The RX needs it too. A board without the fix shouldn't be set above 40.
 
-Commit: [`c16cfbc`](https://github.com/ngentil/LoRat/commit/c16cfbc)
+Commit: [`5295817`](https://github.com/ngentil/LoRat/commit/5295817)
 
 ### 44. Old recordings could still work
 
@@ -1063,7 +1063,7 @@ Commit: [`c16cfbc`](https://github.com/ngentil/LoRat/commit/c16cfbc)
 
 **Still open.** Every board holds the group key, so anyone who gets into one board can work out the keys of the others. The keys can also be read from a board's flash. And nobody has tried playing recordings back to real boards. **Don't use LoRat for a gate, a lock or anything that matters yet.**
 
-Commit: [`1589e23`](https://github.com/ngentil/LoRat/commit/1589e23)
+Commit: [`e303411`](https://github.com/ngentil/LoRat/commit/e303411)
 
 ### 45. A kept session was thrown away at once
 
@@ -1075,7 +1075,7 @@ Commit: [`1589e23`](https://github.com/ngentil/LoRat/commit/1589e23)
 
 **In simulation,** slow mode, 60 relocks each: 9.9 seconds on average and 27 at worst. Before, it was 13.6 and 60. Whether it ever happened on a real board isn't known, as the clocks there should be the other way round.
 
-Commit: [`1589e23`](https://github.com/ngentil/LoRat/commit/1589e23)
+Commit: [`e303411`](https://github.com/ngentil/LoRat/commit/e303411)
 
 ### 46. Both boards tried again at the same moment
 
@@ -1085,7 +1085,7 @@ Commit: [`1589e23`](https://github.com/ngentil/LoRat/commit/1589e23)
 
 **Fix.** The RX waits long enough to leave its TX a turn. Now 144 of 144 are answered, with no drops. How often real boards clash isn't known.
 
-Commit: [`1589e23`](https://github.com/ngentil/LoRat/commit/1589e23)
+Commit: [`e303411`](https://github.com/ngentil/LoRat/commit/e303411)
 
 ### 47. The RSSI doesn't follow the power
 
@@ -1099,7 +1099,7 @@ Commit: [`1589e23`](https://github.com/ngentil/LoRat/commit/1589e23)
 
 Every message was still answered on the first try at the lowest setting, two rooms apart. So the SNR is the one to go by for now, though it stops at 64 dB.
 
-Commit: [`1589e23`](https://github.com/ngentil/LoRat/commit/1589e23)
+Commit: [`e303411`](https://github.com/ngentil/LoRat/commit/e303411)
 
 ### 48. Old recordings could break a lock
 
@@ -1128,7 +1128,7 @@ The first build for the chip didn't fit: the compiler had merged a function that
 
 **Still open.** Playing "lost" back can still make a board miss messages for a few seconds at a time, much like jamming. This isn't on a real board yet. It doesn't change what's sent, so a board with it should lock with 0.1.55.
 
-Commit: [`63a25ae`](https://github.com/ngentil/LoRat/commit/63a25ae)
+Commit: [`47b7780`](https://github.com/ngentil/LoRat/commit/47b7780)
 
 ### 49. Cold air moved the frequency
 
@@ -1275,18 +1275,18 @@ The first try was wrong on a real board. It took the other board's own signal fo
 
 | Problem | Fix | Commit |
 |---|---|---|
-| An update of the RX stopped when the board didn't answer in time. The app then only offered a full install, which wiped the board's settings | It offers to try the update again first, which keeps them. Why the board didn't answer isn't known. The app's checks pass on a PC, not tried on a phone | [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09) |
-| Core 0's stack got down to 432 bytes spare on both real boards. Each message read made a 4 KB copy of its reply there | The reply is written straight to where it's sent from. Checked by the compiler's own figures, not on a board | [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65) |
-| A first lock couldn't be timed again without setting a board up from new, and a peer could only be restarted by hand | Restart and [start from scratch](PROTOCOL.md#restarting-a-peer), here or over LoRat. Both boards did it over LoRat on 26 December. The lock after it took nearly 11 minutes: see [30](#30-a-first-lock-took-nearly-11-minutes) | [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65) |
-| "Lock took" said 254 seconds for a lock that took under 90. It added on the earlier lock | A lock held for 20 seconds in slow mode, or 5 in normal, starts the count again | [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65) |
-| The right power and gain depend on the distance, and a fixed setting can swamp a close board or lose a far one | A board can [pick its own](PROTOCOL.md#automatic-power-and-gain), or just watch and log what it would do. Off as it comes. On a simulated link it locked in two cases where fixed settings never did. The first version worked out new gains but never gave them to the radio, and chased every fade. Turned on at a real RX on 26 December, it went badly and was turned off. A new version that kept full power and only turned the gain down was tried in simulation, and dropped. With strong signals fixed ([43](#43-a-strong-signal-was-read-worse-than-a-faint-one)), gain 60 works near and far. Side by side and then walking away, fixed settings stayed locked 94% of the time and the new version 88 to 91% | [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295) |
-| A very clear signal's SNR score was 128, which showed as a negative number | It has room for it now | [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295) |
-| "Run it" in the README failed on a plain Ubuntu: `pip` is refused there, and there's no `python` command | The README uses a private environment. There are also zips for the simulation and a flasher, which set themselves up. Tried on Linux only | [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295) |
-| The light was Ratcomms': a locked board gave one short green blink every 2 seconds, and the app's page described patterns LoRat boards don't show | LoRat has its own, with steady green for locked, and the app shows the same ones. Tested on a simulated board, not seen on a real one yet | [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295) |
-| A board's power and gain could only be changed over USB, so one that was swamped or too quiet needed someone to go to it | A peer can read and set them over LoRat. If no ping is answered in 300 seconds, the old setting comes back. Tested on a simulated board's console, not over the air | [`466d6a6`](https://github.com/ngentil/LoRat/commit/466d6a6) |
-| A board stuck in the chip's installer after getting power looked the same as one out of range ([23](#23-boards-wait-in-the-chips-installer-at-power-up)) | If a peer has been silent for 5 minutes, the app suggests pressing its RST button. Tested on a PC | [`44478c8`](https://github.com/ngentil/LoRat/commit/44478c8) |
-| Board stats said "No peers" on a locked board, and showed rows LoRat boards don't send | It reads LoRat's own numbers: peers, messages, radio and chip | [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070) |
-| The board's page said "Locked, heard 7 min ago", which looked like a fault. Locked boards only send when there's something to say | It says "last message 7 min ago", with how long the lock took and the RSSI both ways | [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070) |
+| An update of the RX stopped when the board didn't answer in time. The app then only offered a full install, which wiped the board's settings | It offers to try the update again first, which keeps them. Why the board didn't answer isn't known. The app's checks pass on a PC, not tried on a phone | [`0ec9319`](https://github.com/ngentil/LoRat/commit/0ec9319) |
+| Core 0's stack got down to 432 bytes spare on both real boards. Each message read made a 4 KB copy of its reply there | The reply is written straight to where it's sent from. Checked by the compiler's own figures, not on a board | [`767871b`](https://github.com/ngentil/LoRat/commit/767871b) |
+| A first lock couldn't be timed again without setting a board up from new, and a peer could only be restarted by hand | Restart and [start from scratch](PROTOCOL.md#restarting-a-peer), here or over LoRat. Both boards did it over LoRat on 26 December. The lock after it took nearly 11 minutes: see [30](#30-a-first-lock-took-nearly-11-minutes) | [`767871b`](https://github.com/ngentil/LoRat/commit/767871b) |
+| "Lock took" said 254 seconds for a lock that took under 90. It added on the earlier lock | A lock held for 20 seconds in slow mode, or 5 in normal, starts the count again | [`767871b`](https://github.com/ngentil/LoRat/commit/767871b) |
+| The right power and gain depend on the distance, and a fixed setting can swamp a close board or lose a far one | A board can [pick its own](PROTOCOL.md#automatic-power-and-gain), or just watch and log what it would do. Off as it comes. On a simulated link it locked in two cases where fixed settings never did. The first version worked out new gains but never gave them to the radio, and chased every fade. Turned on at a real RX on 26 December, it went badly and was turned off. A new version that kept full power and only turned the gain down was tried in simulation, and dropped. With strong signals fixed ([43](#43-a-strong-signal-was-read-worse-than-a-faint-one)), gain 60 works near and far. Side by side and then walking away, fixed settings stayed locked 94% of the time and the new version 88 to 91% | [`6227564`](https://github.com/ngentil/LoRat/commit/6227564) |
+| A very clear signal's SNR score was 128, which showed as a negative number | It has room for it now | [`6227564`](https://github.com/ngentil/LoRat/commit/6227564) |
+| "Run it" in the README failed on a plain Ubuntu: `pip` is refused there, and there's no `python` command | The README uses a private environment. There are also zips for the simulation and a flasher, which set themselves up. Tried on Linux only | [`6227564`](https://github.com/ngentil/LoRat/commit/6227564) |
+| The light was Ratcomms': a locked board gave one short green blink every 2 seconds, and the app's page described patterns LoRat boards don't show | LoRat has its own, with steady green for locked, and the app shows the same ones. Tested on a simulated board, not seen on a real one yet | [`6227564`](https://github.com/ngentil/LoRat/commit/6227564) |
+| A board's power and gain could only be changed over USB, so one that was swamped or too quiet needed someone to go to it | A peer can read and set them over LoRat. If no ping is answered in 300 seconds, the old setting comes back. Tested on a simulated board's console, not over the air | [`484103e`](https://github.com/ngentil/LoRat/commit/484103e) |
+| A board stuck in the chip's installer after getting power looked the same as one out of range ([23](#23-boards-wait-in-the-chips-installer-at-power-up)) | If a peer has been silent for 5 minutes, the app suggests pressing its RST button. Tested on a PC | [`d040ca6`](https://github.com/ngentil/LoRat/commit/d040ca6) |
+| Board stats said "No peers" on a locked board, and showed rows LoRat boards don't send | It reads LoRat's own numbers: peers, messages, radio and chip | [`e558c95`](https://github.com/ngentil/LoRat/commit/e558c95) |
+| The board's page said "Locked, heard 7 min ago", which looked like a fault. Locked boards only send when there's something to say | It says "last message 7 min ago", with how long the lock took and the RSSI both ways | [`e558c95`](https://github.com/ngentil/LoRat/commit/e558c95) |
 | Installing went from 94% straight to finished. The counter kept room for the restart, but a board on built-in USB drops off then, so the end never came. It also trailed behind the log | The install itself now fills the whole 100%, and only the newest reading waits to be shown | [`0f00630`](https://github.com/ngentil/LoRat/commit/0f00630) |
 | The board's page asked for an update for the pairing lock, which LoRat doesn't have, and said the board had no light. Both were left over from Ratcomms | Neither shows for a LoRat board | [`0c2e8e1`](https://github.com/ngentil/LoRat/commit/0c2e8e1) |
 | The board's page always said "Not heard yet" about its peer. It looked for the list where Ratcomms puts it, and LoRat boards put it somewhere else | It reads LoRat's list, and says locked, last heard or scanning | [`99b2a69`](https://github.com/ngentil/LoRat/commit/99b2a69) |

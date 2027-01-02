@@ -575,17 +575,17 @@ The date is when the first fix went in, or when it was seen if there isn't one. 
 
 The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.md#12-app-and-build-faults), with more on each. No new issues were found from these fixes.
 
-- 🧪 **An RX update stopped part way, and the app only offered an install that wiped its settings.** It offers the update again first. [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09)
-- 🧪 **Core 0's stack got down to 432 bytes spare.** Replies are written straight to where they're sent from. [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65)
-- 🧪 **"Lock took" added on the lock before.** The count starts again after a steady lock. [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65)
+- 🧪 **An RX update stopped part way, and the app only offered an install that wiped its settings.** It offers the update again first. [`0ec9319`](https://github.com/ngentil/LoRat/commit/0ec9319)
+- 🧪 **Core 0's stack got down to 432 bytes spare.** Replies are written straight to where they're sent from. [`767871b`](https://github.com/ngentil/LoRat/commit/767871b)
+- 🧪 **"Lock took" added on the lock before.** The count starts again after a steady lock. [`767871b`](https://github.com/ngentil/LoRat/commit/767871b)
 - ❌ **Automatic power and gain went badly on a real RX.** Turned off. A new version lost to fixed settings in simulation.
-- 🧪 **A very clear signal's score showed as a negative number.** It has room for it now. [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295)
-- 🧪 **The README's "Run it" failed on a plain Ubuntu.** A private environment, and zips that set themselves up. Tried on Linux only. [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295)
-- 🧪 **The board's light still showed Ratcomms' patterns.** LoRat has its own. [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295)
-- ✅ **Power and gain could only be changed over USB.** A peer can set them over LoRat. Used many times on the real boards since. [`466d6a6`](https://github.com/ngentil/LoRat/commit/466d6a6)
-- 🧪 **A board stuck in the chip's installer looked like one out of range.** The app suggests pressing RST. [`44478c8`](https://github.com/ngentil/LoRat/commit/44478c8)
-- 🧪 **Board stats said "No peers" on a locked board.** It reads LoRat's own numbers. [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070)
-- 🧪 **"Heard 7 min ago" on a locked board looked like a fault.** It says "last message" now. [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070)
+- 🧪 **A very clear signal's score showed as a negative number.** It has room for it now. [`6227564`](https://github.com/ngentil/LoRat/commit/6227564)
+- 🧪 **The README's "Run it" failed on a plain Ubuntu.** A private environment, and zips that set themselves up. Tried on Linux only. [`6227564`](https://github.com/ngentil/LoRat/commit/6227564)
+- 🧪 **The board's light still showed Ratcomms' patterns.** LoRat has its own. [`6227564`](https://github.com/ngentil/LoRat/commit/6227564)
+- ✅ **Power and gain could only be changed over USB.** A peer can set them over LoRat. Used many times on the real boards since. [`484103e`](https://github.com/ngentil/LoRat/commit/484103e)
+- 🧪 **A board stuck in the chip's installer looked like one out of range.** The app suggests pressing RST. [`d040ca6`](https://github.com/ngentil/LoRat/commit/d040ca6)
+- 🧪 **Board stats said "No peers" on a locked board.** It reads LoRat's own numbers. [`e558c95`](https://github.com/ngentil/LoRat/commit/e558c95)
+- 🧪 **"Heard 7 min ago" on a locked board looked like a fault.** It says "last message" now. [`e558c95`](https://github.com/ngentil/LoRat/commit/e558c95)
 - 🧪 **Installing jumped from 94% to finished.** The install fills the whole 100%. [`0f00630`](https://github.com/ngentil/LoRat/commit/0f00630)
 - 🧪 **The board's page showed Ratcomms features LoRat doesn't have.** They don't show. [`0c2e8e1`](https://github.com/ngentil/LoRat/commit/0c2e8e1)
 - 🧪 **The board's page always said "Not heard yet".** It reads LoRat's list. [`99b2a69`](https://github.com/ngentil/LoRat/commit/99b2a69)
@@ -715,60 +715,60 @@ The smaller ones, newest first. These are all under [#12 in the log](CHALLENGES.
 ### 26 December 2026
 
 - [`98be0d2`](https://github.com/ngentil/LoRat/commit/98be0d2) Challenges log: the first pings, and why the radio kept stopping after a lock. The clock test waits for the time check
-- [`02a3070`](https://github.com/ngentil/LoRat/commit/02a3070) A dropped lock is noticed and comes back sooner, a clock that jumps is put right, and a health check over the air ([#12](#issue-12), [#27](#issue-27), [#28](#issue-28))
-- [`001278c`](https://github.com/ngentil/LoRat/commit/001278c) Challenges log: links to the relock and clock fixes
-- [`44478c8`](https://github.com/ngentil/LoRat/commit/44478c8) The app suggests RST when a peer stays silent. Challenges log: a shorter stay after a drop was worse ([#12](#issue-12))
-- [`e03e5c2`](https://github.com/ngentil/LoRat/commit/e03e5c2) Challenges log: link to the RST hint
-- [`8d31794`](https://github.com/ngentil/LoRat/commit/8d31794) A lock comes back sooner after a big jump: answers are listened for in five places ([#28](#issue-28))
-- [`b6dff5b`](https://github.com/ngentil/LoRat/commit/b6dff5b) Challenges log: link to the big jump fix
-- [`466d6a6`](https://github.com/ngentil/LoRat/commit/466d6a6) Read and set a peer's TX power and RX gain over LoRat. It goes back by itself after 300 seconds if no ping is answered ([#12](#issue-12))
-- [`8e36763`](https://github.com/ngentil/LoRat/commit/8e36763) Challenges log: link to setting a peer's power and gain
-- [`00b0295`](https://github.com/ngentil/LoRat/commit/00b0295) Automatic power and gain, lights of LoRat's own, downloads for the flasher and simulation, and a README that reads like a wiki ([#12](#issue-12))
-- [`0f8a2eb`](https://github.com/ngentil/LoRat/commit/0f8a2eb) Challenges log: links to the automatic power and gain
-- [`a9ce496`](https://github.com/ngentil/LoRat/commit/a9ce496) Real boards answer 750 of 750 at RX gain 35 to 40, results of the link test, and a new opening for the README
-- [`e1b6b65`](https://github.com/ngentil/LoRat/commit/e1b6b65) Restart and start from scratch, here or over LoRat, the usual RX gain is 40, single steps, and room on core 0's stack ([#12](#issue-12), [#29](#issue-29))
-- [`6c0b514`](https://github.com/ngentil/LoRat/commit/6c0b514) Challenges log: links to restart and start from scratch
-- [`7deeb09`](https://github.com/ngentil/LoRat/commit/7deeb09) A first lock in under 2 minutes on simulated boards: answers go to the caller's own frequency, and a failed update can be tried again without wiping ([#12](#issue-12), [#30](#issue-30))
-- [`5e5cef6`](https://github.com/ngentil/LoRat/commit/5e5cef6) Challenges log: links to the quicker first lock
-- [`d361e64`](https://github.com/ngentil/LoRat/commit/d361e64) Chat between two boards, / commands, a tidier app, and setup for messaging or automation ([#31](#issue-31))
-- [`b2629a7`](https://github.com/ngentil/LoRat/commit/b2629a7) Challenges log: links to chat
-- [`db1dbd9`](https://github.com/ngentil/LoRat/commit/db1dbd9) A first lock no longer chases a false tone, and chat commands for the settings ([#30](#issue-30))
-- [`14f7d3c`](https://github.com/ngentil/LoRat/commit/14f7d3c) Challenges log: links to the false tone fix
-- [`09ce2bf`](https://github.com/ngentil/LoRat/commit/09ce2bf) Chat commands say which board: /txpower --s 6, a drop-down that goes a step at a time, and a page that lists them all
-- [`20f4640`](https://github.com/ngentil/LoRat/commit/20f4640) A first lock no longer gets in its own way, and the first test from a parked car ([#30](#issue-30))
-- [`1394692`](https://github.com/ngentil/LoRat/commit/1394692) Challenges log: links to the third fix for a first lock
+- [`e558c95`](https://github.com/ngentil/LoRat/commit/e558c95) A dropped lock is noticed and comes back sooner, a clock that jumps is put right, and a health check over the air ([#12](#issue-12), [#27](#issue-27), [#28](#issue-28))
+- [`db7d895`](https://github.com/ngentil/LoRat/commit/db7d895) Challenges log: links to the relock and clock fixes
+- [`d040ca6`](https://github.com/ngentil/LoRat/commit/d040ca6) The app suggests RST when a peer stays silent. Challenges log: a shorter stay after a drop was worse ([#12](#issue-12))
+- [`0af8e43`](https://github.com/ngentil/LoRat/commit/0af8e43) Challenges log: link to the RST hint
+- [`aa270ff`](https://github.com/ngentil/LoRat/commit/aa270ff) A lock comes back sooner after a big jump: answers are listened for in five places ([#28](#issue-28))
+- [`c8e6986`](https://github.com/ngentil/LoRat/commit/c8e6986) Challenges log: link to the big jump fix
+- [`484103e`](https://github.com/ngentil/LoRat/commit/484103e) Read and set a peer's TX power and RX gain over LoRat. It goes back by itself after 300 seconds if no ping is answered ([#12](#issue-12))
+- [`170d862`](https://github.com/ngentil/LoRat/commit/170d862) Challenges log: link to setting a peer's power and gain
+- [`6227564`](https://github.com/ngentil/LoRat/commit/6227564) Automatic power and gain, lights of LoRat's own, downloads for the flasher and simulation, and a README that reads like a wiki ([#12](#issue-12))
+- [`6f13e4e`](https://github.com/ngentil/LoRat/commit/6f13e4e) Challenges log: links to the automatic power and gain
+- [`396c7d3`](https://github.com/ngentil/LoRat/commit/396c7d3) Real boards answer 750 of 750 at RX gain 35 to 40, results of the link test, and a new opening for the README
+- [`767871b`](https://github.com/ngentil/LoRat/commit/767871b) Restart and start from scratch, here or over LoRat, the usual RX gain is 40, single steps, and room on core 0's stack ([#12](#issue-12), [#29](#issue-29))
+- [`155ee3f`](https://github.com/ngentil/LoRat/commit/155ee3f) Challenges log: links to restart and start from scratch
+- [`0ec9319`](https://github.com/ngentil/LoRat/commit/0ec9319) A first lock in under 2 minutes on simulated boards: answers go to the caller's own frequency, and a failed update can be tried again without wiping ([#12](#issue-12), [#30](#issue-30))
+- [`ea779f8`](https://github.com/ngentil/LoRat/commit/ea779f8) Challenges log: links to the quicker first lock
+- [`dab46df`](https://github.com/ngentil/LoRat/commit/dab46df) Chat between two boards, / commands, a tidier app, and setup for messaging or automation ([#31](#issue-31))
+- [`a98903b`](https://github.com/ngentil/LoRat/commit/a98903b) Challenges log: links to chat
+- [`fb09ecc`](https://github.com/ngentil/LoRat/commit/fb09ecc) A first lock no longer chases a false tone, and chat commands for the settings ([#30](#issue-30))
+- [`5399382`](https://github.com/ngentil/LoRat/commit/5399382) Challenges log: links to the false tone fix
+- [`ddc5102`](https://github.com/ngentil/LoRat/commit/ddc5102) Chat commands say which board: /txpower --s 6, a drop-down that goes a step at a time, and a page that lists them all
+- [`566e4d7`](https://github.com/ngentil/LoRat/commit/566e4d7) A first lock no longer gets in its own way, and the first test from a parked car ([#30](#issue-30))
+- [`6a051c9`](https://github.com/ngentil/LoRat/commit/6a051c9) Challenges log: links to the third fix for a first lock
 
 ### 27 December 2026
 
-- [`ca62bd6`](https://github.com/ngentil/LoRat/commit/ca62bd6) Looking for a peer, a board ignores a tone that never stops ([#30](#issue-30))
-- [`3459e03`](https://github.com/ngentil/LoRat/commit/3459e03) Challenges log: links to the fourth fix for a first lock
+- [`a75f622`](https://github.com/ngentil/LoRat/commit/a75f622) Looking for a peer, a board ignores a tone that never stops ([#30](#issue-30))
+- [`a205a40`](https://github.com/ngentil/LoRat/commit/a205a40) Challenges log: links to the fourth fix for a first lock
 
 ### 28 December 2026
 
-- [`35f5f92`](https://github.com/ngentil/LoRat/commit/35f5f92) The receive filter is no longer wide open, and full reports from every peer ([#33](#issue-33))
-- [`c39e913`](https://github.com/ngentil/LoRat/commit/c39e913) A board is no longer deaf for most of a minute after it starts ([#34](#issue-34))
-- [`79e45d6`](https://github.com/ngentil/LoRat/commit/79e45d6) A first lock's answers go out on time, and no more false tones from the radio's offset ([#35](#issue-35), [#36](#issue-36))
-- [`199edec`](https://github.com/ngentil/LoRat/commit/199edec) A plainer README without tables, and a Python example that runs as written
-- [`5de7947`](https://github.com/ngentil/LoRat/commit/5de7947) A web flasher: install or update LoRat from the browser
-- [`e2dc8ba`](https://github.com/ngentil/LoRat/commit/e2dc8ba) Boards no longer call each other at the same moment, and no more restart just after starting ([#37](#issue-37), [#38](#issue-38))
-- [`3af6e80`](https://github.com/ngentil/LoRat/commit/3af6e80) A lost lock keeps its session, the radio switches faster, and a radio that doesn't start tries again ([#39](#issue-39), [#40](#issue-40), [#41](#issue-41))
+- [`da9eb8e`](https://github.com/ngentil/LoRat/commit/da9eb8e) The receive filter is no longer wide open, and full reports from every peer ([#33](#issue-33))
+- [`c8a8729`](https://github.com/ngentil/LoRat/commit/c8a8729) A board is no longer deaf for most of a minute after it starts ([#34](#issue-34))
+- [`69e7bd6`](https://github.com/ngentil/LoRat/commit/69e7bd6) A first lock's answers go out on time, and no more false tones from the radio's offset ([#35](#issue-35), [#36](#issue-36))
+- [`f35f49a`](https://github.com/ngentil/LoRat/commit/f35f49a) A plainer README without tables, and a Python example that runs as written
+- [`c5c8c8c`](https://github.com/ngentil/LoRat/commit/c5c8c8c) A web flasher: install or update LoRat from the browser
+- [`fffc3ab`](https://github.com/ngentil/LoRat/commit/fffc3ab) Boards no longer call each other at the same moment, and no more restart just after starting ([#37](#issue-37), [#38](#issue-38))
+- [`670d20b`](https://github.com/ngentil/LoRat/commit/670d20b) A lost lock keeps its session, the radio switches faster, and a radio that doesn't start tries again ([#39](#issue-39), [#40](#issue-40), [#41](#issue-41))
 
 ### 29 December 2026
 
-- [`c16cfbc`](https://github.com/ngentil/LoRat/commit/c16cfbc) Strong signals are read as well as faint ones, and the usual RX gain is 60 ([#43](#issue-43))
-- [`1589e23`](https://github.com/ngentil/LoRat/commit/1589e23) Old recordings no longer work, lost locks come back faster, and boards take turns ([#44](#issue-44), [#45](#issue-45), [#46](#issue-46), [#47](#issue-47))
-- [`63a25ae`](https://github.com/ngentil/LoRat/commit/63a25ae) Old recordings no longer lead a locked board away or split a pair, and the docs match the boards ([#48](#issue-48))
-- [`f8a9809`](https://github.com/ngentil/LoRat/commit/f8a9809) A timeline: every issue, its cause, each fix and whether it worked, and every commit
-- [`d07fc53`](https://github.com/ngentil/LoRat/commit/d07fc53) A walk test: about 180 metres on foot, 250 at the very edge, and cold air moves the frequency
-- [`22bdd8e`](https://github.com/ngentil/LoRat/commit/22bdd8e) The README links to the boards' daily temperature tables
-- [`470dba4`](https://github.com/ngentil/LoRat/commit/470dba4) A lock now survives a board cooling down, and a short summary of LoRat for AI agents
+- [`5295817`](https://github.com/ngentil/LoRat/commit/5295817) Strong signals are read as well as faint ones, and the usual RX gain is 60 ([#43](#issue-43))
+- [`e303411`](https://github.com/ngentil/LoRat/commit/e303411) Old recordings no longer work, lost locks come back faster, and boards take turns ([#44](#issue-44), [#45](#issue-45), [#46](#issue-46), [#47](#issue-47))
+- [`47b7780`](https://github.com/ngentil/LoRat/commit/47b7780) Old recordings no longer lead a locked board away or split a pair, and the docs match the boards ([#48](#issue-48))
+- [`f6202ff`](https://github.com/ngentil/LoRat/commit/f6202ff) A timeline: every issue, its cause, each fix and whether it worked, and every commit
+- [`9f55906`](https://github.com/ngentil/LoRat/commit/9f55906) A walk test: about 180 metres on foot, 250 at the very edge, and cold air moves the frequency
+- [`787362e`](https://github.com/ngentil/LoRat/commit/787362e) The README links to the boards' daily temperature tables
+- [`a337e72`](https://github.com/ngentil/LoRat/commit/a337e72) A lock now survives a board cooling down, and a short summary of LoRat for AI agents
 
 ### 30 December 2026
 
-- [`f28169e`](https://github.com/ngentil/LoRat/commit/f28169e) Boards nearly 30 kHz apart can find each other again, each keeps a black box, and the light is dim at night
-- [`eda594d`](https://github.com/ngentil/LoRat/commit/eda594d) Fainter signals are heard: three more bits of every sample are kept
+- [`0279a2e`](https://github.com/ngentil/LoRat/commit/0279a2e) Boards nearly 30 kHz apart can find each other again, each keeps a black box, and the light is dim at night
+- [`ba03cb8`](https://github.com/ngentil/LoRat/commit/ba03cb8) Fainter signals are heard: three more bits of every sample are kept
 
 ### 31 December 2026
 
-- [`b9afc98`](https://github.com/ngentil/LoRat/commit/b9afc98) An RX can be updated over LoRat, boards have room for two firmwares, and a nap that didn't end is fixed
-- [`ea670b9`](https://github.com/ngentil/LoRat/commit/ea670b9) Boards record how noisy it is around them, to find why messages go missing in bunches
+- [`2a07c10`](https://github.com/ngentil/LoRat/commit/2a07c10) An RX can be updated over LoRat, boards have room for two firmwares, and a nap that didn't end is fixed
+- [`969f933`](https://github.com/ngentil/LoRat/commit/969f933) Boards record how noisy it is around them, to find why messages go missing in bunches
